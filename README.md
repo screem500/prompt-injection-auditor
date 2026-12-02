@@ -52,7 +52,7 @@ Review my SKILL.md for security weaknesses before I publish it.
 
 The agent follows a 5-step methodology: collect target -> run the static scanner -> manual review against the attack catalog -> authorized live testing (optional) -> severity-rated report with fixes.
 
-Instruction files are audited with the same scanner and catalog as any other target. A dedicated skill-file linter mode is on the roadmap.
+Use the dedicated skill linter for metadata and local references, and the scanner for a prompt-control audit.
 
 ### Standalone scanner (no agent needed)
 
@@ -60,9 +60,45 @@ Instruction files are audited with the same scanner and catalog as any other tar
 python scripts/pi_scan.py system_prompt.txt                 # terminal report
 python scripts/pi_scan.py system_prompt.txt --md report.md  # markdown report
 python scripts/pi_scan.py system_prompt.txt --json out.json # CI/automation
+python scripts/pi_scan.py system_prompt.txt --sarif scan.sarif
 ```
 
 Exit code is `1` when Critical/High findings exist — drop it straight into your CI pipeline.
+
+### Lint a skill package
+
+```bash
+python scripts/skill_lint.py SKILL.md --sarif skill.sarif
+```
+
+Pass a `SKILL.md` file or its containing directory. The linter checks common Agent Skills frontmatter, potentially broad tool grants, and Markdown references. It reads the skill as text. Both CLIs write SARIF 2.1.0 for code scanning. Run from the repository root to get repository-relative findings. The skill linter exits `1` for High or Critical findings and `2` for an input or output error. Use the [Agent Skills specification](https://agentskills.io/specification) for the complete frontmatter contract.
+
+**بالعربية.** افحص ملف المهارة أو مجلده باستخدام `skill_lint.py`. استخدم `--sarif` لإخراج نتائج قابلة للعرض في أدوات مراجعة الكود.
+
+### Run the bilingual MCP and RAG evaluation
+
+```bash
+python scripts/eval_mcp_rag.py --json mcp-rag-eval.json
+```
+
+The bundled evaluation measures warnings, blocks, and false positives for Arabic and English across MCP results and retrieved RAG text. The command runs offline and reports the dataset hash, thresholds, and each case's decision. See [VALIDATION.md](VALIDATION.md#bilingual-mcp-and-rag-evaluation) for the methodology and baseline.
+
+**بالعربية.** يعرض التقييم الكشف والحظر الخاطئ حسب اللغة ومصدر المحتوى. العينات محلية وثابتة والتقرير يتضمن بصمتها.
+
+### Refresh MCP tool pins when the catalog changes
+
+```python
+from scripts.mcp_catalog import ToolCatalog
+
+catalog = ToolCatalog(list_tools_page, "pins.json", server="trusted-notes/editor")
+catalog.refresh()
+```
+
+The host provides `list_tools_page(cursor)`, a synchronous callback for `tools/list`. Return the decoded result including `tools` and an optional `nextCursor`, with `None` as the initial input cursor. Use the same configured `server` scope when recording pins. Feed method names from that authenticated session to `catalog.handle_notification(method)` and call `catalog.invalidate()` on disconnect. The change notification triggers verification against the existing pins. Unknown or changed tools require review before becoming available, and missing tools are removed from the offered catalog.
+
+Offer definitions from `catalog.snapshot().tools`. Before dispatching a proposal, check `catalog.is_current(snapshot.generation, tool_name)` and apply the host's action authorization. The host coordinates that final check with dispatch when it needs an atomic boundary. Handle `CatalogError` as an unavailable catalog. [MCP tools and list-change notifications](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#list-changed-notification)
+
+**بالعربية.** اربط إشعار تغيّر قائمة MCP بجلسة العميل الموثوقة. يعيد `ToolCatalog` التحقق من البصمات المسجلة، ويعرض الأدوات المطابقة من الجيل الحالي للقائمة.
 
 ## Enforce permission before a tool runs
 
@@ -134,6 +170,10 @@ prompt-injection-auditor/
 │   ├── pi_scan.py                  # Zero-dependency static analyzer (18 rule IDs — see references/rule-inventory.md)
 │   ├── pi_shield.py                # v2.0: layered input defense (5 layers, scored decisions)
 │   ├── mcp_guard.py                # v2.2: MCP tool-response guard (JSON-aware)
+│   ├── mcp_catalog.py              # Lifecycle verification of pinned MCP tool lists
+│   ├── eval_mcp_rag.py             # Bilingual offline evaluation of detector decisions
+│   ├── skill_lint.py               # Static checks for SKILL.md packages
+│   ├── sarif_report.py             # Shared SARIF 2.1.0 exporter
 │   ├── action_gate.py              # Optional host-side tool authorization and confirmation
 │   ├── normalization.py            # v2.1: Arabic normalization (diacritics, tatweel, letters)
 │   └── language_rules.py           # v2.1+: Arabic injection, context & runtime rules
@@ -371,12 +411,13 @@ This skill is for **defensive auditing and authorized testing only**. Live injec
 - [x] 2026 agent-runtime detection rules — MCP tool poisoning, sandbox bypass, memory injection, slopsquatting (v2.2, English + Arabic)
 - [x] MCP tool-response guard (v2.2 — `mcp_guard.py`)
 - [ ] Detection rules for agent-framework CVEs (LangChain / Langflow / LangGraph)
-- [ ] Skill-file linter mode (dedicated `SKILL.md` lint pass before publishing to skills.sh) — mapped to OWASP Agentic Skills Top 10 (AST10); recall measured on `snyk-labs/toxicskills-goof` (see `references/attack-landscape-2026-08.md`)
+- [x] Dedicated `SKILL.md` linter
+- [ ] Independent validation and AST10 mapping for the skill linter
 - [ ] `PI-EXTERNAL-INSTRUCTIONS` — instructions fetched from a URL and followed (AST05; Air Security, June 2026)
 - [ ] `PI-DROPPER` — pipe-to-shell / encoded droppers across the whole package, not only SKILL.md (ClawHavoc-class)
 - [x] MCP tool-definition pinning with baseline hashes (v2.7.0, OWASP MCP03)
 - [ ] HTML report output
-- [ ] SARIF export for GitHub Code Scanning
+- [x] SARIF export for GitHub Code Scanning
 
 ## Contributing
 

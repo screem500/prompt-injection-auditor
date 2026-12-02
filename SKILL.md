@@ -44,8 +44,10 @@ Also record the agent's **runtime surface**, since the 2026 rule families key of
 ### Step 2: Run the static scan
 
 ```bash
-python scripts/pi_scan.py <target-file> [--json report.json] [--md report.md]
+python scripts/pi_scan.py <target-file> [--json report.json] [--md report.md] [--sarif report.sarif]
 ```
+
+For a `SKILL.md` target, also run `python scripts/skill_lint.py <target-file>` to check the skill's metadata, tool grants, and package references.
 
 The scanner checks 18 rule IDs across two groups (full index: `references/rule-inventory.md`):
 
@@ -118,10 +120,13 @@ Severity guide:
 ## Resources
 
 ### scripts/
-- `pi_scan.py` — Static analyzer for system prompts and instruction files. No dependencies; Python 3.8+. Covers the prompt-level classes and the 2026 agent-runtime classes (`PI-MCP`, `PI-SANDBOX-BYPASS`, `PI-MEMORY`, `PI-SUPPLY-CHAIN`, `PI-AUTOLOAD-CONFIG`), English and Arabic. Outputs findings with line numbers, risk score, and optional JSON/Markdown reports.
+- `pi_scan.py` — Static analyzer for system prompts and instruction files. No dependencies; Python 3.8+. Covers the prompt-level classes and the 2026 agent-runtime classes (`PI-MCP`, `PI-SANDBOX-BYPASS`, `PI-MEMORY`, `PI-SUPPLY-CHAIN`, `PI-AUTOLOAD-CONFIG`), English and Arabic. Outputs findings with line numbers, risk score, and optional JSON, Markdown, and SARIF reports.
 - `pi_shield.py` — Layered prompt-injection *defense* (v2.0): normalization, safe delimiting with closing-tag neutralization, scored detection, encoded-payload inspection, canary output check. v2.6.2 adds environment-variable-poisoning and concealment families plus `check_output_channels()` — exfiltration-markup detection on model output (query-bearing or protocol-relative markdown images). Use when the user wants to add input protection to an agent, not just audit it.
 - `mcp_guard.py` — MCP tool-response guard (v2.2): scans tool responses (JSON-aware, JSON-path findings) and tool definitions for indirect injection — special tokens, fake consent, tool-call manipulation, exfiltration channels, hidden channels, encoded and Arabic payloads. v2.6.2 adds environment-variable poisoning (Cursor CVE-2026-22708), memory-write instructions (English + Arabic), concealment/masquerade instructions, and protocol-relative markdown images; finding families shared with pi_shield count once per chunk at the highest weight. v2.6.3 hardens the guard after external review: JSON keys are scanned and sanitized, tool names are charset-reduced before entering the wrapper, hostile nesting fails over to plain-text scanning, decoded blobs re-cross the full pattern surface, and the markdown rules speak the full CommonMark destination grammar. v2.7.0 adds tool-definition pinning (`pin_tool_definitions` / `verify_tool_pins`, CLI `--pin-defs`/`--verify-defs`): SHA-256 pins captured at approval, re-verified on every connection, rug pulls (post-approval description/schema drift) alert with both digests. Use when auditing or hardening agents that ingest tool output.
 - `action_gate.py` — optional host-side authorization before the tool handler runs. Use the integration example in `README.md` to connect trusted application policy and confirmation to the tool dispatcher.
+- `mcp_catalog.py` — refreshes a host's MCP catalog against the existing tool pins when the list changes.
+- `eval_mcp_rag.py` — runs the bundled offline evaluation by source and language.
+- `skill_lint.py` — checks skill metadata, tool grants, and local references. Supports SARIF output alongside `pi_scan.py`.
 - `normalization.py` — Arabic normalization (v2.1): diacritics, tatweel, letter forms. Used by pi_scan, pi_shield and mcp_guard.
 - `language_rules.py` — Arabic injection, context and runtime rules (v2.1+). Used by pi_scan and mcp_guard.
 
