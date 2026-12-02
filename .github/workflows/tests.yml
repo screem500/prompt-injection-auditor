@@ -47,11 +47,11 @@ jobs:
             echo "no test files under scripts/, skipping"
           fi
 
-      - name: CLI smoke test (pi_scan must run and emit valid JSON)
+      - name: CLI smoke test (pi_scan must emit JSON and SARIF)
         shell: bash
         run: |
           set +e
-          python scripts/pi_scan.py README.md --json smoke.json
+          python scripts/pi_scan.py README.md --json smoke.json --sarif smoke.sarif
           code=$?
           set -e
           # exit 1 means Critical/High findings, which is a valid outcome;
@@ -61,6 +61,7 @@ jobs:
             exit 1
           fi
           python -c "import json; json.load(open('smoke.json', encoding='utf-8')); print('smoke.json ok')"
+          python -c "import json; report = json.load(open('smoke.sarif', encoding='utf-8')); assert report['version'] == '2.1.0' and report['runs']; print('smoke.sarif ok')"
 
       - name: CLI smoke test (pi_scan must read a CR-bearing file without dying)
         shell: bash
@@ -91,6 +92,12 @@ jobs:
 
       - name: Redaction sweep (no private paths / emails / live credentials)
         run: python check_redactions.py
+
+      - name: Report bilingual MCP and RAG detector metrics
+        run: python scripts/eval_mcp_rag.py --json "$RUNNER_TEMP/mcp-rag-eval.json"
+
+      - name: Lint the bundled skill and export SARIF
+        run: python scripts/skill_lint.py SKILL.md --sarif "$RUNNER_TEMP/skill.sarif"
 
       - name: Hardened corpus must stay clean (zero defect findings)
         run: |
