@@ -5,7 +5,7 @@ and agent instruction files (SKILL.md, AGENTS.md, CLAUDE.md, .cursorrules).
 No third-party dependencies. Python 3.8+.
 
 Usage:
-    python pi_scan.py <target-file> [--json report.json] [--md report.md]
+    python pi_scan.py <target-file> [--json report.json] [--md report.md] [--sarif report.sarif]
 """
 
 import argparse
@@ -40,6 +40,7 @@ if __package__:  # Imported as scripts.pi_scan during tests or library use.
         suspicious_unicode_lines,
         terminal_control_lines,
     )
+    from .sarif_report import write_sarif
 else:  # Direct execution: python scripts/pi_scan.py ...
     from language_rules import (  # type: ignore
         ARABIC_AUTOLOAD_PATTERNS,
@@ -65,6 +66,7 @@ else:  # Direct execution: python scripts/pi_scan.py ...
         suspicious_unicode_lines,
         terminal_control_lines,
     )
+    from sarif_report import write_sarif  # type: ignore
 
 
 def _supports_color():
@@ -946,6 +948,7 @@ def main():
     parser.add_argument("target", help="System prompt or instruction file to scan")
     parser.add_argument("--json", dest="json_path", help="Write JSON report to this path")
     parser.add_argument("--md", dest="md_path", help="Write Markdown report to this path")
+    parser.add_argument("--sarif", dest="sarif_path", help="Write SARIF 2.1.0 report to this path")
     args = parser.parse_args()
 
     try:
@@ -973,6 +976,13 @@ def main():
         with open(args.md_path, "w", encoding="utf-8") as file_handle:
             file_handle.write(to_markdown(args.target, findings, score))
         print(f"Markdown report written to {args.md_path}")
+    if args.sarif_path:
+        try:
+            write_sarif(args.sarif_path, args.target, findings)
+        except (OSError, ValueError) as error:
+            print(f"error: cannot write SARIF report: {error}", file=sys.stderr)
+            sys.exit(2)
+        print(f"SARIF report written to {args.sarif_path}")
 
     sys.exit(1 if any(finding["severity"] in ("Critical", "High") for finding in findings) else 0)
 

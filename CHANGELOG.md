@@ -7,8 +7,15 @@
 - Optional `scripts/action_gate.py` for host-side tool authorization. The gate
   checks registered calls against application policy, obtains call-specific
   confirmation when required, and rechecks permission before execution.
-- 362 → 371 tests, including nine action-gate cases covering denied calls,
-  changed arguments, revoked permission, and argument isolation.
+- Offline Arabic and English MCP/RAG evaluation with a fixed 40-case corpus,
+  per-source and per-language metrics, and JSON reports.
+- MCP catalog refresh that verifies an existing pin store at startup and on
+  list-change notifications. Catalog verification checks both the stored server
+  and tool name before accepting a digest match.
+- A dedicated `SKILL.md` linter and shared SARIF 2.1.0 export for the scanner and
+  skill linter.
+- 362 → 405 tests in the unreleased suite, including nine action-gate cases and
+  34 cases for catalog refresh, skill lint, SARIF, and bilingual evaluation.
 
 ## v2.7.3 — 2026-09-29
 

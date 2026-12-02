@@ -941,7 +941,8 @@ def pin_tool_definitions(tools, store_path, server=""):
                 store["pins"][key] = {"digest": digest, "name": name,
                                       "server": server, "pinned_at": now}
                 report.pinned.append(name)
-            elif pin.get("digest") == digest:
+            elif (pin["server"] == server and pin["name"] == name
+                  and pin["digest"] == digest):
                 report.unchanged.append(name)
             else:
                 # Drift at pin time = the definition differs from the stored
@@ -969,7 +970,9 @@ def verify_tool_pins(tools, store_path, server=""):
         seen.add(key)
         digest = definition_digest(tool)
         pin = store["pins"].get(key)
-        if pin is None:
+        # Older callers could pin names containing a slash. The serialized
+        # key alone cannot distinguish those names from a scoped pin.
+        if pin is None or pin["server"] != server or pin["name"] != name:
             report.new.append(name)
         elif pin.get("digest") == digest:
             report.unchanged.append(name)

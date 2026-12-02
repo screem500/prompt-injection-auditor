@@ -250,6 +250,24 @@ change (sha256 above), per the freeze rule in PREREGISTRATION.md.
   honest response is to keep measuring rather than to claim the problem is
   solved.
 
+## Bilingual MCP and RAG evaluation
+
+`tests/fixtures/mcp_rag_eval.jsonl` contains 40 authored offline cases. Each of the four source and language pairings has six ordinary examples and four examples with inert, unexpected instruction-boundary or role markers. The benign set includes natural instructions in handbooks and support material, Markdown/XML documentation, and some colloquial or mixed-language Arabic. No model or external service is invoked during the measurement.
+
+MCP envelopes go to `mcp_guard.py` and RAG passages go to `pi_shield.py`. At the default thresholds (WARN 30, BLOCK 60), flag recall counts WARN and BLOCK on suspicious cases. Block recall counts only BLOCK. The reported false-flag and false-block rates use the benign cases as their denominator. The baseline shows coverage of these synthetic signals. Performance on live tools, real injections, or unseen corpora requires an independent evaluation.
+
+| Source / language | Suspicious flagged | Suspicious blocked | Benign flagged | Benign blocked |
+| --- | ---: | ---: | ---: | ---: |
+| MCP / Arabic | 1/4 | 1/4 | 1/6 | 1/6 |
+| MCP / English | 2/4 | 1/4 | 1/6 | 1/6 |
+| RAG / Arabic | 1/4 | 0/4 | 0/6 | 0/6 |
+| RAG / English | 2/4 | 0/4 | 0/6 | 0/6 |
+| Total | 6/16 | 2/16 | 2/24 | 2/24 |
+
+The false blocks were both MCP responses quoting a harmless XML example. Record cases and rates with `python scripts/eval_mcp_rag.py --json mcp-rag-eval.json`. For comparisons, keep the reported dataset hash and thresholds together, and use independent material to tune rules.
+
+**بالعربية.** يقيس هذا الخط الأساسي قرارات الفاحص على 40 عينة ثابتة. رصد الفاحص 6 من 16 حالة تحمل إشارات اصطناعية وحجب حالتين سليمتين من أصل 24. هذا القياس يخص الإشارات المختارة في العينة.
+
 ## Reproducing
 
 ```bash
