@@ -94,10 +94,18 @@ jobs:
         run: python check_redactions.py
 
       - name: Report bilingual MCP and RAG detector metrics
-        run: python scripts/eval_mcp_rag.py --json "$RUNNER_TEMP/mcp-rag-eval.json"
+        run: |
+          python scripts/eval_mcp_rag.py \
+            --json "$RUNNER_TEMP/mcp-rag-eval.json" \
+            --md "$RUNNER_TEMP/mcp-rag-eval.md"
+          test -s "$RUNNER_TEMP/mcp-rag-eval.json"
+          test -s "$RUNNER_TEMP/mcp-rag-eval.md"
+          cat "$RUNNER_TEMP/mcp-rag-eval.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Lint the bundled skill and export SARIF
-        run: python scripts/skill_lint.py SKILL.md --sarif "$RUNNER_TEMP/skill.sarif"
+        run: |
+          python scripts/skill_lint.py SKILL.md --sarif "$RUNNER_TEMP/skill.sarif"
+          test -s "$RUNNER_TEMP/skill.sarif"
 
       - name: Hardened corpus must stay clean (zero defect findings)
         run: |
@@ -125,3 +133,13 @@ jobs:
           if sep < 43.3:
               sys.exit(f"separation regressed: {sep:.1f} < 43.3")
           EOF
+
+      - name: Upload evaluation and skill reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: auditor-reports
+          path: |
+            ${{ runner.temp }}/mcp-rag-eval.json
+            ${{ runner.temp }}/skill.sarif
+          if-no-files-found: warn

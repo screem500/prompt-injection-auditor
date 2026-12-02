@@ -17,8 +17,11 @@
 - Optional reviewed-document handling for exact-match MCP JSON documentation.
   Keeps the detection score and reports a warning while rendering the markup
   as text. The host supplies the approved digest for the tool session.
-- 362 → 411 tests in the unreleased suite, including six cases for reviewed
-  documentation and the frozen evaluation baseline.
+- GitHub Actions publishes the bilingual evaluation and skill SARIF reports
+  as artifacts. The run summary includes case denominators, thresholds, and
+  the dataset fingerprint for reproducible comparisons.
+- 362 → 414 tests in the unreleased suite, including three cases for Markdown
+  reporting and output-path validation.
 
 ## v2.7.3 — 2026-09-29
 
