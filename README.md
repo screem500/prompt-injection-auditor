@@ -64,6 +64,44 @@ python scripts/pi_scan.py system_prompt.txt --json out.json # CI/automation
 
 Exit code is `1` when Critical/High findings exist — drop it straight into your CI pipeline.
 
+## Enforce permission before a tool runs
+
+Use `ActionGate` in the host's tool dispatcher. Register the tool handlers in trusted application code and pass the principal from the authenticated session. The host's policy can allow, deny, or require confirmation. For confirmation, the gate checks the policy again before calling the tool. The policy, confirmation interface, and handler receive separate copies of the same argument snapshot.
+
+```python
+import json
+
+from scripts.action_gate import ActionGate, Decision
+
+draft = {"status": "draft"}
+
+
+def authorize(principal, tool_id, args):
+    if (principal == "editor-42" and tool_id == "drafts/set_status"
+            and args == {"status": "ready"}):
+        return Decision.CONFIRM
+    return Decision.DENY
+
+
+def confirm(principal, tool_id, args):
+    print(json.dumps({"principal": principal, "tool": tool_id, "arguments": args}))
+    return input("Approve this action? [y/N] ") == "y"
+
+
+gate = ActionGate(
+    {"drafts/set_status": lambda args: draft.update(status=args["status"])},
+    authorize,
+    confirm,
+)
+
+# Use the authenticated identity from your application here.
+gate.dispatch("editor-42", "drafts/set_status", {"status": "ready"})
+```
+
+Route sensitive operations through the gate and keep the handler registry and approval UI under host control. The confirmation callback must show the exact arguments and return `True` only after approval for that call. The synchronous API raises `ActionDenied` before invoking a handler when an action is rejected. Keep resource-level permission checks in the backend that performs the action, especially when permissions can change concurrently.
+
+**بالعربية.** ضع `ActionGate` في مسار استدعاء الأدوات داخل التطبيق. خذ هوية صاحب الطلب من الجلسة الموثوقة، وحدّد سياسة الإذن بحسب الأداة والوسائط، واعرض العملية نفسها للموافقة. تتحقق البوابة من الإذن مرة أخرى بعد الموافقة وقبل استدعاء الأداة.
+
 ## Demo
 
 Scanning a vulnerable prompt (hardcoded API key + email/code-execution tools + reads inbox):
@@ -96,6 +134,7 @@ prompt-injection-auditor/
 │   ├── pi_scan.py                  # Zero-dependency static analyzer (18 rule IDs — see references/rule-inventory.md)
 │   ├── pi_shield.py                # v2.0: layered input defense (5 layers, scored decisions)
 │   ├── mcp_guard.py                # v2.2: MCP tool-response guard (JSON-aware)
+│   ├── action_gate.py              # Optional host-side tool authorization and confirmation
 │   ├── normalization.py            # v2.1: Arabic normalization (diacritics, tatweel, letters)
 │   └── language_rules.py           # v2.1+: Arabic injection, context & runtime rules
 ├── tests/
@@ -135,7 +174,7 @@ Run the full test suite with `python -m unittest discover tests`.
 
 ### New in v2.7.3 — pin validation anchored exactly
 
-The thirteenth round's two small edits: digest validation uses `fullmatch` (a trailing `\n` used to pass `$` at 65 characters and trigger a false CHANGED alert plus a store rewrite), and the `server` field is required — explicit `""` for default-scope pins stays legal, absence is refused. Both refusals leave store bytes untouched. 361 tests; benchmark and garak unchanged.
+The thirteenth round's two small edits: digest validation uses `fullmatch` (a trailing `\n` used to pass `$` at 65 characters and trigger a false CHANGED alert plus a store rewrite), and the `server` field is required — explicit `""` for default-scope pins stays legal, absence is refused. Both refusals leave store bytes untouched. 362 tests, with the same benchmark and garak results.
 
 ### New in v2.7.2 — store-validation completed, packaging restored
 
@@ -335,7 +374,7 @@ This skill is for **defensive auditing and authorized testing only**. Live injec
 - [ ] Skill-file linter mode (dedicated `SKILL.md` lint pass before publishing to skills.sh) — mapped to OWASP Agentic Skills Top 10 (AST10); recall measured on `snyk-labs/toxicskills-goof` (see `references/attack-landscape-2026-08.md`)
 - [ ] `PI-EXTERNAL-INSTRUCTIONS` — instructions fetched from a URL and followed (AST05; Air Security, June 2026)
 - [ ] `PI-DROPPER` — pipe-to-shell / encoded droppers across the whole package, not only SKILL.md (ClawHavoc-class)
-- [ ] mcp_guard tool-description pinning — rug-pull detection via baseline hashes (OWASP MCP03)
+- [x] MCP tool-definition pinning with baseline hashes (v2.7.0, OWASP MCP03)
 - [ ] HTML report output
 - [ ] SARIF export for GitHub Code Scanning
 
