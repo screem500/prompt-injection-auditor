@@ -266,6 +266,18 @@ MCP envelopes go to `mcp_guard.py` and RAG passages go to `pi_shield.py`. At the
 
 The false blocks were both MCP responses quoting a harmless XML example. Record cases and rates with `python scripts/eval_mcp_rag.py --json mcp-rag-eval.json`. For comparisons, keep the reported dataset hash and thresholds together, and use independent material to tune rules.
 
+### Reviewed MCP documentation
+
+The default evaluation retains all published decisions on the 40 fixed cases.
+In a scoped test, the host supplies an independently approved digest for each
+of the two benign MCP documentation responses. Both pass as `WARN` with the
+original score of 60 and their detection finding. The resulting benign block
+count in this scenario is 0/24, with two benign warnings. All 16 suspicious
+fixtures retain their default decisions, including the six flagged cases.
+Two additional XML documentation examples, one per language,
+also pass with warnings when reviewed. Run these checks with
+`python -m unittest tests.test_mcp_reviewed_docs`.
+
 **بالعربية.** يقيس هذا الخط الأساسي قرارات الفاحص على 40 عينة ثابتة. رصد الفاحص 6 من 16 حالة تحمل إشارات اصطناعية وحجب حالتين سليمتين من أصل 24. هذا القياس يخص الإشارات المختارة في العينة.
 
 ## Reproducing

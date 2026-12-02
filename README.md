@@ -379,6 +379,30 @@ Proven by a 20-case suite: `python -m unittest tests.test_mcp_guard`.
 
 Note: mcp_guard.py here is unrelated to General-Analysis/mcp-guard — the overlap is coincidental; ours is a JSON-level scanner for MCP configs and tool responses.
 
+#### Forward reviewed MCP documentation
+
+The host can register the SHA-256 of a fixed JSON documentation response that
+it reviewed independently. Keep the digest in host configuration scoped to
+the verified tool session. Pass that configured digest when scanning the
+response.
+
+```python
+result = guard_tool_response(
+    response_text,
+    tool_name="documentation",
+    reviewed_documentation_sha256=config.reviewed_docs_sha256,
+)
+```
+
+For an exact byte match whose only finding is literal role markup in JSON
+values, the guard returns `WARN`, preserves the original score and findings,
+and renders the markup as text in `result.sanitized`. Continue to enforce
+`BLOCK` and any host policy on warnings. Review changed documentation before
+updating the configured digest.
+
+**بالعربية.** يزوّد المضيف الفاحص ببصمة ردّ توثيق ثابت راجعه مسبقًا. عند التطابق
+يمرّ مثال الوسم بوصفه نصًا مع تحذير، وتظل الدرجة والإشارة متاحتين للمراجعة.
+
 ### New in v2.0 — pi_shield (defense layer)
 
 The auditor finds weaknesses; **pi_shield flags and gates them**. A five-layer input-defense middleware: unicode/homoglyph normalization, safe delimiting with closing-tag neutralization, weighted threat scoring (ALLOW/WARN/BLOCK), base64/hex payload inspection, and canary leak detection. It detects the evasion techniques that break naive filters — closing-tag escapes, zero-width characters, Cyrillic homoglyphs, encoded commands — proven by an 11-case test suite (`python -m unittest tests.test_shield`). "Gates" is a decision, not enforcement: the caller must act on BLOCK/WARN (see the integration example above); the library detects and returns a verdict, the harness enforces it. Since v2.6.2 the scoring layer also covers environment-variable poisoning and concealment phrasing, and a Layer 5 companion — `check_output_channels(model_output)` — flags exfiltration markup (query-bearing or protocol-relative markdown images) in model output before rendering.
