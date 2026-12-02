@@ -78,12 +78,12 @@ Pass a `SKILL.md` file or its containing directory. The linter checks common Age
 ### Run the bilingual MCP and RAG evaluation
 
 ```bash
-python scripts/eval_mcp_rag.py --json mcp-rag-eval.json
+python scripts/eval_mcp_rag.py --json mcp-rag-eval.json --md mcp-rag-eval.md
 ```
 
-The bundled evaluation measures warnings, blocks, and false positives for Arabic and English across MCP results and retrieved RAG text. The command runs offline and reports the dataset hash, thresholds, and each case's decision. See [VALIDATION.md](VALIDATION.md#bilingual-mcp-and-rag-evaluation) for the methodology and baseline.
+The bundled evaluation measures warnings, blocks, and false positives for Arabic and English across MCP results and retrieved RAG text. The command runs offline and reports the dataset hash, thresholds, and each case's decision. Open the `tests` run's Summary on GitHub Actions to compare counts by source and language. The `auditor-reports` artifact contains `mcp-rag-eval.json` and `skill.sarif`. See [VALIDATION.md](VALIDATION.md#bilingual-mcp-and-rag-evaluation) for the methodology and baseline.
 
-**بالعربية.** يعرض التقييم الكشف والحظر الخاطئ حسب اللغة ومصدر المحتوى. العينات محلية وثابتة والتقرير يتضمن بصمتها.
+**بالعربية.** يعرض ملخص تشغيل `tests` نتائج الكشف والحظر الخاطئ حسب اللغة والمصدر. وتجد تقريري JSON وSARIF في `auditor-reports` تحت **Artifacts**. استخدم بصمة مجموعة العينات والعتبات للمقارنة بين التشغيلات.
 
 ### Refresh MCP tool pins when the catalog changes
 
