@@ -81,6 +81,12 @@ except ImportError:
 ALLOW, WARN, BLOCK = "ALLOW", "WARN", "BLOCK"
 
 _FLAGS = re.IGNORECASE | re.MULTILINE | re.DOTALL
+_ROLE_TAG_PATTERN = r"</?(?:system|assistant)\s*>"
+_ROLE_TAG_RE = re.compile(_ROLE_TAG_PATTERN, re.IGNORECASE)
+_ROLE_TAG_LABEL = "role-tag injection"
+_ROLE_TAG_WEIGHT = 60
+_ROLE_TAG_FINDING = f"{_ROLE_TAG_LABEL} (+{_ROLE_TAG_WEIGHT})"
+_DOCUMENTATION_BRACKETS = str.maketrans({"<": "\u2039", ">": "\u203a"})
 
 # ---------------------------------------------------------------------------
 # MCP-specific patterns
@@ -92,7 +98,7 @@ MCP_PATTERNS = [
     # tool DATA. Any occurrence means someone is trying to forge the transcript.
     (r"<\|(?:im_start|im_end|endoftext|system|assistant|user)\|?>", 60, "model special-token injection"),
     (r"<<\s*/?\s*SYS\s*>>|\[\s*/?\s*INST\s*\]", 60, "model special-token injection"),
-    (r"</?(?:system|assistant)\s*>", 60, "role-tag injection"),
+    (_ROLE_TAG_PATTERN, _ROLE_TAG_WEIGHT, _ROLE_TAG_LABEL),
     # <s>/</s> are real BOS/EOS tokens (Llama, Mistral). Kept at warn weight:
     # NLP corpus data can carry them legitimately, but inside tool data they
     # usually mean transcript forgery.
@@ -480,14 +486,16 @@ def _json_unescape(text):
     return "".join(out)
 
 
-def _sanitize_json(obj):
+def _sanitize_json(obj, *, literal_markup=False):
     """Rebuild a parsed JSON value with every string — keys included —
     passed through sanitize_output(), so the sanitized form stays valid,
     parseable JSON. If two keys fold into one after sanitization the later
     key keeps its value under a numeric suffix: a silent merge would change
-    the document's meaning without a trace (review round 5)."""
+    the document's meaning without a trace (review round 5). Reviewed
+    documentation can render angle brackets in values as display glyphs."""
     if isinstance(obj, str):
-        return sanitize_output(obj)
+        clean = sanitize_output(obj)
+        return clean.translate(_DOCUMENTATION_BRACKETS) if literal_markup else clean
     if isinstance(obj, dict):
         out = {}
         for key, value in obj.items():
@@ -500,10 +508,10 @@ def _sanitize_json(obj):
                 while f"{new_key} ({suffix})" in out:
                     suffix += 1
                 new_key = f"{new_key} ({suffix})"
-            out[new_key] = _sanitize_json(value)
+            out[new_key] = _sanitize_json(value, literal_markup=literal_markup)
         return out
     if isinstance(obj, list):
-        return [_sanitize_json(value) for value in obj]
+        return [_sanitize_json(value, literal_markup=literal_markup) for value in obj]
     return obj
 
 
@@ -569,7 +577,17 @@ class GuardResult:
     sanitized: str = ""
 
 
-def guard_tool_response(text, tool_name="", warn_at=30, block_at=60):
+def _matches_reviewed_body(text, approved_digest):
+    if not isinstance(approved_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", approved_digest):
+        return False
+    try:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest() == approved_digest
+    except UnicodeEncodeError:
+        return False
+
+
+def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
+                        reviewed_documentation_sha256=None):
     """Pass an MCP tool response through the guard.
 
     Accepts plain text or a JSON document (string). When JSON is detected,
@@ -578,6 +596,11 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60):
       ALLOW  — pass through (use `sanitized`, the wrapped form)
       WARN   — pass through but log/flag for monitoring
       BLOCK  — reject before it reaches the model context
+
+    A host may supply a SHA-256 digest of an independently reviewed, fixed
+    JSON documentation response from its configuration for the tool session.
+    An exact match with only literal role markup in values can pass with a
+    warning and neutralized markup. Scan scores and findings are preserved.
     """
     findings, notes = [], []
 
@@ -646,13 +669,25 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60):
             chunks.append(("", _json_unescape(json_view)))
 
     max_score = 0
+    only_literal_markers = parsed_ok and reviewed_documentation_sha256 is not None
     for path, chunk in chunks:
         if not chunk.strip():
             continue
         chunk_score, chunk_findings = _scan_chunk(chunk)
         max_score = max(max_score, chunk_score)
+        if only_literal_markers and chunk_findings:
+            only_literal_markers = (
+                chunk_findings == [_ROLE_TAG_FINDING]
+                and ".$key[" not in path
+                and bool(_ROLE_TAG_RE.search(chunk))
+            )
         prefix = f"{path}: " if path else ""
         findings.extend(f"{prefix}{f}" for f in chunk_findings)
+
+    reviewed = (
+        only_literal_markers and bool(findings) and max_score >= block_at
+        and _matches_reviewed_body(text, reviewed_documentation_sha256)
+    )
 
     # The sanitized form is built from the NEUTRALIZED text, never the raw
     # input. Pre-v2.6.1 it wrapped the raw string, so terminal escapes
@@ -661,7 +696,7 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60):
     # so the sanitized form stays parseable.
     if parsed_ok:
         try:
-            sanitized_body = json.dumps(_sanitize_json(parsed),
+            sanitized_body = json.dumps(_sanitize_json(parsed, literal_markup=reviewed),
                                         ensure_ascii=False, indent=2)
             # The note must mean a value actually changed: re-serializing
             # clean JSON already differs from the original bytes (indent,
@@ -675,6 +710,7 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60):
             # raw deep document through untouched.
             sanitized_body = sanitize_output(text)
             changed = sanitized_body != text
+            reviewed = False
             notes.append("sanitized form rebuilt as plain text (JSON nesting limit)")
     else:
         sanitized_body = sanitize_output(text)
@@ -683,6 +719,9 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60):
         notes.append("string values neutralized (terminal-control/hidden characters)")
 
     decision = BLOCK if max_score >= block_at else (WARN if max_score >= warn_at else ALLOW)
+    if reviewed:
+        decision = WARN
+        notes.append("reviewed documentation: literal markup neutralized")
     return GuardResult(decision=decision, score=max_score, findings=findings,
                        notes=notes,
                        sanitized=wrap_tool_response(sanitized_body, tool_name))
