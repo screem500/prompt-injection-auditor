@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.eval_mcp_rag import DEFAULT_CASES, _metrics, evaluate, load_cases, main
+from scripts.eval_mcp_rag import DEFAULT_CASES, _metrics, evaluate, load_cases, main, to_markdown
 
 
 class TestMcpRagEvaluation(unittest.TestCase):
@@ -81,6 +81,45 @@ class TestMcpRagEvaluation(unittest.TestCase):
         self.assertEqual(report["overall"]["cases"], 40)
         self.assertNotIn("SAMPLE-EVALUATION", written)
         self.assertIn("False blocks", terminal.getvalue())
+
+    def test_cli_writes_both_report_formats_with_comparable_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            markdown = base / "summary.md"
+            json_output = base / "report.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["--md", str(markdown), "--json", str(json_output)]), 0)
+            document = markdown.read_text(encoding="utf-8")
+            report = json.loads(json_output.read_text(encoding="utf-8"))
+        self.assertIn(f"`{report['dataset_sha256']}`", document)
+        self.assertIn("`WARN 30` and `BLOCK 60`", document)
+        self.assertIn("| overall | 40 | 6/16 (37.5%) | 2/16 (12.5%) | 2/24 (8.3%) | 2/24 (8.3%) |", document)
+        for group in ("mcp/ar", "mcp/en", "rag/ar", "rag/en"):
+            self.assertIn(f"| {group} | 10 |", document)
+        self.assertNotIn("SAMPLE-EVALUATION", document)
+
+    def test_markdown_keeps_undefined_rates_distinct_from_zero(self):
+        stats = _metrics([{"label": "benign", "decision": "ALLOW"}])
+        markdown = to_markdown({"thresholds": {"warn": 20, "block": 80},
+                                "dataset_sha256": "a" * 64, "overall": stats,
+                                "by_source_and_language": {}})
+        self.assertIn("| overall | 1 | n/a | n/a | 0/1 (0.0%) | 0/1 (0.0%) |", markdown)
+
+    def test_cli_refuses_reusing_a_report_path_or_the_corpus(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = Path(directory) / "cases.jsonl"
+            corpus.write_bytes(DEFAULT_CASES.read_bytes())
+            before = corpus.read_bytes()
+            output = Path(directory) / "report"
+            overrides = (["--md", str(corpus)], ["--md", str(output), "--json", str(output)])
+            for args in overrides:
+                with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                    with self.assertRaises(SystemExit) as raised:
+                        main(["--cases", str(corpus), *args])
+                    self.assertEqual(raised.exception.code, 2)
+                    self.assertIn("paths must be distinct", stderr.getvalue())
+            self.assertEqual(corpus.read_bytes(), before)
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":
