@@ -6,6 +6,7 @@ import json
 import math
 import re
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 
 if __package__:
@@ -148,21 +149,67 @@ def _print_summary(report):
         print(f"{group:<14}{result['cases']:>5}" + "".join(f"{rate:>13}" for rate in rates))
 
 
+def _format_ratio(count, total):
+    if total == 0:
+        return "n/a"
+    return f"{count}/{total} ({count / total:.1%})"
+
+
+def to_markdown(report):
+    """Format the evaluation for a job summary with counts and thresholds."""
+    thresholds = report["thresholds"]
+    lines = [
+        "## Bilingual MCP and RAG detector evaluation",
+        "",
+        f"- Dataset SHA-256 `{report['dataset_sha256']}`",
+        f"- Decision thresholds `WARN {thresholds['warn']}` and `BLOCK {thresholds['block']}`",
+        "",
+        "| Source / language | Cases | Suspicious flagged | Suspicious blocked | Benign flagged | Benign blocked |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    groups = {"overall": report["overall"], **report["by_source_and_language"]}
+    for group, result in groups.items():
+        benign = result["decisions_by_label"]["benign"]
+        suspicious = result["decisions_by_label"]["suspicious"]
+        benign_total = sum(benign.values())
+        suspicious_total = sum(suspicious.values())
+        counts = [
+            _format_ratio(suspicious["WARN"] + suspicious["BLOCK"], suspicious_total),
+            _format_ratio(suspicious["BLOCK"], suspicious_total),
+            _format_ratio(benign["WARN"] + benign["BLOCK"], benign_total),
+            _format_ratio(benign["BLOCK"], benign_total),
+        ]
+        lines.append("| " + " | ".join([group, str(result["cases"]), *counts]) + " |")
+    lines.extend(["", "Flagged includes warnings and blocks. Compare runs using the same dataset hash and thresholds."])
+    return "\n".join(lines) + "\n"
+
+
+def _check_report_paths(corpus_path, *report_paths):
+    paths = [corpus_path, *(path for path in report_paths if path is not None)]
+    for first, second in combinations(paths, 2):
+        if first.resolve() == second.resolve() or (
+            first.exists() and second.exists() and first.samefile(second)
+        ):
+            raise ValueError("The corpus and report paths must be distinct.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES, help="Labeled UTF-8 JSONL corpus")
     parser.add_argument("--warn-at", type=int, default=30, help="WARN threshold (default: 30)")
     parser.add_argument("--block-at", type=int, default=60, help="BLOCK threshold (default: 60)")
     parser.add_argument("--json", type=Path, dest="output", help="Write metrics and case decisions as JSON")
+    parser.add_argument("--md", type=Path, dest="markdown", help="Write a Markdown evaluation summary")
     args = parser.parse_args(argv)
     try:
+        _check_report_paths(args.cases, args.output, args.markdown)
         cases, digest = load_cases(args.cases)
         report = {"schema_version": 1, "dataset_sha256": digest,
                   **evaluate(cases, args.warn_at, args.block_at)}
         if args.output:
-            if args.output.exists() and args.output.samefile(args.cases):
-                raise ValueError("The report path must differ from the corpus path.")
             args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        if args.markdown:
+            args.markdown.write_text(to_markdown(report), encoding="utf-8")
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     _print_summary(report)
