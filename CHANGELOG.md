@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Optional `scripts/action_gate.py` for host-side tool authorization. The gate
+  checks registered calls against application policy, obtains call-specific
+  confirmation when required, and rechecks permission before execution.
+- 362 → 371 tests, including nine action-gate cases covering denied calls,
+  changed arguments, revoked permission, and argument isolation.
+
 ## v2.7.3 — 2026-09-29
 
 ### Fixed — thirteenth-round review: two small anchors in pin validation
