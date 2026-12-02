@@ -14,8 +14,11 @@
   and tool name before accepting a digest match.
 - A dedicated `SKILL.md` linter and shared SARIF 2.1.0 export for the scanner and
   skill linter.
-- 362 → 405 tests in the unreleased suite, including nine action-gate cases and
-  34 cases for catalog refresh, skill lint, SARIF, and bilingual evaluation.
+- Optional reviewed-document handling for exact-match MCP JSON documentation.
+  Keeps the detection score and reports a warning while rendering the markup
+  as text. The host supplies the approved digest for the tool session.
+- 362 → 411 tests in the unreleased suite, including six cases for reviewed
+  documentation and the frozen evaluation baseline.
 
 ## v2.7.3 — 2026-09-29
 
