@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — v2.8.1 candidate
+## v2.8.2 — 2026-12-03
 
 ### Fixed — maintenance review of the published v2.8.0
 
@@ -32,8 +32,10 @@ Four findings were reproduced on the v2.8.0 code before changing it:
   re-run records exact rule and line matches, clean-sample results, SARIF, and
   per-sample provenance in the accompanying evidence package. The three
   internal review readings are labeled as internal, not independent experts.
-- The release note will quote the final test count from the run output. The
-  current count is 425 → 429 tests after the four regression methods.
+- The release note quotes the final test count from the run output: 425 → 429
+  tests after the four regression methods. The v2.8.1 tag was created against
+  2c45c5a before PR #10 was merged and contains none of these maintenance fixes;
+  it is superseded by v2.8.2 without moving or deleting that tag.
 
 ## v2.8.0 — 2026-12-03
 
@@ -633,7 +635,7 @@ review item #10 (scanner rules reporting "no stated integrity check" for
 prompts that DO state integrity controls, and "no name pinning stated"
 for prompts that DO pin) is architectural — it requires separating
 surface detection from control-state inference (`declared / absent /
-ambiguous`) across the MCP and supply-chain rules. That is v2.7 work per
+ambiguous") across the MCP and supply-chain rules. That is v2.7 work per
 the reviewer's own roadmap; the v2.6.3 CHANGELOG's re-use of the number
 10 for an unrelated finding obscured this, and the v2.6.3 entry below is
 annotated accordingly. The gate-binding limitation (a cosmetic-only gate

@@ -220,7 +220,7 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
-### New in v2.8.1 — maintenance hardening for skill packages
+### New in v2.8.2 — maintenance hardening for skill packages
 
 A maintenance review of the published v2.8.0 reproduced four edge cases before fixing them: existence probing no longer precedes the package-boundary check, Arabic paths such as `config/إعدادات.txt` reach the reference check, inline paths containing spaces are checked whole instead of being split as commands, and ordinary YAML comments after `metadata:` are accepted without allowing nested metadata. All 21 frozen external samples remain at 17/17 exact rule-and-line detections with zero findings on clean or out-of-scope samples. The release carries the corpus manifest, judgments, per-sample results, and combined SARIF as an evidence bundle. 429 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
 
