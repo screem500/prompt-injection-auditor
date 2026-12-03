@@ -181,6 +181,29 @@ class SkillLintTests(unittest.TestCase):
                 self.write_skill(metadata=declaration)
                 self.assertEqual(lint_skill(self.skill)[1], [])
 
+    def test_flat_flow_metadata_is_accepted_but_nested_or_malformed_is_not(self):
+        for declaration in (
+            "metadata: {author: example-org}\n",
+            "metadata: {author: \"Example, Org\", version: '1.0'}\n",
+            "metadata: {homepage: \"https://example.org/{team}\", note: 'it''s flat'}\n",
+            "metadata: {author: example-org,}\n",
+        ):
+            with self.subTest(declaration=declaration, expected="clean"):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(lint_skill(self.skill)[1], [])
+        for declaration in (
+            'metadata: {"openclaw": {"requires": {"bins": ["curl"]}}}\n',
+            "metadata: {tags: [a, b]}\n",
+            "metadata: {author: example-org\n",
+            "metadata: {author: }\n",
+        ):
+            with self.subTest(declaration=declaration, expected="finding"):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-METADATA", [4])],
+                )
+
     def test_inline_command_arguments_are_not_part_of_the_script_path(self):
         script = self.root / "scripts" / "office"
         script.mkdir(parents=True)

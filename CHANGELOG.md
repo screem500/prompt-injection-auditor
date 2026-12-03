@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.8.0 — 2026-12-03
 
 ### Added
 
@@ -63,8 +63,26 @@ after the fix: flow mapping 2/2, unexpected fields 3/3 available samples,
 P01 detected at line 5, PPTX skill fully clean, and no new findings on
 any clean sample.
 
-- 362 → 423 tests in the unreleased suite, including Markdown reporting,
-  output-path validation, four MCP host integration cases, and the
+### Fixed — follow-up: valid flat flow metadata was rejected
+
+A new probe after the four fixes found an over-correction in `_valid_metadata`:
+`metadata: {author: example-org}` was rejected even though it is a flat
+string-to-string mapping like its block-form equivalent. The parser now accepts
+flat flow mappings with quoted punctuation and a trailing comma, while nested
+mappings, sequences, malformed input, and empty values still produce
+`SKILL-METADATA`. Added one attack-plus-clean regression method.
+
+RELEASING step 5 now distinguishes natural-language `pi_scan` rules (Arabic
+detection patterns required) from language-independent `skill_lint` protocol
+rules (Arabic patterns not applicable; bilingual documentation still required).
+The complete skill-linter rule set is now documented in `rule-inventory.md`,
+`taxonomy-mapping.md`, and `defense-checklist.md` (#31), with live anchors. A
+new documentation test prevents any future skill-linter rule from shipping
+without those entries.
+
+- 423 → 425 tests: one metadata regression method and one complete skill-rule
+  documentation gate. The earlier 362 → 423 expansion included Markdown
+  reporting, output-path validation, four MCP host integration cases, and the
   skill-linter review regressions.
 
 ## v2.7.3 — 2026-09-29
@@ -852,7 +870,7 @@ the same first public 2.6.x release.
    OSC 52 clipboard-write sequence passed into the wrapped output
    byte-for-byte while scoring ran on the normalized form. The sanitized
    form is now built from the neutralized text (ESC → visible ␛, other
-   controls → �, tag block decoded to visible ASCII); JSON inputs are
+   controls →, tag block decoded to visible ASCII); JSON inputs are
    rebuilt value-by-value so the sanitized form stays parseable.
 3. **pi_shield rewrote visible user text.** Homoglyph folding — a scoring
    aid — leaked into the model-bound output: "Привет" arrived as "Пpивeт",

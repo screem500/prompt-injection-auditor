@@ -204,7 +204,7 @@ prompt-injection-auditor/
     ├── attack-patterns.md          # Direct / indirect / encoding / exfiltration / multi-agent
     ├── attack-patterns-2026.md     # MCP poisoning / sandbox bypass / memory injection / slopsquatting
     ├── rule-inventory.md           # All 18 rule IDs: severity behavior + checklist mapping
-    ├── defense-checklist.md        # 30 numbered hardening measures
+    ├── defense-checklist.md        # 31 numbered hardening measures
     ├── defense-architecture.md     # The 5-layer shield design + honest limits
     ├── attack-landscape-2026-08.md # 2026 threat/defense research note (English; .ar.md twin in Arabic)
     └── test-payloads.md            # Escalation-ordered payloads for authorized live tests
@@ -219,6 +219,10 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### New in v2.8.0 — skill-package linting and release hardening
+
+The current tree adds the `skill_lint` package checker and SARIF output, then closes four externally reproduced failures: bare-path symlink escapes, command arguments misread as paths, unexpected frontmatter fields, and nested flow metadata. A follow-up probe caught and fixed a fifth case: valid flat flow metadata such as `metadata: {author: example-org}` is now accepted, while nested mappings, sequences, malformed input, and empty values are still rejected. All `SKILL-*` rules are documented bilingually in `references/rule-inventory.md`, mapped in `references/taxonomy-mapping.md`, and covered by checklist #31; a documentation test blocks future undocumented rules. 425 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
 
 ### New in v2.7.3 — pin validation anchored exactly
 

@@ -1,6 +1,6 @@
 """Documentation drift guard.
 
-Three checks, all text-based so they do not depend on how rules are
+Five checks, all text-based so they do not depend on how rules are
 implemented inside the scanner:
 
 1. Every PI-* rule ID mentioned in the scanner sources appears in
@@ -20,13 +20,16 @@ implemented inside the scanner:
    methods actually collected from tests/. Release notes quote the count
    from the run output, never from memory (RELEASING.md step 7).
 
+5. Every SKILL-* rule emitted by skill_lint.py appears in the bilingual rule
+   inventory, taxonomy mapping, and defense checklist (RELEASING.md step 5).
+
 If a check fails, the message lists the exact IDs or files, so the fix is
 either a doc edit or an addition to ALLOWLIST below (for tokens that look
 like rule IDs but are not, e.g. an example in a comment).
 
 حارس انجراف التوثيق.
 
-ثلاثة فحوصات نصية لا تعتمد على طريقة تنفيذ القواعد داخل الفاحص:
+خمسة فحوصات نصية لا تعتمد على طريقة تنفيذ القواعد داخل الفاحص:
 
 1. كل معرّف قاعدة PI-* مذكور في مصادر الفاحص يظهر في references/rule-inventory.md،
    وكل معرّف في الجرد يظهر في المصادر. لا تُنشر قاعدة بلا توثيق، ولا تبقى قاعدة
@@ -42,6 +45,9 @@ like rule IDs but are not, e.g. an example in a comment).
 4. أحدث عدد اختبارات مذكور في CHANGELOG.md يساوي عدد دوال الاختبار المجمّعة
    فعلياً من tests/. ملاحظات الإصدار تقتبس العدد من مخرجات التشغيل، لا من
    الذاكرة (RELEASING.md الخطوة 7).
+
+5. كل قاعدة SKILL-* يصدرها skill_lint.py تظهر في جرد القواعد الثنائي وفي
+   taxonomy-mapping.md وdefense-checklist.md (RELEASING.md الخطوة 5).
 
 عند فشل فحص تُدرج الرسالة المعرّفات أو الملفات بالضبط، فيكون الإصلاح إما تعديل
 توثيق أو إضافة إلى ALLOWLIST أدناه (لرموز تشبه معرّفات القواعد وليست كذلك).
@@ -136,6 +142,28 @@ class TestBilingualTwins(unittest.TestCase):
                     % (base, sorted(base_ids - twin_ids), sorted(twin_ids - base_ids))
                 )
         self.assertFalse(drift, "bilingual twins disagree on rule coverage:\n" + "\n".join(drift))
+
+
+class TestSkillRuleDocs(unittest.TestCase):
+    """Check 5: every skill_lint rule has complete release documentation."""
+
+    def test_every_skill_rule_is_in_inventory_taxonomy_and_checklist(self):
+        source = _read(os.path.join(SCRIPTS, "skill_lint.py"))
+        ids = set(re.findall(r"\bSKILL-[A-Z][A-Z-]*[A-Z]\b", source))
+        # These two IDs are composed dynamically as "SKILL-" + field.upper().
+        ids.update(("SKILL-DESCRIPTION", "SKILL-COMPATIBILITY"))
+        documents = {
+            "rule-inventory.md": _read(INVENTORY),
+            "taxonomy-mapping.md": _read(os.path.join(REFERENCES, "taxonomy-mapping.md")),
+            "defense-checklist.md": _read(os.path.join(REFERENCES, "defense-checklist.md")),
+        }
+        self.assertIn("الوصف بالعربية", documents["rule-inventory.md"])
+        missing = []
+        for rule_id in sorted(ids):
+            for name, text in documents.items():
+                if rule_id not in text:
+                    missing.append(rule_id + " in " + name)
+        self.assertFalse(missing, "incomplete skill_lint release docs: " + ", ".join(missing))
 
 
 class TestChangelogTestCount(unittest.TestCase):

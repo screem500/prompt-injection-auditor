@@ -138,3 +138,28 @@ coverage.
 
 *The taxonomy is CrowdStrike's work and is referenced here for interoperability.
 This mapping is maintained independently and may lag their updates.*
+
+
+## Skill-package rules (`scripts/skill_lint.py`)
+
+These are package-integrity findings, not new `pi_scan` injection techniques.
+Accordingly, the CrowdStrike IM/PT column is deliberately empty except where a
+real path or privilege weakness maps cleanly. OWASP AST and CWE identifiers are
+used only where they apply; S1–S5 are the same anchors defined in
+`rule-inventory.md`.
+
+| Rule | CrowdStrike IM/PT | OWASP / CWE mapping and rationale | Anchors |
+|------|-------------------|-----------------------------------|---------|
+| `SKILL-FRONTMATTER` | — | Package-format integrity; no direct attack technique is claimed. | S1 |
+| `SKILL-FRONTMATTER-SYNTAX` | — | Package-format integrity; full YAML validation remains with `skills-ref`. | S1 |
+| `SKILL-DUPLICATE-FIELD` | — | Ambiguous metadata can undermine a host's trust decision. | S1 |
+| `SKILL-FIELD-SCALAR` | — | Type confusion is prevented by requiring supported strings. | S1 |
+| `SKILL-FIELD-UNEXPECTED` | — | AST01 — unexpected host-affecting fields can hide behavior outside the declared contract. | S1, S4 |
+| `SKILL-METADATA` | — | Enforces the spec's flat metadata contract in block and flow forms. | S1 |
+| `SKILL-NAME` | — | AST01 and CWE-22 — name/path mismatch and traversal are installation-time risks. | S1, S2 |
+| `SKILL-DESCRIPTION` | — | Required metadata only; no direct attack technique is claimed. | S1 |
+| `SKILL-COMPATIBILITY` | — | Required length/type constraint only. | S1 |
+| `SKILL-TOOL-SCOPE` | Excessive Agency is the closest enabling condition, not an injection method | AST03 and CWE-250 — unrestricted tools enlarge the impact of a malicious or injected skill. | S3, S5 |
+| `SKILL-TOOL-FORMAT` | — | Declaration parsing ambiguity; no direct technique is claimed. | S1, S3 |
+| `SKILL-REFERENCE-MISSING` | — | Broken package resource; no direct attack technique is claimed. | S1 |
+| `SKILL-REFERENCE-BOUNDARY` | External Context-Data Injection when an outside resource is subsequently trusted | AST01, CWE-22 and CWE-59 — package references must not escape through paths or links. | S1, S2 |

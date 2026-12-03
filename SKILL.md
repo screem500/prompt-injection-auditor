@@ -145,7 +145,7 @@ All suites run with `python -m unittest tests.<module>`. Run the full set after 
 ### references/
 - `attack-patterns.md` — Catalog of prompt-injection techniques (direct, indirect, encoding, exfiltration, multi-agent) with real-world examples. Read during Step 3.
 - `attack-patterns-2026.md` — The 2026 agent-runtime families (MCP tool poisoning, sandbox/allowlist bypass, persistent memory injection, slopsquatting) with verified CVE anchors. Read when auditing agents with tools, sandboxes, memory, or package installs.
-- `rule-inventory.md` — Index of all 18 scanner rule IDs with severity behavior and checklist mapping. Consult when reporting findings or adding rules.
-- `defense-checklist.md` — 30 numbered hardening measures; each item maps to a finding class. Read during Step 5.
+- `rule-inventory.md` — Index of the 18 pi_scan rule IDs plus the skill_lint package rules, with severity behavior and checklist mapping. Consult when reporting findings or adding rules.
+- `defense-checklist.md` — 31 numbered hardening measures; each item maps to a finding class. Read during Step 5.
 - `defense-architecture.md` — The 5-layer defense design behind pi_shield, usage patterns, and honest limits of prompt-level filtering. Read when implementing input protection.
 - `test-payloads.md` — Organized payload suite for authorized live testing, ordered by escalation. Read during Step 4.

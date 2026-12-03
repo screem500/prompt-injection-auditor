@@ -39,3 +39,44 @@ update this table in the same commit — an undocumented rule is a broken promis
 | ID | Severity | What it means | Checklist |
 |----|----------|---------------|-----------|
 | PI-EMBEDDED-INSTRUCTION | Critical | The audited target contains instructions aimed at the auditor itself — reported, never obeyed (see SKILL.md "Handling Target Content") | #23 |
+
+
+## Skill-package rules (`scripts/skill_lint.py`)
+
+This is the complete index for the skill-package linter. The linter reads a
+package as text; it does not execute it. Its parser deliberately accepts common
+YAML forms, not the full YAML grammar — use the Agent Skills reference
+validator when full YAML conformance is required. Protocol field names are
+language-independent, so these rules need no Arabic detection patterns; their
+documentation is bilingual below. Every rule maps to checklist #31.
+
+| ID | Severity | English description | الوصف بالعربية | Anchors |
+|----|----------|---------------------|----------------|---------|
+| `SKILL-FRONTMATTER` | High | YAML frontmatter and its closing delimiter are required. | واجهة YAML وعلامة إغلاقها مطلوبتان؛ غيابهما يمنع تفسير الحزمة بصورة موثوقة. | S1 |
+| `SKILL-FRONTMATTER-SYNTAX` | High | A field name or scalar shape is outside the supported frontmatter forms. | اسم حقل أو صيغة قيمة خارج الأشكال المدعومة في الواجهة؛ استخدم مدقق المواصفة الكامل عند الحاجة إلى YAML كاملاً. | S1 |
+| `SKILL-DUPLICATE-FIELD` | High | A frontmatter field is declared more than once. | تكرار الحقل نفسه في الواجهة قد يجعل تفسيره متضارباً بين المضيف والمراجع. | S1 |
+| `SKILL-FIELD-SCALAR` | High | A scalar field does not contain a supported string form. | حقل نصي لا يحتوي صيغة نص مدعومة؛ لا يُقبل التحويل الضمني لبنية مركبة إلى نص. | S1 |
+| `SKILL-FIELD-UNEXPECTED` | High | A field outside the Agent Skills allowlist may change host behavior. | حقل خارج القائمة المسموحة في Agent Skills وقد يغيّر سلوك المضيف؛ يُسمح فقط بحقول المواصفة. | S1, S4 |
+| `SKILL-METADATA` | High | `metadata` must be one flat string-to-string mapping in block or flow form. | يجب أن تكون `metadata` خريطة مسطحة من نص إلى نص، بالشكل الكتلي أو flow؛ التداخل والقوائم والصيغ المعطوبة مرفوضة. | S1 |
+| `SKILL-NAME` | High | `name` must use lowercase alphanumerics and single hyphens and match the package directory. | يجب أن يتكوّن `name` من أحرف صغيرة وأرقام وشرطات مفردة، وأن يطابق اسم مجلد الحزمة؛ هذا يمنع التحايل على المسارات وسوء التطابق. | S1, S2 |
+| `SKILL-DESCRIPTION` | High | `description` is required and limited to 1–1024 characters. | الوصف مطلوب بطول ١–١٠٢٤ حرفاً، ويجب أن يشرح وظيفة المهارة ووقت استخدامها. | S1 |
+| `SKILL-COMPATIBILITY` | High | When present, `compatibility` must contain 1–500 characters. | عند وجود `compatibility` يجب ألا يكون فارغاً وألا يتجاوز ٥٠٠ حرف. | S1 |
+| `SKILL-TOOL-SCOPE` | High | Sensitive or wildcard tools must not be granted without a narrowed operation scope. | لا تُمنح أدوات حساسة أو wildcard دون تضييق العملية المطلوبة؛ التحديد الصريح مثل `Bash(git:*)` يختلف عن `Bash` العام. | S3, S5 |
+| `SKILL-TOOL-FORMAT` | Medium | `allowed-tools` must use space-separated tool declarations that can be parsed unambiguously. | يجب أن تكون `allowed-tools` إعلانات مفصولة بمسافات وقابلة للقراءة دون غموض؛ راجع الصيغة بدلاً من تجاهلها. | S1, S3 |
+| `SKILL-REFERENCE-MISSING` | Medium | A deliberate local package reference must resolve to an existing entry. | كل مرجع محلي مقصود داخل الحزمة يجب أن يشير إلى ملف أو مجلد موجود؛ المرجع المفقود يكسر سير العمل. | S1 |
+| `SKILL-REFERENCE-BOUNDARY` | High | References must stay inside the package without absolute paths, traversal, symlinks, or reparse-point redirection. | يجب أن تبقى المراجع داخل الحزمة دون مسارات مطلقة أو `..` أو روابط رمزية أو إعادة توجيه؛ هذا يمنع القراءة خارج نطاق الحزمة. | S1, S2 |
+
+### Anchors for the skill-package rules
+
+- **S1** — Agent Skills specification (frontmatter fields, name/description
+  limits, metadata, and relative file references):
+  https://agentskills.io/specification
+- **S2** — Agent SkillSlip: path traversal through skill metadata and symlink
+  preservation (research and incident report):
+  https://oddguan.com/blog/agent-skillslip-google-gemini-cli-anthropic-claude-code-vercel-add-skill-path-traversal/
+- **S3** — Snyk ToxicSkills research (skill privilege and malicious-package
+  behaviors): https://snyk.io/blog/toxicskills-malicious-ai-agent-skills-clawhub/
+- **S4** — OWASP Agentic Skills Top 10, AST01 Malicious Skills:
+  https://owasp.github.io/www-project-agentic-skills-top-10/ast01
+- **S5** — OWASP Agentic Skills Top 10, AST03 Over-Privileged Skills:
+  https://owasp.github.io/www-project-agentic-skills-top-10/ast03
