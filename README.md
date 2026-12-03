@@ -38,6 +38,10 @@ Most system prompts ship with no instruction hierarchy, no non-disclosure rule, 
 npx skills add screem500/prompt-injection-auditor
 ```
 
+**Using a ZIP download?** Rename the extracted `prompt-injection-auditor-<version>`
+directory to `prompt-injection-auditor` before running `skill_lint.py`; the
+skill's declared `name` must match its parent directory.
+
 ## Usage
 
 With the skill installed, just ask your agent:
@@ -220,6 +224,10 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
+### New in v2.8.3 — Unicode names, quieter YAML, and balanced Markdown paths
+
+A follow-up review reproduced three precision issues before fixing them: Unicode skill names such as `ملاحظات` now pass NFKC-normalized directory matching, valid YAML sequences no longer generate duplicate High findings, and Markdown destinations with balanced parentheses such as `assets/manual(v2).md` resolve instead of being reported missing. 432 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
+
 ### New in v2.8.2 — maintenance hardening for skill packages
 
 A maintenance review of the published v2.8.0 reproduced four edge cases before fixing them: existence probing no longer precedes the package-boundary check, Arabic paths such as `config/إعدادات.txt` reach the reference check, inline paths containing spaces are checked whole instead of being split as commands, and ordinary YAML comments after `metadata:` are accepted without allowing nested metadata. All 21 frozen external samples remain at 17/17 exact rule-and-line detections with zero findings on clean or out-of-scope samples. The release carries the corpus manifest, judgments, per-sample results, and combined SARIF as an evidence bundle. 429 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
@@ -242,7 +250,7 @@ The tenth round's three pin-layer findings, each reproduced before fixing: corru
 
 ### New in v2.7.0 — tool-definition pinning (anti rug-pull, MCP03)
 
-The quietest tool-poisoning variant is a server changing a tool's description or schema *after* approval — the name stays trusted, the content turns hostile, no single scan can see it. New in `mcp_guard.py` (`tests/test_fp_regression.py`, 11 new cases):
+The quietest tool-poisoning variant is a server changing a tool's description or schema *after* approval — the name stays trusted, the content turns hostile, and no single scan can see it. New in `mcp_guard.py` (`tests/test_fp_regression.py`, 11 new cases):
 
 - `pin_tool_definitions(tools, store_path, server="")` — SHA-256 pin of every tool definition's canonical form at approval.
 - `verify_tool_pins(tools, store_path, server="")` — re-verify on every (re)connection: any drift (including invisible-character edits) is a rug-pull alert with both digests and the pin timestamp; new tools and vanished tools are reported; drift at pin time is never silently re-pinned.
