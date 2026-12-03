@@ -2,7 +2,10 @@
 """Check skill metadata, tool grants, and direct references without running a skill.
 
 The checker reads common scalar YAML frontmatter forms and simple Markdown
-links or inline references. Use the Agent Skills reference validator for full
+links or inline references. Inline code is interpreted conservatively:
+command arguments are not part of the invoked script path, and directory
+or extension-less mentions count as package references only when they
+exist in the package. Use the Agent Skills reference validator for full
 YAML and specification checks.
 """
 
@@ -22,7 +25,8 @@ _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 _BLOCK = re.compile(r"[>|](?:[+-]?[1-9]?|[1-9][+-]?)(?:[ \t]+#.*)?\Z")
 _DOUBLE_QUOTED = re.compile(r'("(?:\\.|[^"\\])*")(?:[ \t]+#.*)?\Z')
 _SINGLE_QUOTED = re.compile(r"'((?:''|[^'])*)'(?:[ \t]+#.*)?\Z")
-_SCALAR_FIELDS = {"name", "description", "compatibility", "allowed-tools"}
+_SCALAR_FIELDS = {"name", "description", "compatibility", "allowed-tools", "license"}
+_ALLOWED_FIELDS = _SCALAR_FIELDS | {"metadata"}
 _TOOL = re.compile(r"([A-Za-z0-9_.*:-]+)(?:\(([^()]*)\))?")
 _SENSITIVE_TOOLS = {
     "bash", "shell", "terminal", "powershell", "execute", "exec", "exec_command",
@@ -33,7 +37,59 @@ _LINK_PREFIX = r"(?<!\\)\[[^\]\n]*\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*"
 _LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^>\n]+)>|([^\s()<>]+))")
 _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
-_INLINE_PATH = re.compile(r"(?:\.\.?[\\/]|(?:scripts|references|assets)[\\/])")
+_TOKEN_CHARS = re.compile(r"[A-Za-z0-9._~@+/\\-]+\Z")
+_DRIVE = re.compile(r"[A-Za-z]:[\\/]")
+_FILE_NAME = re.compile(r"[^.]\.[A-Za-z0-9]{1,10}\Z")
+_EXPLICIT = re.compile(r"(?:\.{1,2}[\\/]|[\\/]|(?:scripts|references|assets)[\\/])")
+_MD_LINK = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)|^ {0,3}\[[^\]\n]+\]:[^\n]*")
+_URL = re.compile(r"(?:https?://|mailto:)[^\s<>)\]]+")
+_BARE_PATH = re.compile(
+    r"(?<![\w./\\-])((?:[A-Za-z]:[\\/])?[A-Za-z0-9._~@+-]+(?:[\\/][A-Za-z0-9._~@+-]+)+/?)"
+)
+_TRAILING_PUNCT = ".,;:!?'\")]}>"
+
+
+def _path_token(token):
+    """A conservative path shape: no quotes, brackets, whitespace, or URI scheme."""
+    body = token[2:] if _DRIVE.match(token) else token
+    if not body or not _TOKEN_CHARS.fullmatch(body):
+        return False
+    return "/" in body or "\\" in body
+
+
+def _looks_like_file(value):
+    if value.endswith(("/", "\\")):
+        return False
+    return bool(_FILE_NAME.search(re.split(r"[\\/]", value)[-1]))
+
+
+def _lexists(path):
+    try:
+        return os.path.lexists(path)
+    except (OSError, ValueError):
+        return False
+
+
+def _valid_metadata(raw, continuation):
+    """The specification allows one flat string-to-string mapping."""
+    raw = raw.strip()
+    if raw == "{}":
+        return True
+    if raw:
+        return False
+    for line in continuation:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not line.startswith((" ", "\t")):
+            return False
+        match = _FIELD.fullmatch(stripped)
+        if not match:
+            return False
+        value = (match[2] or "").strip()
+        if not value or value.startswith(("[", "{", "|", ">", "!", "&", "*", "- ")):
+            return False
+    return True
 
 
 def _finding(findings, rule, severity, title, line):
@@ -96,10 +152,17 @@ def _frontmatter(lines, findings):
             _finding(findings, "SKILL-DUPLICATE-FIELD", "High", "A frontmatter field is declared more than once.", index + 1)
             continue
         seen.add(name)
-        if name not in _SCALAR_FIELDS:
+        if name not in _ALLOWED_FIELDS:
+            _finding(findings, "SKILL-FIELD-UNEXPECTED", "High",
+                     "Use only Agent Skills frontmatter fields; unexpected fields change how hosts run the skill.", index + 1)
             continue
         next_index = scopes[offset + 1][0] if offset + 1 < len(scopes) else end
         continuation = lines[index + 1 : next_index]
+        if name == "metadata":
+            if not _valid_metadata(raw, continuation):
+                _finding(findings, "SKILL-METADATA", "High",
+                         "Metadata must be one flat mapping of string keys to string values.", index + 1)
+            continue
         value = _scalar(raw, continuation)
         if value is None:
             _finding(findings, "SKILL-FIELD-SCALAR", "High", "Provide a string in a supported frontmatter scalar form.", index + 1)
@@ -154,12 +217,31 @@ def _direct_references(lines, offset):
         if fence is not None or line.startswith(("    ", "\t")):
             continue
         # A file reference is evaluated once per line, even if a Markdown link
-        # and an inline mention refer to the same file.
-        references = [unquote((angle or plain).split("#", 1)[0].split("?", 1)[0])
-                      for angle, plain in _LINK.findall(line)]
-        references.extend(value for value in _INLINE.findall(line) if _INLINE_PATH.match(value))
-        for value in dict.fromkeys(references):
-            yield number, value
+        # and an inline mention refer to the same file. A Markdown link is
+        # always a deliberate reference and is checked in full.
+        references = {}
+        for angle, plain in _LINK.findall(line):
+            value = unquote((angle or plain).split("#", 1)[0].split("?", 1)[0])
+            references[value] = False
+        for value in _INLINE.findall(line):
+            tokens = value.split()
+            if len(tokens) > 1:
+                # Command invocation: the invoked script is a package
+                # reference; the remaining tokens are its arguments.
+                tokens = [next((token for token in tokens if _path_token(token)), "")]
+            for token in tokens:
+                if _path_token(token):
+                    references.setdefault(token, True)
+        # Plain prose can carry a bare path instruction ("read a/b.txt"), the
+        # same indirect-injection vector as an inline-code mention. Links,
+        # inline code, and URLs are removed first so they are not double-counted.
+        residue = _URL.sub(" ", _INLINE.sub(" ", _MD_LINK.sub(" ", line)))
+        for match in _BARE_PATH.finditer(residue):
+            token = match[1].rstrip(_TRAILING_PUNCT)
+            if _path_token(token):
+                references.setdefault(token, True)
+        for value, inline in references.items():
+            yield number, value, inline
 
 
 def _is_redirect(info):
@@ -168,9 +250,25 @@ def _is_redirect(info):
     )
 
 
-def _check_reference(root, line, value, findings):
+def _check_reference(root, line, value, findings, inline=False):
     if not value or value == "." or value.lower().startswith(("http://", "https://", "mailto:")):
         return
+    if inline:
+        explicit = bool(_EXPLICIT.match(value) or _DRIVE.match(value))
+        if not _looks_like_file(value):
+            # Inline code and prose also hold command arguments, default
+            # directories, and attack strings. A directory or extension-less
+            # mention counts as a package reference only when it exists in
+            # the package; file-shaped mentions are always checked.
+            if not _lexists(root / value):
+                return
+        elif not explicit:
+            # A bare dir/file path is ambiguous: it can name runtime artifacts
+            # or members of another archive (for example ppt/slides inside a
+            # deck) rather than this package. Treat it as a package reference
+            # only when anchored to an existing top-level package entry.
+            if not _lexists(root / re.split(r"[\\/]", value)[0]):
+                return
     parts = value.split("/")
     outside_root = (
         value.startswith(("/", "\\")) or "\\" in value or ":" in value or ".." in parts
@@ -225,8 +323,8 @@ def lint_skill(target):
     fields, body_start = _frontmatter(lines, findings)
     if fields is not None:
         _metadata(fields, path.absolute().parent.name, findings)
-    for line, value in _direct_references(lines[body_start:], body_start):
-        _check_reference(path.parent, line, value, findings)
+    for line, value, inline in _direct_references(lines[body_start:], body_start):
+        _check_reference(path.parent, line, value, findings, inline)
     return path, findings
 
 

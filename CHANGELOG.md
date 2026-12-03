@@ -22,8 +22,50 @@
   the dataset fingerprint for reproducible comparisons.
 - Runnable offline MCP host example that combines catalog verification with
   per-call authorization and confirmation.
-- 362 → 418 tests in the unreleased suite, including Markdown reporting,
-  output-path validation, and four MCP host integration cases.
+
+### Fixed — external skill-linter review: four reproduced failures
+
+An external static review of the skill linter (21 frozen samples, findings
+pinned before the scan) returned NO-GO with four reproducible failures.
+Each was reproduced locally against the same samples before fixing, with
+an attack and a clean regression case per fix:
+
+1. **A package symlink escape in a prose path was invisible (SkillSlip
+   P01).** `config/settings.txt -> /etc/hosts` scanned clean: the inline
+   extractor only knew `./`, `../`, `scripts/`, `references/`, `assets/`
+   prefixes, so the reference never reached the symlink check. Reference
+   extraction now covers bare `dir/file` paths in inline code and in plain
+   prose ("read config/settings.txt."), anchored to an existing top-level
+   package entry so archive-member and runtime-artifact paths
+   (`ppt/slides/slideN.xml`, `docProps/app.xml`) are not mistaken for
+   package references.
+2. **Six false positives in the official clean PPTX skill.** Command
+   arguments were treated as part of the script path
+   (`scripts/office/validate.py deck.pptx [--original src.pptx]` resolved
+   as one missing file). Inline command invocations now check only the
+   invoked script token, never its arguments.
+3. **Unexpected frontmatter fields scanned clean (0/5).** Fields outside
+   the Agent Skills specification (`hooks`, `domain`, `tags`, `version`,
+   …) were silently skipped. New `SKILL-FIELD-UNEXPECTED` finding reports
+   each one at its own line; `license` and `metadata` are recognized as
+   specified fields.
+4. **Flow-mapping `metadata` scanned clean (0/2).** New `SKILL-METADATA`
+   finding enforces the specified flat string-to-string mapping: nested
+   flow mappings such as `metadata: {"openclaw": {...}}` are rejected,
+   while `{}` and flat block mappings stay clean.
+
+Example-context false positives are resolved as part of the same change:
+prose defaults (`` `./skills` ``), directory mentions (`` `scripts/` ``),
+and attack strings (`` `../../tmp/.bashrc` ``) no longer raise
+reference findings, while file-shaped traversal references
+(`` `../../outside/secret.txt` ``) still do. Re-running the same samples
+after the fix: flow mapping 2/2, unexpected fields 3/3 available samples,
+P01 detected at line 5, PPTX skill fully clean, and no new findings on
+any clean sample.
+
+- 362 → 423 tests in the unreleased suite, including Markdown reporting,
+  output-path validation, four MCP host integration cases, and the
+  skill-linter review regressions.
 
 ## v2.7.3 — 2026-09-29
 
