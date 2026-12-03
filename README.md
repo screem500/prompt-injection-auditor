@@ -220,7 +220,7 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
-### Unreleased — skill-package linting and release hardening
+### New in v2.8.0 — skill-package linting and release hardening
 
 The current tree adds the `skill_lint` package checker and SARIF output, then closes four externally reproduced failures: bare-path symlink escapes, command arguments misread as paths, unexpected frontmatter fields, and nested flow metadata. A follow-up probe caught and fixed a fifth case: valid flat flow metadata such as `metadata: {author: example-org}` is now accepted, while nested mappings, sequences, malformed input, and empty values are still rejected. All `SKILL-*` rules are documented bilingually in `references/rule-inventory.md`, mapped in `references/taxonomy-mapping.md`, and covered by checklist #31; a documentation test blocks future undocumented rules. 425 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
 
