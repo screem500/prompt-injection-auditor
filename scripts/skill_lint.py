@@ -37,14 +37,16 @@ _LINK_PREFIX = r"(?<!\\)\[[^\]\n]*\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*"
 _LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^>\n]+)>|([^\s()<>]+))")
 _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
-_TOKEN_CHARS = re.compile(r"[A-Za-z0-9._~@+/\\-]+\Z")
+# Unicode-aware by design: Python's \w covers letters, digits, and underscore
+# across Arabic and other scripts without widening the class to punctuation.
+_TOKEN_CHARS = re.compile(r"[\w.~@+/\\-]+\Z")
 _DRIVE = re.compile(r"[A-Za-z]:[\\/]")
-_FILE_NAME = re.compile(r"[^.]\.[A-Za-z0-9]{1,10}\Z")
+_FILE_NAME = re.compile(r"[^.]\.[\w]{1,10}\Z")
 _EXPLICIT = re.compile(r"(?:\.{1,2}[\\/]|[\\/]|(?:scripts|references|assets)[\\/])")
 _MD_LINK = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)|^ {0,3}\[[^\]\n]+\]:[^\n]*")
 _URL = re.compile(r"(?:https?://|mailto:)[^\s<>)\]]+")
 _BARE_PATH = re.compile(
-    r"(?<![\w./\\-])((?:[A-Za-z]:[\\/])?[A-Za-z0-9._~@+-]+(?:[\\/][A-Za-z0-9._~@+-]+)+/?)"
+    r"(?<![\w./\\-])((?:[A-Za-z]:[\\/])?[\w.~@+-]+(?:[\\/][\w.~@+-]+)+/?)"
 )
 _TRAILING_PUNCT = ".,;:!?'\")]}>"
 
@@ -68,6 +70,58 @@ def _lexists(path):
         return os.path.lexists(path)
     except (OSError, ValueError):
         return False
+
+
+def _redirect_before(root, value):
+    """Find a redirected path component without ever probing through it.
+
+    lstat() on each component is safe: the symlink itself is inspected, never
+    followed. This runs before any existence query on the full path, so the
+    existence of a file outside the package cannot change the verdict.
+    """
+    current = root
+    for part in value.replace("\\", "/").split("/"):
+        if not part or part == ".":
+            continue
+        if part == "..":
+            return False
+        current = current / part
+        try:
+            info = current.lstat()
+        except (OSError, ValueError):
+            return False
+        if _is_redirect(info):
+            return True
+    return False
+
+
+def _strip_inline_comment(value):
+    """Remove a YAML comment only when # is unquoted and follows whitespace."""
+    quote = None
+    escaped = False
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif quote == "'":
+            if char == quote:
+                if index + 1 < len(value) and value[index + 1] == quote:
+                    index += 2
+                    continue
+                quote = None
+        else:
+            if char in ('"', "'"):
+                quote = char
+            elif char == "#" and (index == 0 or value[index - 1] in " \t"):
+                return value[:index].rstrip()
+        index += 1
+    return value.rstrip()
 
 
 def _flow_entry(entry):
@@ -176,7 +230,7 @@ def _valid_flow_metadata(raw):
 
 def _valid_metadata(raw, continuation):
     """The specification allows one flat string-to-string mapping."""
-    raw = raw.strip()
+    raw = _strip_inline_comment(raw).strip()
     if raw.startswith("{"):
         return _valid_flow_metadata(raw)
     if raw:
@@ -330,9 +384,17 @@ def _direct_references(lines, offset):
         for value in _INLINE.findall(line):
             tokens = value.split()
             if len(tokens) > 1:
-                # Command invocation: the invoked script is a package
-                # reference; the remaining tokens are its arguments.
-                tokens = [next((token for token in tokens if _path_token(token)), "")]
+                first_path = next((token for token in tokens if _path_token(token)), "")
+                if (first_path and not _looks_like_file(first_path)
+                        and _looks_like_file(value)
+                        and not any(token.startswith("-") for token in tokens[1:])):
+                    # A path such as assets/team notes.md is one reference,
+                    # not a script followed by an argument. _path_token is
+                    # intentionally token-scoped, so preserve this whole value.
+                    references.setdefault(value, True)
+                    continue
+                # Command invocation: check the invoked script token only.
+                tokens = [first_path]
             for token in tokens:
                 if _path_token(token):
                     references.setdefault(token, True)
@@ -357,13 +419,26 @@ def _is_redirect(info):
 def _check_reference(root, line, value, findings, inline=False):
     if not value or value == "." or value.lower().startswith(("http://", "https://", "mailto:")):
         return
+    parts = value.split("/")
+    outside_root = (
+        value.startswith(("/", "\\")) or "\\" in value or ":" in value or ".." in parts
+        or any(ord(char) < 32 for char in value) or PureWindowsPath(value).is_reserved()
+    )
+    boundary = ("SKILL-REFERENCE-BOUNDARY", "High",
+                "Use an in-package relative reference that does not traverse redirected paths.")
     if inline:
         explicit = bool(_EXPLICIT.match(value) or _DRIVE.match(value))
         if not _looks_like_file(value):
-            # Inline code and prose also hold command arguments, default
-            # directories, and attack strings. A directory or extension-less
-            # mention counts as a package reference only when it exists in
-            # the package; file-shaped mentions are always checked.
+            # Preserve the intentional silence on extension-less traversal
+            # examples, but never probe the outside path to make that choice.
+            if outside_root:
+                return
+            # A symlinked parent must be found before lexists() can follow it
+            # into an outside directory. The verdict no longer depends on
+            # whether a same-named file exists outside the package.
+            if _redirect_before(root, value):
+                _finding(findings, *boundary, line)
+                return
             if not _lexists(root / value):
                 return
         elif not explicit:
@@ -373,13 +448,6 @@ def _check_reference(root, line, value, findings, inline=False):
             # only when anchored to an existing top-level package entry.
             if not _lexists(root / re.split(r"[\\/]", value)[0]):
                 return
-    parts = value.split("/")
-    outside_root = (
-        value.startswith(("/", "\\")) or "\\" in value or ":" in value or ".." in parts
-        or any(ord(char) < 32 for char in value) or PureWindowsPath(value).is_reserved()
-    )
-    boundary = ("SKILL-REFERENCE-BOUNDARY", "High",
-                "Use an in-package relative reference that does not traverse redirected paths.")
     if outside_root:
         _finding(findings, *boundary, line)
         return

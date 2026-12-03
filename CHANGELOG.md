@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased — v2.8.1 candidate
+
+### Fixed — maintenance review of the published v2.8.0
+
+Four findings were reproduced on the v2.8.0 code before changing it:
+
+1. **Existence probing could precede the package-boundary check.** An
+   extension-less reference through a symlinked parent produced a different
+   verdict depending on whether the outside target existed. `_redirect_before`
+   now inspects every component with `lstat` without following links, before
+   any full-path existence query. The two outside-target states now return the
+   same `SKILL-REFERENCE-BOUNDARY`, and a regression test proves no existence
+   query is issued through the redirect.
+2. **Unicode paths in prose were not extracted.** `config/إعدادات.txt` now
+   reaches the same existence check as its Markdown-link form; a present Arabic
+   file stays clean and a missing one produces `SKILL-REFERENCE-MISSING`.
+3. **An inline path containing spaces was split as if it were a command.**
+   `assets/team notes.md` is now checked as one path, while command arguments
+   remain excluded from the invoked script path.
+4. **Ordinary YAML comments after `metadata:` were treated as invalid data.**
+   Inline comments are now stripped only when unquoted and preceded by
+   whitespace; quoted `#` characters and flat flow mappings stay intact, while
+   nested mappings still fail.
+
+### Documentation and evaluation evidence
+
+- All `SKILL-*` rules remain listed bilingually in `rule-inventory.md`, mapped
+  in `taxonomy-mapping.md`, and covered by defense-checklist #31.
+- The 21-sample external evaluation remains the reference corpus. The v2.8.1
+  re-run records exact rule and line matches, clean-sample results, SARIF, and
+  per-sample provenance in the accompanying evidence package. The three
+  internal review readings are labeled as internal, not independent experts.
+- The release note will quote the final test count from the run output. The
+  current count is 425 → 429 tests after the four regression methods.
+
 ## v2.8.0 — 2026-12-03
 
 ### Added

@@ -220,6 +220,10 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
+### New in v2.8.1 — maintenance hardening for skill packages
+
+A maintenance review of the published v2.8.0 reproduced four edge cases before fixing them: existence probing no longer precedes the package-boundary check, Arabic paths such as `config/إعدادات.txt` reach the reference check, inline paths containing spaces are checked whole instead of being split as commands, and ordinary YAML comments after `metadata:` are accepted without allowing nested metadata. All 21 frozen external samples remain at 17/17 exact rule-and-line detections with zero findings on clean or out-of-scope samples. The release carries the corpus manifest, judgments, per-sample results, and combined SARIF as an evidence bundle. 429 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
+
 ### New in v2.8.0 — skill-package linting and release hardening
 
 The current tree adds the `skill_lint` package checker and SARIF output, then closes four externally reproduced failures: bare-path symlink escapes, command arguments misread as paths, unexpected frontmatter fields, and nested flow metadata. A follow-up probe caught and fixed a fifth case: valid flat flow metadata such as `metadata: {author: example-org}` is now accepted, while nested mappings, sequences, malformed input, and empty values are still rejected. All `SKILL-*` rules are documented bilingually in `references/rule-inventory.md`, mapped in `references/taxonomy-mapping.md`, and covered by checklist #31; a documentation test blocks future undocumented rules. 425 tests; benchmark unchanged (3.0 / 46.3 / 43.3).

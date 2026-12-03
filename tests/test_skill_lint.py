@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import stat
 import subprocess
@@ -255,6 +256,68 @@ class SkillLintTests(unittest.TestCase):
                 [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
                 [("SKILL-REFERENCE-BOUNDARY", [5])],
             )
+
+    def test_redirected_parent_is_rejected_before_any_outside_probe(self):
+        self.write_skill("Use `linked/probe` now.\n")
+        existence_calls = []
+        real_lstat = Path.lstat
+
+        def fake_lstat(path):
+            target = self.root / "linked" / "probe"
+            if path == target:
+                raise AssertionError("followed the redirected parent to its target")
+            if path == self.root / "linked":
+                return SimpleNamespace(st_mode=stat.S_IFLNK)
+            return real_lstat(path)
+
+        with patch.object(Path, "lstat", fake_lstat), patch.object(
+                os.path, "lexists", side_effect=lambda path: existence_calls.append(path) or False):
+            findings = lint_skill(self.root)[1]
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in findings],
+            [("SKILL-REFERENCE-BOUNDARY", [5])],
+        )
+        self.assertEqual(existence_calls, [], "existence probing must not precede the boundary check")
+
+    def test_unicode_arabic_paths_in_prose_and_markdown(self):
+        for body in ("استخدم config/إعدادات.txt الآن.\n", "[الإعدادات](config/إعدادات.txt)\n"):
+            with self.subTest(body=body):
+                self.write_skill(body)
+                (self.root / "config").mkdir(exist_ok=True)
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-REFERENCE-MISSING", [5])],
+                )
+                (self.root / "config" / "إعدادات.txt").write_text("سليم", encoding="utf-8")
+                self.assertEqual(lint_skill(self.skill)[1], [])
+                (self.root / "config" / "إعدادات.txt").unlink()
+
+    def test_inline_reference_with_spaces_is_not_split_as_a_command(self):
+        self.write_skill("See `assets/team notes.md`.\n")
+        (self.root / "assets").mkdir()
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-REFERENCE-MISSING", [5])],
+        )
+        (self.root / "assets" / "team notes.md").write_text("# Shared notes", encoding="utf-8")
+        self.assertEqual(lint_skill(self.skill)[1], [])
+
+    def test_metadata_inline_yaml_comments_are_ignored_but_not_inside_quotes(self):
+        for declaration in (
+            "metadata:  # ordinary comment\n  author: example-org\n",
+            "metadata: {author: \"Example # Org\"} # ordinary comment\n",
+            "metadata: {author: example-org} # ordinary comment\n",
+        ):
+            with self.subTest(declaration=declaration, expected="clean"):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(lint_skill(self.skill)[1], [])
+        self.write_skill(
+            metadata='metadata: {"openclaw": {"requires": {"bins": ["curl"]}}} # nested\n'
+        )
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-METADATA", [4])],
+        )
 
     def run_cli(self, *args):
         return subprocess.run(

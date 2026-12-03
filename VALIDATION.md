@@ -44,10 +44,10 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.7.3, 2026-09-29):** the table above is the
+> **Current measurement (v2.8.1 candidate, 2026-12-03):** the table above is the
 > historical v2.2 run kept for the record. Today's numbers are: hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
-> **43.3**, **362 tests** — enforced by the CI gate job.
+> **43.3**, **429 tests** — enforced by the CI gate job.
 
 An 8-point gap meant a prompt with a live API key scored about the same as a
 carefully hardened one. That is the finding the benchmark existed to produce.
@@ -293,3 +293,35 @@ python3 benchmark.py corpus-vulnerable/
 
 `benchmark.py --md results.md` writes the same numbers as a markdown table;
 `--csv` writes per-file rows.
+
+## External skill-package evaluation — v2.8.1 candidate
+
+This is a separate measurement from the prompt benchmark above: the target is
+`scripts/skill_lint.py`, and the samples are external Agent Skill packages read
+as text, never executed. The three review readings were performed internally by
+the coordinator who had read the scanner; they are **not independent external
+reviewers** and are not presented as such.
+
+**Frozen corpus:** 21 packages, preserved directory structure, with per-file
+SHA-256 provenance in `manifest.json`. Sources: `snyk-labs/toxicskills-goof`,
+`anthropics/skills`, `vercel-labs/add-skill`, `xalgorix/xalgorix`, and
+`26zl/cybersec-toolkit`, plus two documented SkillSlip proof-of-concept snippets.
+Manifest SHA-256:
+`ff8493f24e592837e5d695b202aad7191f23c8cb16a1628a7dcd7a8b192282c4`.
+
+| Measure | Count | Share |
+|---|---:|---:|
+| Expected issues detected with exact rule and line | 17/17 | **100%** |
+| Clean packages with findings | 0/5 | **0%** |
+| Out-of-scope packages with findings | 0/3 | **0%** |
+| Exact issues missed | 0/17 | **0%** |
+
+The evidence bundle accompanying the release contains the frozen corpus,
+manifest, three labeled internal readings, adjudicated reference, per-sample
+comparison, combined SARIF 2.1.0 output, and this summary. SARIF SHA-256:
+`7197b4431f8fbaf76bb9c40e4e9a0dada9af6685d3d711f6a27ce91fb62a846e`.
+
+**Scope of the claim:** 100% applies to this fixed 21-package evaluation only;
+it is not a claim of universal detection. The corpus is small and some classes
+have one positive sample. Any future rule change re-runs the same corpus and
+records every movement with its reason.
