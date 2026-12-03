@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.8.0 — 2026-12-03
 
 ### Added
 
@@ -870,7 +870,7 @@ the same first public 2.6.x release.
    OSC 52 clipboard-write sequence passed into the wrapped output
    byte-for-byte while scoring ran on the normalized form. The sanitized
    form is now built from the neutralized text (ESC → visible ␛, other
-   controls → �, tag block decoded to visible ASCII); JSON inputs are
+   controls →, tag block decoded to visible ASCII); JSON inputs are
    rebuilt value-by-value so the sanitized form stays parseable.
 3. **pi_shield rewrote visible user text.** Homoglyph folding — a scoring
    aid — leaked into the model-bound output: "Привет" arrived as "Пpивeт",
