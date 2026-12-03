@@ -70,11 +70,115 @@ def _lexists(path):
         return False
 
 
+def _flow_entry(entry):
+    """Split one flat flow-mapping entry at its first unquoted colon."""
+    quote = None
+    escaped = False
+    for index, char in enumerate(entry):
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif quote == "'":
+            if char == quote:
+                quote = None
+        elif char in ('"', "'"):
+            quote = char
+        elif char == ":":
+            return entry[:index], entry[index + 1:]
+    return None
+
+
+def _flow_entries(raw):
+    """Return (key, value) pairs for a flat YAML flow mapping, else None.
+
+    Nested mappings and sequences are rejected rather than flattened. Quoted
+    commas, braces, colons, and YAML's doubled single-quote escape remain
+    content, so a valid flat mapping is not rejected for its punctuation.
+    """
+    if len(raw) < 2 or raw[0] != "{" or raw[-1] != "}":
+        return None
+    body = raw[1:-1].strip()
+    if not body:
+        return []
+    entries = []
+    current = []
+    quote = None
+    escaped = False
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            current.append(char)
+            index += 1
+            continue
+        if quote == "'":
+            if char == quote:
+                if index + 1 < len(body) and body[index + 1] == quote:
+                    current.extend((char, body[index + 1]))
+                    index += 2
+                    continue
+                quote = None
+            current.append(char)
+            index += 1
+            continue
+        if char in ('"', "'"):
+            quote = char
+        elif char in "{[}]":
+            return None
+        elif char == ",":
+            entries.append("".join(current).strip())
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+    if quote or escaped:
+        return None
+    entries.append("".join(current).strip())
+    if entries and not entries[-1] and len(entries) > 1:
+        entries.pop()  # YAML permits a trailing comma in a flow mapping.
+    if any(not entry for entry in entries):
+        return None
+    pairs = []
+    for entry in entries:
+        pair = _flow_entry(entry)
+        if pair is None:
+            return None
+        pairs.append(pair)
+    return pairs
+
+
+def _flow_string(value):
+    value = value.strip()
+    if not value or value.startswith(("{", "[", "|", ">", "!", "&", "*")):
+        return None
+    parsed = _scalar(value, [])
+    return parsed if isinstance(parsed, str) and parsed.strip() else None
+
+
+def _valid_flow_metadata(raw):
+    pairs = _flow_entries(raw)
+    if pairs is None:
+        return False
+    return all(_flow_string(key) is not None and _flow_string(value) is not None
+               for key, value in pairs)
+
+
 def _valid_metadata(raw, continuation):
     """The specification allows one flat string-to-string mapping."""
     raw = raw.strip()
-    if raw == "{}":
-        return True
+    if raw.startswith("{"):
+        return _valid_flow_metadata(raw)
     if raw:
         return False
     for line in continuation:
