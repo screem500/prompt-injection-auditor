@@ -20,8 +20,10 @@
 - GitHub Actions publishes the bilingual evaluation and skill SARIF reports
   as artifacts. The run summary includes case denominators, thresholds, and
   the dataset fingerprint for reproducible comparisons.
-- 362 → 414 tests in the unreleased suite, including three cases for Markdown
-  reporting and output-path validation.
+- Runnable offline MCP host example that combines catalog verification with
+  per-call authorization and confirmation.
+- 362 → 418 tests in the unreleased suite, including Markdown reporting,
+  output-path validation, and four MCP host integration cases.
 
 ## v2.7.3 — 2026-09-29
 
