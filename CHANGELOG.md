@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.8.2 — 2026-12-03
+## Unreleased — v2.8.3 candidate
 
 ### Fixed — maintenance review of the published v2.8.0
 
@@ -23,17 +23,29 @@ Four findings were reproduced on the v2.8.0 code before changing it:
    Inline comments are now stripped only when unquoted and preceded by
    whitespace; quoted `#` characters and flat flow mappings stay intact, while
    nested mappings still fail.
+5. **Unicode skill names were rejected.** The name validator now accepts
+   Unicode lowercase alphanumerics with NFKC normalization, so a directory and
+   skill named `ملاحظات` pass without weakening directory-name matching or the
+   rejection of uppercase letters, consecutive hyphens, and underscores.
+6. **Valid YAML sequences produced duplicate High findings.** Sequence items
+   are treated as continuation lines, so `tags` produces one
+   `SKILL-FIELD-UNEXPECTED` finding instead of repeated syntax findings;
+   `allowed-tools` with an invalid sequence still reports one scalar error.
+7. **Parentheses in a Markdown destination were treated as a missing file.**
+   Plain Markdown destinations now accept one balanced parenthesis level, so
+   `assets/manual(v2).md` and its angle-bracket form resolve identically.
 
 ### Documentation and evaluation evidence
 
 - All `SKILL-*` rules remain listed bilingually in `rule-inventory.md`, mapped
   in `taxonomy-mapping.md`, and covered by defense-checklist #31.
-- The 21-sample external evaluation remains the reference corpus. The v2.8.1
+- The 21-sample external evaluation remains the reference corpus. The v2.8.3
   re-run records exact rule and line matches, clean-sample results, SARIF, and
   per-sample provenance in the accompanying evidence package. The three
   internal review readings are labeled as internal, not independent experts.
-- The release note quotes the final test count from the run output: 425 → 429
-  tests after the four regression methods. The v2.8.1 tag was created against
+- The release note quotes the final test count from the run output: 425 → 432
+  tests after the four regression methods and the Unicode-name, YAML-sequence,
+  and Markdown-parentheses regressions. The v2.8.1 tag was created against
   2c45c5a before PR #10 was merged and contains none of these maintenance fixes;
   it is superseded by v2.8.2 without moving or deleting that tag.
 
