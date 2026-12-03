@@ -344,7 +344,7 @@ def _metadata(fields, directory_name, findings):
         elif field == "name":
             normalized = unicodedata.normalize("NFKC", value)
             if (not _NAME.fullmatch(normalized) or value != value.lower()
-                    or normalized != unicodedata.normalize("NFKC", directory_name):
+                    or normalized != unicodedata.normalize("NFKC", directory_name)):
                 _finding(findings, "SKILL-NAME", "High",
                          "Use Unicode lowercase alphanumerics and single hyphens in a name matching the directory.", line)
 
