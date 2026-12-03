@@ -138,6 +138,14 @@ Route sensitive operations through the gate and keep the handler registry and ap
 
 **بالعربية.** ضع `ActionGate` في مسار استدعاء الأدوات داخل التطبيق. خذ هوية صاحب الطلب من الجلسة الموثوقة، وحدّد سياسة الإذن بحسب الأداة والوسائط، واعرض العملية نفسها للموافقة. تتحقق البوابة من الإذن مرة أخرى بعد الموافقة وقبل استدعاء الأداة.
 
+### Run the MCP host example
+
+Run `python -m examples.mcp_host` from the repository root. The [offline example](examples/mcp_host.py) uses a temporary pin store and a note held in memory. It reads the note, asks whether to rename it, and then rejects a request from the old catalog generation and a request for a tool whose definition changed. Enter `y` to approve the demo rename or press Enter to decline.
+
+The host pins reviewed definitions before reading the tool list. It saves the generation when it offers the tools and provides the authenticated principal at dispatch. The gate checks the same generation again after confirmation. The example runs synchronously in one thread. In a concurrent host, coordinate the final check and start of dispatch with catalog invalidation. Collect user confirmation outside that coordination boundary.
+
+**بالعربية.** يشغّل الأمر مثالًا محليًا بلا اتصال. عند عرض الأدوات يحفظ المضيف جيل القائمة، ويتحقق من صلاحيته قبل التنفيذ وبعد موافقة المستخدم، ويرفض الأداة التي تغيّر تعريفها إلى أن تُراجَع.
+
 ## Demo
 
 Scanning a vulnerable prompt (hardcoded API key + email/code-execution tools + reads inbox):
