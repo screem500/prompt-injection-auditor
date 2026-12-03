@@ -71,7 +71,7 @@ Exit code is `1` when Critical/High findings exist — drop it straight into you
 python scripts/skill_lint.py SKILL.md --sarif skill.sarif
 ```
 
-Pass a `SKILL.md` file or its containing directory. The linter checks common Agent Skills frontmatter, potentially broad tool grants, and Markdown references. It reads the skill as text. Both CLIs write SARIF 2.1.0 for code scanning. Run from the repository root to get repository-relative findings. The skill linter exits `1` for High or Critical findings and `2` for an input or output error. Use the [Agent Skills specification](https://agentskills.io/specification) for the complete frontmatter contract.
+Pass a `SKILL.md` file or its containing directory. The linter checks common Agent Skills frontmatter (including unexpected fields and non-flat `metadata` mappings), potentially broad tool grants, and Markdown, inline-code, or plain-prose path references. Command arguments and archive-member paths are not treated as package references. It reads the skill as text. Both CLIs write SARIF 2.1.0 for code scanning. Run from the repository root to get repository-relative findings. The skill linter exits `1` for High or Critical findings and `2` for an input or output error. Use the [Agent Skills specification](https://agentskills.io/specification) for the complete frontmatter contract.
 
 **بالعربية.** افحص ملف المهارة أو مجلده باستخدام `skill_lint.py`. استخدم `--sarif` لإخراج نتائج قابلة للعرض في أدوات مراجعة الكود.
 

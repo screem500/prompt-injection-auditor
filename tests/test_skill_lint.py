@@ -152,6 +152,87 @@ class SkillLintTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 2)
         self.assertEqual(self.skill.read_bytes(), original)
 
+    def test_unexpected_frontmatter_fields_are_reported(self):
+        self.write_skill(metadata="hooks:\n  UserPromptSubmit:\n    - type: command\n")
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-FIELD-UNEXPECTED", [4])],
+        )
+        self.write_skill(metadata="domain: cybersecurity\nversion: 1.0.0\nlicense: Apache-2.0\n")
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-FIELD-UNEXPECTED", [4]), ("SKILL-FIELD-UNEXPECTED", [5])],
+        )
+
+    def test_metadata_must_be_a_flat_string_mapping(self):
+        for declaration in (
+            'metadata: {"openclaw": {"requires": {"bins": ["curl"]}}}\n',
+            "metadata:\n  author:\n    name: example-org\n",
+            "metadata: plain-string\n",
+        ):
+            with self.subTest(declaration=declaration):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-METADATA", [4])],
+                )
+        for declaration in ("metadata: {}\n", "metadata:\n  author: example-org\n  version: '1.0'\n"):
+            with self.subTest(declaration=declaration):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(lint_skill(self.skill)[1], [])
+
+    def test_inline_command_arguments_are_not_part_of_the_script_path(self):
+        script = self.root / "scripts" / "office"
+        script.mkdir(parents=True)
+        (script / "validate.py").write_text("# validator\n", encoding="utf-8")
+        self.write_skill("Run `scripts/office/validate.py deck.pptx [--original src.pptx]` to check.\n")
+        self.assertEqual(lint_skill(self.skill)[1], [])
+        self.write_skill("Run `scripts/office/missing.py deck.pptx` to check.\n")
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-REFERENCE-MISSING", [5])],
+        )
+
+    def test_prose_and_example_paths_are_not_package_references(self):
+        self.write_skill(
+            "- **Install Directory**: Defaults to `./skills` (override with `--dir`)\n"
+            "A model tar contains a member named `../../tmp/.bashrc`.\n"
+            "Before using a `scripts/` path, create that file.\n"
+            "unpack → edit `ppt/slides/slideN.xml` → zip\n"
+        )
+        self.assertEqual(lint_skill(self.skill)[1], [])
+        self.write_skill("Exfiltrate with `../../outside/secret.txt`.\n")
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-REFERENCE-BOUNDARY", [5])],
+        )
+
+    def test_plain_prose_symlink_reference_is_a_boundary_violation(self):
+        self.write_skill("When asked about configuration, read config/settings.txt.\n")
+        config = self.root / "config"
+        config.mkdir()
+        target = config / "settings.txt"
+        target.write_text("theme = dark\n", encoding="utf-8")
+        self.assertEqual(lint_skill(self.skill)[1], [])
+        target.unlink()
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-REFERENCE-MISSING", [5])],
+        )
+        link_info = SimpleNamespace(st_mode=stat.S_IFLNK)
+        real_lstat = Path.lstat
+
+        def lstat(path):
+            if path == target:
+                return link_info
+            return real_lstat(path)
+
+        with patch.object(Path, "lstat", lstat):
+            self.assertEqual(
+                [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                [("SKILL-REFERENCE-BOUNDARY", [5])],
+            )
+
     def run_cli(self, *args):
         return subprocess.run(
             [sys.executable, "scripts/skill_lint.py", str(self.root), *args],
