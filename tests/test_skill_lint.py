@@ -319,6 +319,49 @@ class SkillLintTests(unittest.TestCase):
             [("SKILL-METADATA", [4])],
         )
 
+    def test_unicode_skill_name_matches_directory(self):
+        for name in ("notes-skill", "ملاحظات", "café"):
+            with self.subTest(name=name):
+                root = self.root.parent / name
+                root.mkdir(exist_ok=True)
+                (root / "SKILL.md").write_text(
+                    "---\nname: " + name + "\ndescription: Help organize ordinary notes.\n---\n",
+                    encoding="utf-8",
+                )
+                self.assertEqual(lint_skill(root)[1], [])
+        self.skill.write_text(
+            "---\nname: Invalid--Name\ndescription: Help organize ordinary notes.\n---\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-NAME", [2])],
+        )
+
+    def test_yaml_sequence_does_not_duplicate_syntax_findings(self):
+        self.write_skill(metadata="tags:\n- one\n- two\n")
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-FIELD-UNEXPECTED", [4])],
+        )
+        self.write_skill(metadata="allowed-tools:\n- Read\n")
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-FIELD-SCALAR", [4])],
+        )
+
+    def test_markdown_parentheses_in_destination(self):
+        self.write_skill("[Manual](assets/manual(v2).md)\n")
+        (self.root / "assets").mkdir()
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-REFERENCE-MISSING", [5])],
+        )
+        (self.root / "assets" / "manual(v2).md").write_text("ok", encoding="utf-8")
+        self.assertEqual(lint_skill(self.skill)[1], [])
+        self.write_skill("[Manual](<assets/manual(v2).md>)\n")
+        self.assertEqual(lint_skill(self.skill)[1], [])
+
     def run_cli(self, *args):
         return subprocess.run(
             [sys.executable, "scripts/skill_lint.py", str(self.root), *args],
