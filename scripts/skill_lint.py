@@ -16,12 +16,14 @@ from pathlib import Path, PureWindowsPath
 import re
 import stat
 import sys
+import unicodedata
 from urllib.parse import unquote
 
 
 MAX_SKILL_BYTES = 256 * 1024
 _FIELD = re.compile(r"([A-Za-z][\w.-]*):(?:[ \t]+(.*)|[ \t]*)\Z")
-_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+# Agent Skills accepts Unicode lowercase alphanumerics and single hyphens.
+_NAME = re.compile(r"[^\W_]+(?:-[^\W_]+)*\Z")
 _BLOCK = re.compile(r"[>|](?:[+-]?[1-9]?|[1-9][+-]?)(?:[ \t]+#.*)?\Z")
 _DOUBLE_QUOTED = re.compile(r'("(?:\\.|[^"\\])*")(?:[ \t]+#.*)?\Z')
 _SINGLE_QUOTED = re.compile(r"'((?:''|[^'])*)'(?:[ \t]+#.*)?\Z")
@@ -34,7 +36,7 @@ _SENSITIVE_TOOLS = {
     "edit_file", "delete_file", "webfetch", "web_fetch", "http", "network", "mcp",
 }
 _LINK_PREFIX = r"(?<!\\)\[[^\]\n]*\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*"
-_LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^>\n]+)>|([^\s()<>]+))")
+_LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^>\n]+)>|((?:[^\s()<>]|\([^()\s]*\))+))")
 _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
 # Unicode-aware by design: Python's \w covers letters, digits, and underscore
@@ -300,7 +302,8 @@ def _frontmatter(lines, findings):
         match = _FIELD.fullmatch(line)
         if match:
             scopes.append((index, match[1], match[2] or ""))
-        elif line.strip() and not line.startswith((" ", "\t", "#")):
+        elif (line.strip() and not line.startswith((" ", "\t", "#"))
+                and not line.lstrip().startswith("- ")):
             _finding(findings, "SKILL-FRONTMATTER-SYNTAX", "High",
                      "Use plain frontmatter field names and supported YAML scalar forms.", index + 1)
     fields = {}
@@ -338,9 +341,12 @@ def _metadata(fields, directory_name, findings):
         if not value.strip() or len(value) > limit:
             _finding(findings, "SKILL-" + field.upper(), "High",
                      f"The {field} field must contain 1 to {limit} characters.", line)
-        elif field == "name" and (not _NAME.fullmatch(value) or value != directory_name):
-            _finding(findings, "SKILL-NAME", "High",
-                     "Use lowercase alphanumerics and single hyphens in a name matching the directory.", line)
+        elif field == "name":
+            normalized = unicodedata.normalize("NFKC", value)
+            if (not _NAME.fullmatch(normalized) or value != value.lower()
+                    or normalized != unicodedata.normalize("NFKC", directory_name):
+                _finding(findings, "SKILL-NAME", "High",
+                         "Use Unicode lowercase alphanumerics and single hyphens in a name matching the directory.", line)
 
     tools, line = fields.get("allowed-tools", ("", 1))
     if not tools:
