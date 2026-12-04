@@ -224,6 +224,10 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
+### New in v2.8.5 — comment-aware YAML typing and multiline sequence placement
+
+A follow-up review of the published v2.8.4 reproduced two remaining YAML cases: an ordinary comment after `allowed-tools:` no longer hides an invalid sequence from scalar validation, and a top-level sequence after a multiline scalar now receives one syntax finding. Valid inline comments, multiline scalars, and field-owned sequences retain their existing behavior. 436 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
+
 ### New in v2.8.4 — precise YAML placement and Arabic diacritics in paths
 
 A follow-up review reproduced two remaining edge cases before fixing them: misplaced YAML sequence items now produce one clear syntax finding while field-owned sequences stay quiet, and Arabic paths containing combining diacritics such as `assets/مُذكّرات.txt` are checked in prose and Markdown. 434 tests; benchmark unchanged (3.0 / 46.3 / 43.3).

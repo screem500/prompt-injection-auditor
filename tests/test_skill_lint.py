@@ -388,6 +388,44 @@ class SkillLintTests(unittest.TestCase):
                 self.assertEqual(lint_skill(self.skill)[1], [])
                 (self.root / "assets" / "مُذكّرات.txt").unlink()
 
+    def test_allowed_tools_sequence_with_comment_remains_invalid(self):
+        for declaration in (
+            "allowed-tools: # ordinary comment\n- Read\n",
+            "allowed-tools: # ordinary comment\n  - Read\n",
+        ):
+            with self.subTest(declaration=declaration):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-FIELD-SCALAR", [4])],
+                )
+        self.write_skill(metadata="allowed-tools: Read # ordinary comment\n")
+        self.assertEqual(lint_skill(self.skill)[1], [])
+
+    def test_sequence_after_multiline_scalar_is_misplaced(self):
+        for comment in ("", " # ordinary comment"):
+            with self.subTest(comment=comment):
+                self.skill.write_text(
+                    "---\nname: notes-skill\ndescription:" + comment
+                    + "\n  Help organize ordinary notes.\n- one\n- two\n---\n",
+                    encoding="utf-8",
+                )
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-FRONTMATTER-SYNTAX", [5])],
+                )
+        self.skill.write_text(
+            "---\nname: notes-skill\ndescription:\n"
+            "  Help organize ordinary notes.\n---\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(lint_skill(self.skill)[1], [])
+        self.write_skill(metadata="tags: # ordinary comment\n- one\n- two\n")
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [("SKILL-FIELD-UNEXPECTED", [4])],
+        )
+
     def run_cli(self, *args):
         return subprocess.run(
             [sys.executable, "scripts/skill_lint.py", str(self.root), *args],

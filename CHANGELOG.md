@@ -1,6 +1,31 @@
 # Changelog
 
-## Unreleased — v2.8.4 candidate
+## Unreleased — v2.8.5 candidate
+
+### Fixed — comment-aware scalar typing and multiline sequence placement
+
+Two follow-up cases were reproduced on the published v2.8.4 before fixing:
+
+1. **A comment after `allowed-tools:` hid an invalid sequence from type
+   validation.** Scalar parsing now uses the same comment-free value as the
+   placement check, so both block and indented sequences produce one
+   `SKILL-FIELD-SCALAR` finding. An ordinary inline comment after a valid scalar
+   remains clean.
+2. **A top-level sequence after a multiline scalar was accepted as continuation
+   text.** The placement pass now tracks non-comment scalar continuations, so
+   the separate sequence produces one `SKILL-FRONTMATTER-SYNTAX` finding. A
+   multiline scalar without that sequence and a field-owned sequence after a
+   comment remain unchanged.
+
+### Documentation and verification
+
+- Marked v2.8.4 as published on 2026-12-04 and added its measured results.
+- 434 → 436 tests after the comment-aware typing and multiline-placement
+  regression methods.
+- The 22 additional findings on issue samples remain unclassified; they are
+  not counted as either confirmed discoveries or false positives.
+
+## v2.8.4 — 2026-12-04
 
 ### Fixed — YAML sequence placement and Arabic combining marks
 
@@ -21,7 +46,9 @@ Two follow-up cases were reproduced before fixing:
 - Restored independent dated sections for v2.8.3 and v2.8.2, and documented
   ZIP extraction directory renaming in README.
 - 432 → 434 tests after the YAML-placement and Arabic-diacritics regressions.
-- The external 21-package corpus remains the fixed reference for the re-run.
+- The external 21-package evaluation kept 17/17 exact rule-and-line matches
+  with zero findings on clean or out-of-scope samples and 39 total findings.
+- The prompt benchmark remained hardened 3.0, vulnerable 46.3, separation 43.3.
 
 ## v2.8.3 — 2026-12-03
 
