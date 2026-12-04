@@ -224,6 +224,10 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
+### New in v2.8.6 — nested metadata comments, wrapped sequences, and a tag gate
+
+A review of the published v2.8.5 reproduced two remaining edge cases: a comment no longer hides an empty nested metadata value, and wrapped sequence-item text no longer creates an extra syntax finding. A new CI test also requires a tag's latest CHANGELOG heading to carry the exact tag and release date instead of remaining a candidate. 439 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
+
 ### New in v2.8.5 — comment-aware YAML typing and multiline sequence placement
 
 A follow-up review of the published v2.8.4 reproduced two remaining YAML cases: an ordinary comment after `allowed-tools:` no longer hides an invalid sequence from scalar validation, and a top-level sequence after a multiline scalar now receives one syntax finding. Valid inline comments, multiline scalars, and field-owned sequences retain their existing behavior. 436 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
