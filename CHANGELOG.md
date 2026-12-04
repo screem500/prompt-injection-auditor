@@ -1,53 +1,72 @@
 # Changelog
 
-## Unreleased — v2.8.3 candidate
+## Unreleased — v2.8.4 candidate
+
+### Fixed — YAML sequence placement and Arabic combining marks
+
+Two follow-up cases were reproduced before fixing:
+
+1. **Misplaced sequence items were silently ignored.** A top-level sequence
+   before the first field, or after a scalar-valued field, now produces one
+   `SKILL-FRONTMATTER-SYNTAX` finding. Sequences that genuinely belong to a
+   field value stay quiet; `tags` still produces one unexpected-field finding,
+   and an invalid `allowed-tools` sequence still produces one scalar error.
+2. **Arabic combining marks were absent from prose path extraction.** Path
+   tokens now accept combining diacritics, so `assets/مُذكّرات.txt` is checked
+   in prose just as in Markdown. Missing files alert and present files stay
+   clean.
+
+### Documentation and verification
+
+- Restored independent dated sections for v2.8.3 and v2.8.2, and documented
+  ZIP extraction directory renaming in README.
+- 432 → 434 tests after the YAML-placement and Arabic-diacritics regressions.
+- The external 21-package corpus remains the fixed reference for the re-run.
+
+## v2.8.3 — 2026-12-03
+
+### Fixed — Unicode names, quieter YAML, and balanced Markdown paths
+
+1. **Unicode skill names were rejected.** The name validator accepts Unicode
+   lowercase alphanumerics with NFKC normalization, so a directory and skill
+   named `ملاحظات` pass while uppercase letters, consecutive hyphens, and
+   underscores remain rejected.
+2. **Valid YAML sequences produced duplicate High findings.** Sequence items
+   are continuation lines, so `tags` produces one `SKILL-FIELD-UNEXPECTED`
+   finding instead of repeated syntax findings.
+3. **Parentheses in a Markdown destination were treated as a missing file.**
+   Plain destinations accept one balanced parenthesis level, so
+   `assets/manual(v2).md` and its angle-bracket form resolve identically.
+
+### Verification
+
+432 tests passed. The external 21-package evaluation kept 17/17 exact
+rule-and-line matches with zero findings on clean or out-of-scope samples, and
+reduced duplicate findings from 66 to 39. The v2.8.1 tag was created against
+2c45c5a before PR #10 merged and is superseded without moving or deleting it.
+
+## v2.8.2 — 2026-12-03
 
 ### Fixed — maintenance review of the published v2.8.0
 
 Four findings were reproduced on the v2.8.0 code before changing it:
 
-1. **Existence probing could precede the package-boundary check.** An
-   extension-less reference through a symlinked parent produced a different
-   verdict depending on whether the outside target existed. `_redirect_before`
-   now inspects every component with `lstat` without following links, before
-   any full-path existence query. The two outside-target states now return the
-   same `SKILL-REFERENCE-BOUNDARY`, and a regression test proves no existence
-   query is issued through the redirect.
+1. **Existence probing could precede the package-boundary check.** Redirected
+   components are now inspected with `lstat` before any full-path existence
+   query, so outside-file existence cannot change the verdict.
 2. **Unicode paths in prose were not extracted.** `config/إعدادات.txt` now
-   reaches the same existence check as its Markdown-link form; a present Arabic
-   file stays clean and a missing one produces `SKILL-REFERENCE-MISSING`.
+   reaches the same existence check as its Markdown-link form.
 3. **An inline path containing spaces was split as if it were a command.**
-   `assets/team notes.md` is now checked as one path, while command arguments
-   remain excluded from the invoked script path.
+   `assets/team notes.md` is checked as one path while command arguments remain
+   excluded from the invoked script path.
 4. **Ordinary YAML comments after `metadata:` were treated as invalid data.**
-   Inline comments are now stripped only when unquoted and preceded by
-   whitespace; quoted `#` characters and flat flow mappings stay intact, while
-   nested mappings still fail.
-5. **Unicode skill names were rejected.** The name validator now accepts
-   Unicode lowercase alphanumerics with NFKC normalization, so a directory and
-   skill named `ملاحظات` pass without weakening directory-name matching or the
-   rejection of uppercase letters, consecutive hyphens, and underscores.
-6. **Valid YAML sequences produced duplicate High findings.** Sequence items
-   are treated as continuation lines, so `tags` produces one
-   `SKILL-FIELD-UNEXPECTED` finding instead of repeated syntax findings;
-   `allowed-tools` with an invalid sequence still reports one scalar error.
-7. **Parentheses in a Markdown destination were treated as a missing file.**
-   Plain Markdown destinations now accept one balanced parenthesis level, so
-   `assets/manual(v2).md` and its angle-bracket form resolve identically.
+   Unquoted comments are stripped while quoted `#` characters and nested
+   metadata checks stay intact.
 
-### Documentation and evaluation evidence
+### Verification
 
-- All `SKILL-*` rules remain listed bilingually in `rule-inventory.md`, mapped
-  in `taxonomy-mapping.md`, and covered by defense-checklist #31.
-- The 21-sample external evaluation remains the reference corpus. The v2.8.3
-  re-run records exact rule and line matches, clean-sample results, SARIF, and
-  per-sample provenance in the accompanying evidence package. The three
-  internal review readings are labeled as internal, not independent experts.
-- The release note quotes the final test count from the run output: 425 → 432
-  tests after the four regression methods and the Unicode-name, YAML-sequence,
-  and Markdown-parentheses regressions. The v2.8.1 tag was created against
-  2c45c5a before PR #10 was merged and contains none of these maintenance fixes;
-  it is superseded by v2.8.2 without moving or deleting that tag.
+429 tests passed. The external 21-package evaluation kept 17/17 exact
+rule-and-line matches with zero findings on clean or out-of-scope samples.
 
 ## v2.8.0 — 2026-12-03
 
