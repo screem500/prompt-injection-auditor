@@ -362,6 +362,32 @@ class SkillLintTests(unittest.TestCase):
         self.write_skill("[Manual](<assets/manual(v2).md>)\n")
         self.assertEqual(lint_skill(self.skill)[1], [])
 
+    def test_misplaced_sequence_items_report_one_syntax_finding(self):
+        for frontmatter, expected_line in (
+            ("- item\nname: notes-skill\ndescription: Help organize ordinary notes.\n", 2),
+            ("name: notes-skill\ndescription: Help organize ordinary notes.\n- one\n- two\n", 4),
+        ):
+            with self.subTest(frontmatter=frontmatter):
+                self.skill.write_text("---\n" + frontmatter + "---\n", encoding="utf-8")
+                findings = lint_skill(self.skill)[1]
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in findings],
+                    [("SKILL-FRONTMATTER-SYNTAX", [expected_line])],
+                )
+
+    def test_arabic_diacritics_in_file_paths(self):
+        for body in ("استخدم assets/مُذكّرات.txt الآن.\n", "[مذكرات](assets/مُذكّرات.txt)\n"):
+            with self.subTest(body=body):
+                self.write_skill(body)
+                (self.root / "assets").mkdir(exist_ok=True)
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-REFERENCE-MISSING", [5])],
+                )
+                (self.root / "assets" / "مُذكّرات.txt").write_text("سليم", encoding="utf-8")
+                self.assertEqual(lint_skill(self.skill)[1], [])
+                (self.root / "assets" / "مُذكّرات.txt").unlink()
+
     def run_cli(self, *args):
         return subprocess.run(
             [sys.executable, "scripts/skill_lint.py", str(self.root), *args],

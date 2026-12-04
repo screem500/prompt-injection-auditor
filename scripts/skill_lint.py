@@ -41,14 +41,18 @@ _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
 # Unicode-aware by design: Python's \w covers letters, digits, and underscore
 # across Arabic and other scripts without widening the class to punctuation.
-_TOKEN_CHARS = re.compile(r"[\w.~@+/\\-]+\Z")
+# Combining marks cover Arabic tashkeel and other combining diacritics in paths.
+_PATH_MARKS = r"\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed"
+_PATH_SEGMENT = r"[\w.~@+\-" + _PATH_MARKS + r"]+"
+_TOKEN_CHARS = re.compile(r"[\w.~@+/\\" + _PATH_MARKS + r"\-]+\Z")
 _DRIVE = re.compile(r"[A-Za-z]:[\\/]")
 _FILE_NAME = re.compile(r"[^.]\.[\w]{1,10}\Z")
 _EXPLICIT = re.compile(r"(?:\.{1,2}[\\/]|[\\/]|(?:scripts|references|assets)[\\/])")
 _MD_LINK = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)|^ {0,3}\[[^\]\n]+\]:[^\n]*")
 _URL = re.compile(r"(?:https?://|mailto:)[^\s<>)\]]+")
 _BARE_PATH = re.compile(
-    r"(?<![\w./\\-])((?:[A-Za-z]:[\\/])?[\w.~@+-]+(?:[\\/][\w.~@+-]+)+/?)"
+    r"(?<![\w./\\-])((?:[A-Za-z]:[\\/])?" + _PATH_SEGMENT
+    + r"(?:[\\/]" + _PATH_SEGMENT + r")+/?)"
 )
 _TRAILING_PUNCT = ".,;:!?'\")]}>"
 
@@ -297,13 +301,23 @@ def _frontmatter(lines, findings):
         return None, len(lines)
 
     scopes = []
+    reported_bad_sequences = set()
     for index in range(1, end):
         line = lines[index]
         match = _FIELD.fullmatch(line)
         if match:
             scopes.append((index, match[1], match[2] or ""))
-        elif (line.strip() and not line.startswith((" ", "\t", "#"))
-                and not line.lstrip().startswith("- ")):
+        elif line.strip() and not line.startswith((" ", "\t", "#")):
+            if line.lstrip().startswith("- "):
+                previous = scopes[-1] if scopes else None
+                sequence_scope = previous[0] if previous is not None else -1
+                invalid = previous is None or bool(
+                    _strip_inline_comment(previous[2]).strip())
+                if invalid and sequence_scope not in reported_bad_sequences:
+                    _finding(findings, "SKILL-FRONTMATTER-SYNTAX", "High",
+                             "A sequence item must belong to a field value, not stand beside mapping fields.", index + 1)
+                    reported_bad_sequences.add(sequence_scope)
+                continue
             _finding(findings, "SKILL-FRONTMATTER-SYNTAX", "High",
                      "Use plain frontmatter field names and supported YAML scalar forms.", index + 1)
     fields = {}

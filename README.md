@@ -224,6 +224,10 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
+### New in v2.8.4 — precise YAML placement and Arabic diacritics in paths
+
+A follow-up review reproduced two remaining edge cases before fixing them: misplaced YAML sequence items now produce one clear syntax finding while field-owned sequences stay quiet, and Arabic paths containing combining diacritics such as `assets/مُذكّرات.txt` are checked in prose and Markdown. 434 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
+
 ### New in v2.8.3 — Unicode names, quieter YAML, and balanced Markdown paths
 
 A follow-up review reproduced three precision issues before fixing them: Unicode skill names such as `ملاحظات` now pass NFKC-normalized directory matching, valid YAML sequences no longer generate duplicate High findings, and Markdown destinations with balanced parentheses such as `assets/manual(v2).md` resolve instead of being reported missing. 432 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
