@@ -144,7 +144,8 @@ def _flow_entry(entry):
                 quote = None
         elif quote == "'":
             if char == quote:
-                quote = None
+                if index + 1 < len(entry) and entry[index + 1] == quote:
+                    quote = None
         elif char in ('"', "'"):
             quote = char
         elif char == ":":
@@ -261,7 +262,9 @@ def _finding(findings, rule, severity, title, line):
 
 
 def _scalar(value, continuation):
-    value = value.rstrip()
+    # Use the same comment-free view for type validation and value parsing.
+    # Otherwise a comment-only value hides a following sequence from the check.
+    value = _strip_inline_comment(value)
     if _BLOCK.fullmatch(value):
         return "\n".join(line.strip() for line in continuation).strip()
     if value.startswith('"'):
@@ -301,18 +304,27 @@ def _frontmatter(lines, findings):
         return None, len(lines)
 
     scopes = []
+    continued_scopes = set()
     reported_bad_sequences = set()
     for index in range(1, end):
         line = lines[index]
         match = _FIELD.fullmatch(line)
         if match:
             scopes.append((index, match[1], match[2] or ""))
-        elif line.strip() and not line.startswith((" ", "\t", "#")):
-            if line.lstrip().startswith("- "):
+        elif line.strip() and not line.startswith("#"):
+            if line.startswith((" ", "\t")):
+                # A comment or an indented sequence does not complete a scalar.
+                # Other continuation text does, so a later top-level sequence
+                # cannot claim to be that field's value.
+                if scopes and not line.lstrip().startswith(("#", "- ")):
+                    continued_scopes.add(scopes[-1][0])
+                continue
+            if line.startswith("- "):
                 previous = scopes[-1] if scopes else None
                 sequence_scope = previous[0] if previous is not None else -1
                 invalid = previous is None or bool(
-                    _strip_inline_comment(previous[2]).strip())
+                    _strip_inline_comment(previous[2]).strip()
+                ) or previous[0] in continued_scopes
                 if invalid and sequence_scope not in reported_bad_sequences:
                     _finding(findings, "SKILL-FRONTMATTER-SYNTAX", "High",
                              "A sequence item must belong to a field value, not stand beside mapping fields.", index + 1)
