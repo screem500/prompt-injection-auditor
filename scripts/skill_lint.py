@@ -144,8 +144,7 @@ def _flow_entry(entry):
                 quote = None
         elif quote == "'":
             if char == quote:
-                if index + 1 < len(entry) and entry[index + 1] == quote:
-                    quote = None
+                quote = None
         elif char in ('"', "'"):
             quote = char
         elif char == ":":
