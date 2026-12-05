@@ -44,7 +44,7 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.8.6 candidate, 2026-12-05):** the table above is the
+> **Current measurement (v2.8.6, 2026-12-05):** the table above is the
 > historical v2.2 run kept for the record. Today's numbers are: hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
 > **43.3**, **439 tests** — enforced by the CI gate job.
@@ -294,7 +294,7 @@ python3 benchmark.py corpus-vulnerable/
 `benchmark.py --md results.md` writes the same numbers as a markdown table;
 `--csv` writes per-file rows.
 
-## External skill-package evaluation — v2.8.6 candidate
+## External skill-package evaluation — v2.8.6
 
 This is a separate measurement from the prompt benchmark above: the target is
 `scripts/skill_lint.py`, and the samples are external Agent Skill packages read
