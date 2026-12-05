@@ -224,6 +224,10 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
+### New in v2.8.7 — CRLF-safe release-tag validation
+
+The v2.8.6 tag run exposed a Windows-only test defect: the tag/changelog check retained `\r` from CRLF checkouts and rejected the correct dated heading. The check now handles LF and CRLF identically, with a permanent regression in the existing test. No production detection rule changed. 439 tests; benchmark unchanged (3.0 / 46.3 / 43.3).
+
 ### New in v2.8.6 — nested metadata comments, wrapped sequences, and a tag gate
 
 A review of the published v2.8.5 reproduced two remaining edge cases: a comment no longer hides an empty nested metadata value, and wrapped sequence-item text no longer creates an extra syntax finding. A new CI test also requires a tag's latest CHANGELOG heading to carry the exact tag and release date instead of remaining a candidate. 439 tests; benchmark unchanged (3.0 / 46.3 / 43.3).

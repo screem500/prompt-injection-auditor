@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.8.7 — 2026-12-05
+
+### Fixed — CRLF-safe tag/changelog gate
+
+- The v2.8.6 tag run passed on Ubuntu but failed on Windows because the heading
+  capture retained a trailing carriage return (`\r`) from CRLF checkouts. The
+  failure was reproduced directly: the exact v2.8.6 heading passed as LF and
+  failed as CRLF. Header extraction now stops at either CR or LF.
+- The existing tag test now proves acceptance for both LF and CRLF text without
+  adding a test method; **439 tests** remain the current count.
+- No scanner or skill-linter production rule changed. The frozen 21-package
+  evaluation and the prompt benchmark remain the fixed references for the
+  re-run. The v2.8.6 tag stays in place and is never moved or deleted.
+
 ## v2.8.6 — 2026-12-05
 
 ### Fixed — nested metadata comments and wrapped sequence items
