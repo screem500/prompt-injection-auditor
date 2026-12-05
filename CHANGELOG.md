@@ -1,6 +1,32 @@
 # Changelog
 
-## Unreleased — v2.8.5 candidate
+## v2.8.6 — 2026-12-05
+
+### Fixed — nested metadata comments and wrapped sequence items
+
+Two follow-up cases were reproduced on the published v2.8.5 before fixing:
+
+1. **A comment hid an empty nested metadata value.** `author: # choose later`
+   now fails exactly like an empty `author:` with one `SKILL-METADATA` finding.
+   Valid nested values with ordinary comments, including quoted `#` characters,
+   remain clean.
+2. **A wrapped sequence item was mistaken for a completed multiline scalar.**
+   The placement pass now tracks that a sequence has started, so indented
+   continuation text belongs to the current item and a later item adds no
+   `SKILL-FRONTMATTER-SYNTAX` finding. The unexpected-field verdict for `tags`
+   stays unchanged.
+
+### Verification and release hygiene
+
+- Marked v2.8.5 as published on 2026-12-04 and added its measured results.
+- 436 → 439 tests: two skill-linter regression methods and one tag/changelog
+  gate. Existing CI runs on `v*` tags; the new test requires the latest
+  CHANGELOG heading to match the exact tag and a release date, and exercises
+  both acceptance and rejection locally and on pull requests.
+- The frozen 21-package evaluation remains the reference for the re-run; the
+  22 additional findings on issue samples remain unclassified.
+
+## v2.8.5 — 2026-12-04
 
 ### Fixed — comment-aware scalar typing and multiline sequence placement
 
@@ -22,6 +48,9 @@ Two follow-up cases were reproduced on the published v2.8.4 before fixing:
 - Marked v2.8.4 as published on 2026-12-04 and added its measured results.
 - 434 → 436 tests after the comment-aware typing and multiline-placement
   regression methods.
+- The external 21-package evaluation kept 17/17 exact rule-and-line matches
+  with zero findings on clean or out-of-scope samples and 39 total findings.
+- The prompt benchmark remained hardened 3.0, vulnerable 46.3, separation 43.3.
 - The 22 additional findings on issue samples remain unclassified; they are
   not counted as either confirmed discoveries or false positives.
 

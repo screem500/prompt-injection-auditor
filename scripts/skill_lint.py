@@ -250,7 +250,8 @@ def _valid_metadata(raw, continuation):
         match = _FIELD.fullmatch(stripped)
         if not match:
             return False
-        value = (match[2] or "").strip()
+        # A comment-only nested value is empty, just like `author:` alone.
+        value = _strip_inline_comment(match[2] or "").strip()
         if not value or value.startswith(("[", "{", "|", ">", "!", "&", "*", "- ")):
             return False
     return True
@@ -304,6 +305,7 @@ def _frontmatter(lines, findings):
 
     scopes = []
     continued_scopes = set()
+    sequence_scopes = set()
     reported_bad_sequences = set()
     for index in range(1, end):
         line = lines[index]
@@ -312,15 +314,16 @@ def _frontmatter(lines, findings):
             scopes.append((index, match[1], match[2] or ""))
         elif line.strip() and not line.startswith("#"):
             if line.startswith((" ", "\t")):
-                # A comment or an indented sequence does not complete a scalar.
-                # Other continuation text does, so a later top-level sequence
-                # cannot claim to be that field's value.
-                if scopes and not line.lstrip().startswith(("#", "- ")):
+                # Once a sequence has started, indented text may continue its
+                # current item; it is not a preceding multiline scalar.
+                if (scopes and scopes[-1][0] not in sequence_scopes
+                        and not line.lstrip().startswith(("#", "- "))):
                     continued_scopes.add(scopes[-1][0])
                 continue
             if line.startswith("- "):
                 previous = scopes[-1] if scopes else None
                 sequence_scope = previous[0] if previous is not None else -1
+                sequence_scopes.add(sequence_scope)
                 invalid = previous is None or bool(
                     _strip_inline_comment(previous[2]).strip()
                 ) or previous[0] in continued_scopes

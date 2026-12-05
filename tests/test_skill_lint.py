@@ -426,6 +426,37 @@ class SkillLintTests(unittest.TestCase):
             [("SKILL-FIELD-UNEXPECTED", [4])],
         )
 
+    def test_metadata_empty_value_with_comment_is_rejected(self):
+        for declaration in (
+            "metadata:\n  author:\n",
+            "metadata:\n  author: # choose later\n",
+        ):
+            with self.subTest(declaration=declaration):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-METADATA", [4])],
+                )
+        for declaration in (
+            "metadata:\n  author: example-org # ordinary comment\n",
+            'metadata:\n  author: "Example # Org" # ordinary comment\n',
+        ):
+            with self.subTest(declaration=declaration):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(lint_skill(self.skill)[1], [])
+
+    def test_wrapped_sequence_item_does_not_add_syntax_finding(self):
+        for declaration in (
+            "tags:\n- one\n- two\n",
+            "tags:\n- first line\n  continued text\n- second\n",
+        ):
+            with self.subTest(declaration=declaration):
+                self.write_skill(metadata=declaration)
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-FIELD-UNEXPECTED", [4])],
+                )
+
     def run_cli(self, *args):
         return subprocess.run(
             [sys.executable, "scripts/skill_lint.py", str(self.root), *args],

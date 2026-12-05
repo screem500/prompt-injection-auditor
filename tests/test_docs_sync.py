@@ -18,7 +18,8 @@ implemented inside the scanner:
 
 4. The CHANGELOG's newest stated test count equals the number of test
    methods actually collected from tests/. Release notes quote the count
-   from the run output, never from memory (RELEASING.md step 7).
+   from the run output, never from memory (RELEASING.md step 7). On tag runs,
+   the newest section must also carry the exact tag and a release date.
 
 5. Every SKILL-* rule emitted by skill_lint.py appears in the bilingual rule
    inventory, taxonomy mapping, and defense checklist (RELEASING.md step 5).
@@ -44,7 +45,8 @@ like rule IDs but are not, e.g. an example in a comment).
 
 4. أحدث عدد اختبارات مذكور في CHANGELOG.md يساوي عدد دوال الاختبار المجمّعة
    فعلياً من tests/. ملاحظات الإصدار تقتبس العدد من مخرجات التشغيل، لا من
-   الذاكرة (RELEASING.md الخطوة 7).
+   الذاكرة (RELEASING.md الخطوة 7). وعند تشغيل وسم، يجب أن يحمل أحدث قسم
+   الوسم نفسه وتاريخ الإصدار.
 
 5. كل قاعدة SKILL-* يصدرها skill_lint.py تظهر في جرد القواعد الثنائي وفي
    taxonomy-mapping.md وdefense-checklist.md (RELEASING.md الخطوة 5).
@@ -203,6 +205,30 @@ class TestChangelogTestCount(unittest.TestCase):
             claimed, actual,
             "CHANGELOG.md claims %s tests but tests/ collects %s — "
             "update the newest entry from the actual run output" % (claimed, actual))
+
+    def _check_tag_heading(self, tag, changelog):
+        heading = re.search(r"^## (.+)$", changelog, re.M)
+        self.assertIsNotNone(heading, "CHANGELOG.md has no release heading")
+        self.assertRegex(
+            heading.group(1),
+            r"\A" + re.escape(tag) + r" — \d{4}-\d{2}-\d{2}\Z",
+            "A tag run requires the newest CHANGELOG section to replace "
+            "the candidate label with the exact tag and release date")
+
+    def test_tag_matches_latest_dated_changelog_entry(self):
+        changelog = _read(os.path.join(ROOT, "CHANGELOG.md"))
+        if os.environ.get("GITHUB_REF_TYPE") == "tag":
+            self._check_tag_heading(os.environ.get("GITHUB_REF_NAME", ""), changelog)
+            return
+        # Exercise both sides locally/PR: a candidate or mismatched heading is
+        # rejected, while replacing it with the tag and date passes. Tag pushes
+        # already run this suite through .github/workflows/tests.yml.
+        with self.assertRaises(AssertionError):
+            self._check_tag_heading("v9.9.9", changelog)
+        dated = re.sub(
+            r"^## .+$", "## v9.9.9 — 2026-12-05", changelog,
+            count=1, flags=re.M)
+        self._check_tag_heading("v9.9.9", dated)
 
 
 class TestSkillFileReferences(unittest.TestCase):
