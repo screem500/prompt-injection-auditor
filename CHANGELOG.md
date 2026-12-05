@@ -10,6 +10,9 @@
   failed as CRLF. Header extraction now stops at either CR or LF.
 - The existing tag test now proves acceptance for both LF and CRLF text without
   adding a test method; **439 tests** remain the current count.
+- The prompt benchmark covered all 8 hardened files with **zero defect false
+  positives**, hardened mean **3.0**, vulnerable mean **46.3** across 13 files,
+  and hardened/vulnerable separation **43.3**.
 - No scanner or skill-linter production rule changed. The frozen 21-package
   evaluation and the prompt benchmark remain the fixed references for the
   re-run. The v2.8.6 tag stays in place and is never moved or deleted.
