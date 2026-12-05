@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — v2.8.6 candidate
+## v2.8.6 — 2026-12-05
 
 ### Fixed — nested metadata comments and wrapped sequence items
 
