@@ -207,7 +207,8 @@ class TestChangelogTestCount(unittest.TestCase):
             "update the newest entry from the actual run output" % (claimed, actual))
 
     def _check_tag_heading(self, tag, changelog):
-        heading = re.search(r"^## (.+)$", changelog, re.M)
+        # Exclude CR as well as LF: Windows checkouts may present CRLF text.
+        heading = re.search(r"^## ([^\r\n]+)", changelog, re.M)
         self.assertIsNotNone(heading, "CHANGELOG.md has no release heading")
         self.assertRegex(
             heading.group(1),
@@ -226,9 +227,11 @@ class TestChangelogTestCount(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self._check_tag_heading("v9.9.9", changelog)
         dated = re.sub(
-            r"^## .+$", "## v9.9.9 — 2026-12-05", changelog,
+            r"^## [^\r\n]+", "## v9.9.9 — 2026-12-05", changelog,
             count=1, flags=re.M)
         self._check_tag_heading("v9.9.9", dated)
+        # Permanent regression for the Windows v2.8.6 tag-run failure.
+        self._check_tag_heading("v9.9.9", dated.replace("\n", "\r\n"))
 
 
 class TestSkillFileReferences(unittest.TestCase):
