@@ -64,8 +64,8 @@ URL-encoded separators, newline-separated commands, `${IFS}` spacing.
   score 26.3615 → 26.3615; mcp_guard BLOCK 139 → 139, WARN 135 → 135,
   ALLOW 376 → 376, mean score 30.8692 → 30.8692. Noticed (BLOCK + WARN)
   remained 246 for pi_shield and 274 for mcp_guard; no recall decreased.
-- CI matrix status: pending on the pull request; green Linux and Windows
-  checks across the full matrix remain required before tagging.
+- CI matrix status: green on PR #19, run 47712923562 — Ubuntu 22.04 and
+  Windows latest on Python 3.8, 3.10 and 3.12, plus the release gate.
 
 ## v2.8.7 — 2026-12-05
 
