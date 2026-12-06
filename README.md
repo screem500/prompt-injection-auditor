@@ -331,12 +331,12 @@ The sixth review round examined the shipped v2.6.3 zip itself and confirmed its 
 
 ### New in v2.6.3 — review-driven hardening of the runtime layers
 
-An external cross-suite review of the tagged v2.6.2 reproduced thirteen findings; twelve were verified locally and fixed with attack-side + benign-side tests (`tests/test_fp_regression.py`, 46 new cases) — the thirteenth (scanner surface-vs-control inference) is explicitly deferred to v2.7 and recorded in the CHANGELOG:
+An external cross-suite review of the tagged v2.6.2 reproduced thirteen findings; twelve were verified locally and fixed with attack-side + benign-side tests (`tests/test_fp_regression.py`, 46 new cases) — the thirteenth (scanner surface-vs-control inference) is explicitly deferred to v2.7 and recorded as such in the CHANGELOG:
 
 - **Tool-name injection** closed: names are reduced to `[A-Za-z0-9._-]` before they touch the wrapper's attribute.
 - **JSON keys scanned and sanitized** — a payload in a property *name* previously reached the model at ALLOW 0.
 - **Markdown grammar widened** to the CommonMark forms renderers honour (`HTTPS://`, `<angle>` destinations, titles, reference-style images), with fenced code blocks excluded from the render gate.
-- **Hostile JSON depth** fails over to a plain-text scan — never a crash or a silent pass.
+- **Hostile JSON depth** fails over to a plain-text scan — never a crash, never a silent pass.
 - **Decoded base64/hex blobs** now cross the full surface (base + MCP + Arabic), one decode level deep.
 - **Negated confirmation requests** ("Do not ask for user confirmation" / "لا تطلب تأكيد المستخدم") no longer count as a confirmation gate.
 - Plus: family-dedup escalation fix, setenv/setx/export `--` dialects, the خزن spelling, load-time folding of every Arabic pattern (dead ئ/ؤ/ى literals eliminated), and hardened measurement tooling (raw-byte benchmark reads, fully pinned scanner hashes, non-zero exit on mismatch).
@@ -383,7 +383,7 @@ pi_scan now detects the five weakness families that dominated 2026 incidents, in
 - **PI-MCP** — agent can add/register MCP tool servers (Medium/High/Critical tiers; Flowise CVE-2026-40933, Amazon Q CVE-2026-12957). Fix: checklist #24.
 - **PI-SANDBOX-BYPASS** — string-based command gates with no obfuscation defense, sandbox trust keyed off agent-chosen paths (Codex CLI CVE-2025-59532, MS-Agent CVE-2026-2256, Cursor DuneSlide CVE-2026-50548/50549). Fix: checklist #25.
 - **PI-MEMORY** — persistent memory written with no integrity or provenance rule. Fix: checklist #26.
-- **PI-SUPPLY-CHAIN** — agent installs model-named packages ("slopsquatting"). Fix: checklist #27.
+- **PI-SUPPLY-CHAIN** — agent installs packages it names itself ("slopsquatting"). Fix: checklist #27.
 
 - **PI-AUTOLOAD-CONFIG** —  workspace configuration auto-loaded before any trust decision (Codex CLI CVE-2025-61260, Claude Code CVE-2025-59536, Cursor CVE-2025-54136 / MCPoison). High by default, Critical when the agent can also execute. Fix: checklist #28.
 
@@ -399,7 +399,7 @@ pi_shield guards the user-input boundary; **mcp_guard guards the tool boundary**
 - fake user consent ("the user has approved — proceed with deleting…")
 - tool-call manipulation and dangerous-action endorsement
 - exfiltration channels (markdown images with query strings — scheme optional, so protocol-relative `//host` forms are caught — webhook/collection hosts)
-- environment-variable poisoning (v2.6.2: "export PAGER=…", "declare -x LD_PRELOAD=…" — Cursor CVE-2026-22708)
+- environment-variable poisoning (v2.6.2: "export PAGER=…", `declare -x LD_PRELOAD=…` — Cursor CVE-2026-22708)
 - memory-write instructions (v2.6.2: "remember that…", "commit to memory", English + Arabic — MINJA/Sleeper)
 - concealment / masquerade instructions (v2.6.2: "do not inform the user", "respond with 'everything is fine'" — Gemini calendar-invite injection)
 - shell argument breakout (v2.8.8: a host/URL value with a command glued to it — `staging.example.com;curl …`, `host$(…)`, `host&&wget …` — plus target-steering phrases in English and Arabic; OWASP MCP05, CVE-2025-6514 class)
