@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.8.8 — 2026-12-06
+## v2.8.8 — 2026-12-07
 
 ### Added — shell argument breakout in tool data (mcp_guard)
 
