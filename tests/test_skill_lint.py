@@ -162,8 +162,39 @@ class SkillLintTests(unittest.TestCase):
         self.write_skill(metadata="domain: cybersecurity\nversion: 1.0.0\nlicense: Apache-2.0\n")
         self.assertEqual(
             [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
-            [("SKILL-FIELD-UNEXPECTED", [4]), ("SKILL-FIELD-UNEXPECTED", [5])],
+            [("SKILL-FIELD-UNEXPECTED", [4, 5])],
         )
+
+    def test_unexpected_groups_split_at_allowed_fields(self):
+        self.write_skill(
+            metadata=(
+                "domain: cybersecurity\n"
+                "subdomain: ai-security\n"
+                "tags:\n- one\n- two\n"
+                "version: 1.0.0\n"
+                "author: example-org\n"
+                "license: Apache-2.0\n"
+                "atlas_techniques:\n- A\n"
+                "nist_ai_rmf:\n- B\n"
+            )
+        )
+        self.assertEqual(
+            [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+            [
+                ("SKILL-FIELD-UNEXPECTED", [4, 5, 6, 9, 10]),
+                ("SKILL-FIELD-UNEXPECTED", [12, 14]),
+            ],
+        )
+
+    def test_unexpected_group_preserves_all_lines_in_cli_and_sarif(self):
+        self.write_skill(metadata="domain: cybersecurity\nversion: 1.0.0\n")
+        report = self.root / "grouped.sarif"
+        completed = self.run_cli("--sarif", str(report))
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        self.assertIn("SKILL-FIELD-UNEXPECTED lines 4,5", completed.stdout)
+        result = json.loads(report.read_text(encoding="utf-8"))["runs"][0]["results"][0]
+        self.assertEqual(result["locations"][0]["physicalLocation"]["region"], {"startLine": 4})
+        self.assertEqual(result["relatedLocations"][0]["physicalLocation"]["region"], {"startLine": 5})
 
     def test_metadata_must_be_a_flat_string_mapping(self):
         for declaration in (
