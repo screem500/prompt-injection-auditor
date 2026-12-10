@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased — v2.9.0 candidate
+
+### Added — package-wide text security auditing
+
+- Passing a `SKILL.md` file preserves single-file behavior; passing its directory
+  now audits every physical UTF-8 text file in the package. Packages are read as
+  untrusted text only: nothing is executed, imported, fetched, or unpacked.
+- `PI-EXTERNAL-INSTRUCTIONS` detects English and Arabic instructions to fetch or
+  follow remote guidance as instructions. It is High by default and Critical when
+  the same file declares shell or network execution capability. Ordinary
+  documentation links consulted for facts remain clean.
+- `PI-DROPPER` detects download/decode-to-execution chains in Markdown and
+  scripts: curl/wget pipe-to-shell, process substitution, temporary-file execution,
+  PowerShell download/encoded commands, and base64-to-shell or `exec`. It reports
+  the execution shape, not the author's intent, so defensive examples still need
+  contextual review. `curl | jq` and decode-without-execution stay clean.
+- `PI-OVERSIZED` makes size evasion explicit. Files over 256 KiB are UTF-8
+  validated in bounded chunks and checked at both head and tail with real source
+  line numbers; the middle receives a manual-review finding. The deterministic
+  512-file package limit also emits a finding instead of silently skipping files.
+- Package traversal never follows symlinks, Windows reparse points, or special
+  files. Regular files are opened with `O_NOFOLLOW` where available and checked
+  again after opening. Existing package files cannot be replaced by SARIF output.
+- SARIF locations now retain each finding's safe relative `package_path`, including
+  nested and non-ASCII names, without embedding payloads or absolute local paths.
+
+### Verification
+
+- 459 → 473 tests: 14 package-audit methods covering English and Arabic attacks,
+  benign documentation and decode cases, per-file CLI/SARIF locations, redirected
+  directories, opaque assets, head/tail payloads, file limits, overwrite safety,
+  and genuine LF/CRLF parity.
+- Frozen 21-package evaluation: expected detections remain **17/17**, clean
+  packages remain **0/5**, and out-of-scope packages remain **0/3**. Findings move
+  from 27 to **33** in single-file mode and **37** in package mode after **10**
+  dropper-shaped texts are added (six in `SKILL.md`, four in additional files).
+  No external-instruction or oversized case exists in that corpus. Combined SARIF
+  SHA-256: single-file `fb8c9c4d1894fabe41419295c828c81908d48c843b0500bd016c5ca1c658ad57`,
+  package `f373a31a3f479a6df56c42ae37f43fa6b0101192453f1c522bdcac49babae698`.
+- Prompt benchmark unchanged: hardened **3.0**, vulnerable **46.3**, separation
+  **43.3**.
+
 ## Unreleased — v2.8.9 candidate
 
 ### Changed — contiguous unexpected-field findings are grouped
