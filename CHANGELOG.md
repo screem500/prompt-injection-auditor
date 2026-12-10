@@ -13,9 +13,17 @@
   detections with zero findings on the five clean and three out-of-scope
   packages. Total findings fell from **39 to 27**, and additional
   non-reference findings fell from **22 to 10**.
-- 452 → 454 tests: one regression for group boundaries and one for preserving
-  every grouped line in CLI output and SARIF. The prompt benchmark remains
-  hardened **3.0**, vulnerable **46.3**, separation **43.3**.
+- The 22 additional findings from the frozen corpus were adjudicated
+  individually in an internal review: **17 confirmed detections** (14 unexpected
+  fields and 3 missing references) and **5 false positives** (4 illustrative
+  paths and 1 valid multi-line single-quoted YAML flow scalar). Grouping retains
+  every source line; this classification does not suppress or rewrite a verdict.
+- 452 → 459 tests: two regressions for group boundaries and complete CLI/SARIF
+  line preservation, plus five deterministic, dependency-free fuzz methods with
+  fixed seeds. The fuzz cases cover lossless grouping, genuine LF/CRLF parity,
+  comment-only tool sequences, sequence placement, and Arabic combining-path
+  create/missing lifecycles. The prompt benchmark remains hardened **3.0**,
+  vulnerable **46.3**, separation **43.3**.
 
 ## v2.8.8 — 2026-12-07
 
