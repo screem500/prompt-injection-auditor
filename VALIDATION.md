@@ -47,7 +47,10 @@ against prompts in the wild; see Limits.
 > **Current measurement (v2.8.9 candidate, 2026-12-11):** the table above is the
 > historical v2.2 run kept for the record. Today's numbers are: hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
-> **43.3**, **454 tests** — enforced by the CI gate job.
+> **43.3**, **459 tests** — enforced by the CI gate job. Five deterministic,
+> dependency-free fuzz methods use fixed seeds to cover lossless finding groups,
+> genuine LF/CRLF parity, comment-only tool sequences, YAML sequence placement,
+> and Arabic combining-path create/missing lifecycles.
 
 An 8-point gap meant a prompt with a live API key scored about the same as a
 carefully hardened one. That is the finding the benchmark existed to produce.
@@ -286,6 +289,7 @@ also pass with warnings when reviewed. Run these checks with
 git clone https://github.com/screem500/prompt-injection-auditor
 cd prompt-injection-auditor
 python3 -m unittest discover tests
+python3 -m unittest tests.test_fuzz_skill_lint -v
 python3 make_corpus.py
 python3 benchmark.py corpus-hardened/  --expect-clean
 python3 benchmark.py corpus-vulnerable/
@@ -329,7 +333,12 @@ have one positive sample. The v2.8.3 YAML-sequence fix reduced duplicate
 findings from 66 to 39; v2.8.4 through v2.8.8 kept that total. Contiguous
 unexpected-field grouping then reduced the display from 39 to 27 without
 changing any expected verdict. The 22 additional findings on issue samples
-before grouping were not individually adjudicated, and the remaining 10 after
-grouping are likewise not counted as confirmed discoveries or false positives.
+before grouping were subsequently adjudicated individually in an internal
+review: **17 confirmed detections** (14 unexpected fields and 3 missing
+references) and **5 false positives** (4 illustrative paths and 1 valid
+multi-line single-quoted YAML flow scalar). The remaining 10 findings after
+grouping retain all of those source lines; the group count is not a new count of
+confirmed discoveries or false positives. The per-finding verdicts and reasons
+are recorded in the evidence bundle's `references/extra-findings-review.json`.
 Any future rule change re-runs the same corpus and records every movement with
 its reason.
