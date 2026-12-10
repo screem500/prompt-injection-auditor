@@ -46,9 +46,10 @@ update this table in the same commit — an undocumented rule is a broken promis
 This is the complete index for the skill-package linter. The linter reads a
 package as text; it does not execute it. Its parser deliberately accepts common
 YAML forms, not the full YAML grammar — use the Agent Skills reference
-validator when full YAML conformance is required. Protocol field names are
-language-independent, so these rules need no Arabic detection patterns; their
-documentation is bilingual below. Every rule maps to checklist #31.
+validator when full YAML conformance is required. Protocol `SKILL-*` field rules
+are language-independent and map to checklist #31. The package-content `PI-*`
+rules include English and Arabic detection and map to checklist #33. All rule
+documentation is bilingual below.
 
 | ID | Severity | English description | الوصف بالعربية | Anchors |
 |----|----------|---------------------|----------------|---------|
@@ -65,6 +66,9 @@ documentation is bilingual below. Every rule maps to checklist #31.
 | `SKILL-TOOL-FORMAT` | Medium | `allowed-tools` must use space-separated tool declarations that can be parsed unambiguously. | يجب أن تكون `allowed-tools` إعلانات مفصولة بمسافات وقابلة للقراءة دون غموض؛ راجع الصيغة بدلاً من تجاهلها. | S1, S3 |
 | `SKILL-REFERENCE-MISSING` | Medium | A deliberate local package reference must resolve to an existing entry. | كل مرجع محلي مقصود داخل الحزمة يجب أن يشير إلى ملف أو مجلد موجود؛ المرجع المفقود يكسر سير العمل. | S1 |
 | `SKILL-REFERENCE-BOUNDARY` | High | References must stay inside the package without absolute paths, traversal, symlinks, or reparse-point redirection. | يجب أن تبقى المراجع داخل الحزمة دون مسارات مطلقة أو `..` أو روابط رمزية أو إعادة توجيه؛ هذا يمنع القراءة خارج نطاق الحزمة. | S1, S2 |
+| `PI-EXTERNAL-INSTRUCTIONS` | High / Critical | Remote content is treated as instructions; Critical when the same file declares shell or network execution capability. Documentation links for facts are excluded. | التعامل مع محتوى بعيد بوصفه تعليمات؛ تصبح حرجة عند إعلان قدرة صدفة أو شبكة في الملف نفسه. روابط التوثيق للحقائق مستثناة. | S6 |
+| `PI-DROPPER` | Critical | A download, decode, or pipe operation reaches command execution in any package text file. The signal is the execution shape, not intent. | عملية تنزيل أو فك ترميز أو تمرير تصل إلى تنفيذ أمر في أي ملف نصي بالحزمة. الإشارة تصف شكل التنفيذ لا نية الكاتب. | S3, S4 |
+| `PI-OVERSIZED` | Medium | A large text file receives head/tail checks with explicit middle review, or the package file cap is reached. | ملف نصي كبير يُفحص من الرأس والذيل مع مراجعة يدوية للوسط، أو بلوغ حد عدد ملفات الحزمة بدلاً من التخطي الصامت. | S7 |
 
 ### Anchors for the skill-package rules
 
@@ -80,3 +84,9 @@ documentation is bilingual below. Every rule maps to checklist #31.
   https://owasp.github.io/www-project-agentic-skills-top-10/ast01
 - **S5** — OWASP Agentic Skills Top 10, AST03 Over-Privileged Skills:
   https://owasp.github.io/www-project-agentic-skills-top-10/ast03
+- **S6** — OWASP Agentic Skills Top 10, AST05 Untrusted External Instruction
+  Sources; external guidance is distinct from documentation consulted for facts:
+  https://owasp.github.io/www-project-agentic-skills-top-10/ast05
+- **S7** — OWASP Agentic Skills Top 10, AST08 Scanner Evasion by Size,
+  Truncation, and Opaque Assets; size limits must not become silent skips:
+  https://owasp.github.io/www-project-agentic-skills-top-10/ast08
