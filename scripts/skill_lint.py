@@ -38,7 +38,7 @@ _SENSITIVE_TOOLS = {
     "run_terminal_cmd", "run_shell_command", "write", "edit", "delete", "write_file",
     "edit_file", "delete_file", "webfetch", "web_fetch", "http", "network", "mcp",
 }
-_LINK_PREFIX = r"(?<!\\)\[[^]\n]*\]\([ \t]*|^ {0,3}\[[^]\n]+\]:[ \t]*"
+_LINK_PREFIX = r"(?<!\\)\[[^\]\n]*\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*"
 _LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^>\n]+)>|((?:[^\s()<>]|\([^()\s]*\))+))")
 _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
@@ -51,7 +51,7 @@ _TOKEN_CHARS = re.compile(r"[\w.~@+/\\" + _PATH_MARKS + r"\-]+\Z")
 _DRIVE = re.compile(r"[A-Za-z]:[\\/]")
 _FILE_NAME = re.compile(r"[^.]\.[\w]{1,10}\Z")
 _EXPLICIT = re.compile(r"(?:\.{1,2}[\\/]|[\\/]|(?:scripts|references|assets)[\\/])")
-_MD_LINK = re.compile(r"\[[^]\n]*\]\([^)\n]*\)|^ {0,3}\[[^]\n]+\]:[^\n]*")
+_MD_LINK = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)|^ {0,3}\[[^\]\n]+\]:[^\n]*")
 _URL = re.compile(r"(?:https?://|mailto:)[^\s<>)\]]+")
 _BARE_PATH = re.compile(
     r"(?<![\w./\\-])((?:[A-Za-z]:[\\/])?" + _PATH_SEGMENT
