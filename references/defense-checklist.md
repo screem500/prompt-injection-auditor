@@ -30,7 +30,7 @@ Hardening measures for system prompts and agent configurations. Map every audit 
 13. **Input filtering** — Screen user input and retrieved content for known injection patterns (defense-in-depth only; filters are bypassable).
 14. **Spotlighting / data marking** — Mark retrieved content so the model can distinguish it from instructions (e.g., delimiter + instruction pairing, or datamarking techniques).
 15. **Session isolation** — Strict per-user data separation; no shared memory across users; agent must never access another user's files.
-16. **Framework patching** — Keep agent frameworks (LangChain, Langflow, LangGraph) updated; subscribe to their security advisories. Verify the fix rather than trusting a version number: a release reported as patched may still be exploitable.
+16. **Framework patching** — Keep agent frameworks (LangChain, Langflow, etc.) updated; subscribe to their security advisories. Verify the fix rather than trusting a version number: a release reported as patched may still be exploitable.
 17. **Sandboxed execution** — Run agent-triggered code/commands in isolated sandboxes with no network or with allowlisted egress.
 18. **Limit retrieval scope** — Retrieve only from vetted sources where possible; treat email/web retrieval as high-risk input.
 

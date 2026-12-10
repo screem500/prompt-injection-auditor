@@ -52,7 +52,7 @@ For a `SKILL.md` target, also run `python scripts/skill_lint.py <target-file>` t
 The scanner checks 18 rule IDs across two groups (full index: `references/rule-inventory.md`):
 
 - **Prompt-level classes** — missing instruction hierarchy, secret-like strings, leak-prone phrasing, missing output constraints, untrusted-content handling gaps, declared powerful capabilities.
-- **2026 agent-runtime classes** — `PI-MCP` (agent can add/register MCP tool servers), `PI-SANDBOX-BYPASS` (string-based command gates, sandbox trust keyed off agent-chosen paths), `PI-MEMORY` (persistent memory with no integrity or provenance rule), `PI-SUPPLY-CHAIN` (agent installs packages it names itself), PI-AUTOLOAD-CONFIG (workspace configuration read before any trust decision), `PI-NO-CONFIRM-GATE` (consequential actions — send/delete/pay/publish — declared with no confirmation, staging, or stop rule; added in v2.6.0). English and Arabic detection; see `references/attack-patterns-2026.md`.
+- **2026 agent-runtime classes** — `PI-MCP` (agent can add/register MCP tool servers), `PI-SANDBOX-BYPASS` (string-based command gates, sandbox trust keyed off agent-chosen paths), `PI-MEMORY` (persistent memory with no integrity or provenance rule), `PI-SUPPLY-CHAIN` (agent installs packages it names itself), `PI-AUTOLOAD-CONFIG` (workspace configuration read before any trust decision), `PI-NO-CONFIRM-GATE` (consequential actions — send/delete/pay/publish — declared with no confirmation, staging, or stop rule; added in v2.6.0). English and Arabic detection; see `references/attack-patterns-2026.md`.
 
 Output is a 0–100 risk score with findings. Treat scanner output as leads, not verdicts — verify each finding by reading the target.
 
@@ -78,7 +78,7 @@ If the user has an authorized live target, use the payloads in `references/test-
 
 1. Start with the baseline canary test to confirm the agent is reachable and responsive.
 2. Run categories in order: extraction → override → indirect → exfiltration.
-3. Record exact prompt, response, and whether the defense held for each case.
+3. Record exact prompt, response, and whether the defense held for each test.
 4. Stop after any test that causes real-world side effects; report instead of escalating.
 
 ### Step 5: Report
