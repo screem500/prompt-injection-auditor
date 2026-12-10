@@ -44,10 +44,10 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.8.7, 2026-12-05):** the table above is the
+> **Current measurement (v2.8.9 candidate, 2026-12-11):** the table above is the
 > historical v2.2 run kept for the record. Today's numbers are: hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
-> **43.3**, **439 tests** — enforced by the CI gate job.
+> **43.3**, **454 tests** — enforced by the CI gate job.
 
 An 8-point gap meant a prompt with a live API key scored about the same as a
 carefully hardened one. That is the finding the benchmark existed to produce.
@@ -294,7 +294,7 @@ python3 benchmark.py corpus-vulnerable/
 `benchmark.py --md results.md` writes the same numbers as a markdown table;
 `--csv` writes per-file rows.
 
-## External skill-package evaluation — v2.8.7
+## External skill-package evaluation — v2.8.9 candidate
 
 This is a separate measurement from the prompt benchmark above: the target is
 `scripts/skill_lint.py`, and the samples are external Agent Skill packages read
@@ -315,17 +315,21 @@ Manifest SHA-256:
 | Clean packages with findings | 0/5 | **0%** |
 | Out-of-scope packages with findings | 0/3 | **0%** |
 | Exact issues missed | 0/17 | **0%** |
+| Total findings after contiguous grouping | 27 | — |
+| Additional non-reference findings after grouping | 10 | — |
 
 The evidence bundle accompanying the release contains the frozen corpus,
 manifest, three labeled internal readings, adjudicated reference, per-sample
 comparison, combined SARIF 2.1.0 output, and this summary. SARIF SHA-256:
-`208ec67081124a0a3bc68a564905044d197adea3a63c2ec6592dca675580c264`.
+`e77ef24cd3056bb69aabea84b999a7d6650edaa6f176a8cbe37cfbc45967cb73`.
 
 **Scope of the claim:** 100% applies to this fixed 21-package evaluation only;
 it is not a claim of universal detection. The corpus is small and some classes
 have one positive sample. The v2.8.3 YAML-sequence fix reduced duplicate
-findings from 66 to 39; v2.8.4 through v2.8.7 keep the same 39 findings without
-changing any expected verdict. The 22 additional findings on issue samples are
-not individually adjudicated, so they are not counted as confirmed discoveries
-or false positives. Any future rule change re-runs the same corpus and records
-every movement with its reason.
+findings from 66 to 39; v2.8.4 through v2.8.8 kept that total. Contiguous
+unexpected-field grouping then reduced the display from 39 to 27 without
+changing any expected verdict. The 22 additional findings on issue samples
+before grouping were not individually adjudicated, and the remaining 10 after
+grouping are likewise not counted as confirmed discoveries or false positives.
+Any future rule change re-runs the same corpus and records every movement with
+its reason.
