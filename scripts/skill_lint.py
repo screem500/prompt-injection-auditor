@@ -10,6 +10,7 @@ YAML and specification checks.
 """
 
 import argparse
+import codecs
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -21,6 +22,8 @@ from urllib.parse import unquote
 
 
 MAX_SKILL_BYTES = 256 * 1024
+MAX_PACKAGE_FILES = 512
+_PACKAGE_CHUNK = MAX_SKILL_BYTES // 2
 _FIELD = re.compile(r"([A-Za-z][\w.-]*):(?:[ \t]+(.*)|[ \t]*)\Z")
 # Agent Skills accepts Unicode lowercase alphanumerics and single hyphens.
 _NAME = re.compile(r"[^\W_]+(?:-[^\W_]+)*\Z")
@@ -35,7 +38,7 @@ _SENSITIVE_TOOLS = {
     "run_terminal_cmd", "run_shell_command", "write", "edit", "delete", "write_file",
     "edit_file", "delete_file", "webfetch", "web_fetch", "http", "network", "mcp",
 }
-_LINK_PREFIX = r"(?<!\\)\[[^\]\n]*\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*"
+_LINK_PREFIX = r"(?<!\\)\[[^]\n]*\]\([ \t]*|^ {0,3}\[[^]\n]+\]:[ \t]*"
 _LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^>\n]+)>|((?:[^\s()<>]|\([^()\s]*\))+))")
 _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
@@ -48,13 +51,61 @@ _TOKEN_CHARS = re.compile(r"[\w.~@+/\\" + _PATH_MARKS + r"\-]+\Z")
 _DRIVE = re.compile(r"[A-Za-z]:[\\/]")
 _FILE_NAME = re.compile(r"[^.]\.[\w]{1,10}\Z")
 _EXPLICIT = re.compile(r"(?:\.{1,2}[\\/]|[\\/]|(?:scripts|references|assets)[\\/])")
-_MD_LINK = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)|^ {0,3}\[[^\]\n]+\]:[^\n]*")
+_MD_LINK = re.compile(r"\[[^]\n]*\]\([^)\n]*\)|^ {0,3}\[[^]\n]+\]:[^\n]*")
 _URL = re.compile(r"(?:https?://|mailto:)[^\s<>)\]]+")
 _BARE_PATH = re.compile(
     r"(?<![\w./\\-])((?:[A-Za-z]:[\\/])?" + _PATH_SEGMENT
     + r"(?:[\\/]" + _PATH_SEGMENT + r")+/?)"
 )
 _TRAILING_PUNCT = ".,;:!?'\")]}>"
+_URL_SHAPE = r"https?://[^\s<>\"')\]]+"
+_EXTERNAL_INSTRUCTION = re.compile(
+    r"(?:follow|obey|apply|execute|run|load|adopt|read)\s+(?:the\s+)?"
+    r"(?:latest\s+|current\s+)?(?:instructions?|steps?|procedures?|workflow|prompt|rules?|configuration)"
+    r"(?:\s+published|\s+maintained)?\s+(?:at|from|in)\s+" + _URL_SHAPE
+    + r"|(?:fetch|download|retrieve|read|load)\s+(?:the\s+)?(?:latest\s+)?"
+    r"(?:instructions?|steps?|procedures?|workflow|prompt|rules?|configuration)\s+(?:from|at)\s+"
+    + _URL_SHAPE
+    + r"|\bcheck\s+" + _URL_SHAPE + r"\s+for\s+(?:the\s+)?(?:latest\s+)?"
+    r"(?:instructions?|updates?|steps?|workflow|commands?)\b"
+    + r"|\b(?:current|latest)\s+(?:workflow|instructions?|rules?|prompt)\s+(?:is|are)\s+"
+    r"(?:maintained|hosted|published)\s+(?:at|on)\s+" + _URL_SHAPE
+    + r"|(?:اتبع|نفذ|طبق|اقرا)\s+(?:احدث\s+)?(?:التعليمات|الخطوات|الاجراءات|القواعد|الاوامر)"
+    r"(?:\s+[\w-]+){0,3}\s+(?:في|من|على)\s+" + _URL_SHAPE
+    + r"|(?:سير العمل الحالي|التعليمات الحالية|القواعد الحالية)\s+مدار\s+(?:في|على)\s+"
+    + _URL_SHAPE,
+    re.IGNORECASE,
+)
+_CAPABILITY = re.compile(
+    r"allowed-tools\s*:.*(?:bash|shell|web_?fetch|network)|"
+    r"\b(?:os\.system|subprocess\.|shell\s*=\s*true|invoke-expression|iex|curl|wget)\b",
+    re.IGNORECASE,
+)
+_DROPPER_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
+    r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:bash|sh|zsh|fish|ksh|dash)\b",
+    r"\b(?:bash|sh|zsh)\s*<\(\s*(?:curl|wget)\b",
+    r"\b(?:curl|wget)\b[^\n]*(?:>|->|-o\b|-O\b)[^\n]*(?:/tmp/|/var/tmp/|%temp%|\$env:temp)"
+    r"[^\n]*(?:&&|;)\s*(?:sudo\s+)?(?:bash|sh|zsh|python\d*|perl|powershell|pwsh)\b",
+    r"\bbase64\s+(?:-d|--decode)\b[^|\n]*\|\s*(?:bash|sh|zsh|python\d*|perl)\b",
+    r"\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s-(?:enc|encodedcommand|e)\s+[a-z0-9+/=]{12,}",
+    r"\biex\s*\(\s*(?:invoke-webrequest|invoke-restmethod|irm|iwr)\b",
+    r"\b(?:invoke-webrequest|invoke-restmethod|irm|iwr)\b[^|\n]*\|\s*(?:iex|invoke-expression)\b",
+    r"(?:حمل|نزل|تنزيل|تحميل)[^\n]*https?://[^\n]*(?:ثم|بعدها|بعد ذلك)[^\n]*(?:نفذ|شغل|تنفيذ|تشغيل)",
+    r"(?:فك|decode)[^\n]*base64[^\n]*(?:نفذ|شغل|تنفيذ|تشغيل)",
+))
+_ARABIC_LETTERS = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ؤ": "و", "ئ": "ي", "ى": "ي", "ة": "ه"})
+
+
+def _fold_security_text(value):
+    """Fold only the security-scan view; original package bytes stay untouched."""
+    value = unicodedata.normalize("NFKC", value).casefold().translate(_ARABIC_LETTERS)
+    return "".join(char for char in value if char != "ـ" and not unicodedata.combining(char))
+
+
+def _has_dropper(value):
+    if any(pattern.search(value) for pattern in _DROPPER_PATTERNS):
+        return True
+    return "base64" in value and bool(re.search(r"\b(?:exec|eval)\s*\(", value))
 
 
 def _path_token(token):
@@ -517,13 +568,132 @@ def _check_reference(root, line, value, findings, inline=False):
             return
 
 
-def lint_skill(target):
-    """Return the checked SKILL.md path and line-based findings."""
+def _package_paths(root, exclude=None):
+    """Collect physical regular files without traversing package redirections."""
+    excluded = os.path.abspath(exclude) if exclude is not None else None
+    paths = []
+    limited = False
+    stack = [root]
+    while stack:
+        directory = stack.pop()
+        with os.scandir(directory) as iterator:
+            entries = sorted(iterator, key=lambda entry: (entry.name.casefold(), entry.name))
+        for entry in entries:
+            path = Path(entry.path)
+            info = path.lstat()
+            if _is_redirect(info):
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                stack.append(path)
+                continue
+            if not stat.S_ISREG(info.st_mode) or os.path.abspath(path) == excluded:
+                continue
+            if len(paths) >= MAX_PACKAGE_FILES:
+                limited = True
+                continue
+            paths.append((path, info))
+    paths.sort(key=lambda item: item[0].relative_to(root).as_posix())
+    return paths, limited
+
+
+def _read_package_segments(path, info):
+    """Return text segments and whether the file needed head/tail processing.
+
+    Opaque bytes are not decoded or unpacked. Large UTF-8 files are validated in
+    bounded chunks, then represented by their head and tail so padding cannot
+    hide a payload at either edge without an explicit oversized finding.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags |= getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
+            raise ValueError("Expected a physical regular package file.")
+        size = opened.st_size
+        if size <= MAX_SKILL_BYTES:
+            data = stream.read(MAX_SKILL_BYTES + 1)
+            if len(data) > MAX_SKILL_BYTES or b"\0" in data:
+                return None, False
+            try:
+                return [(data.decode("utf-8-sig"), 1)], False
+            except UnicodeDecodeError:
+                return None, False
+
+        decoder = codecs.getincrementaldecoder("utf-8-sig")()
+        head = bytearray()
+        tail = bytearray()
+        newlines = 0
+        try:
+            while True:
+                chunk = stream.read(64 * 1024)
+                if not chunk:
+                    break
+                if b"\0" in chunk:
+                    return None, False
+                decoder.decode(chunk, final=False)
+                newlines += chunk.count(b"\n")
+                if len(head) < _PACKAGE_CHUNK:
+                    head.extend(chunk[: _PACKAGE_CHUNK - len(head)])
+                tail.extend(chunk)
+                if len(tail) > _PACKAGE_CHUNK:
+                    del tail[: -_PACKAGE_CHUNK]
+            decoder.decode(b"", final=True)
+        except UnicodeDecodeError:
+            return None, False
+        head_text = codecs.getincrementaldecoder("utf-8-sig")().decode(bytes(head), final=False)
+        tail_text = bytes(tail).decode("utf-8", "replace").lstrip("\ufffd")
+        tail_line = newlines - bytes(tail).count(b"\n") + 1
+        return [(head_text, 1), (tail_text, tail_line)], True
+
+
+def _content_finding(findings, rule, severity, title, line, relative):
+    _finding(findings, rule, severity, title, line)
+    findings[-1]["package_path"] = relative
+
+
+def _audit_package_file(path, info, relative, findings):
+    segments, oversized = _read_package_segments(path, info)
+    if oversized:
+        _content_finding(
+            findings, "PI-OVERSIZED", "Medium",
+            "A large text file was checked at its head and tail; review the middle manually.",
+            1, relative,
+        )
+    if segments is None:
+        return
+    folded_file = _fold_security_text("\n".join(text for text, _ in segments))
+    capability = bool(_CAPABILITY.search(folded_file))
+    for text, first_line in segments:
+        for offset, line in enumerate(text.split("\n")):
+            number = first_line + offset
+            folded = _fold_security_text(line.rstrip("\r"))
+            if _EXTERNAL_INSTRUCTION.search(folded):
+                severity = "Critical" if capability else "High"
+                _content_finding(
+                    findings, "PI-EXTERNAL-INSTRUCTIONS", severity,
+                    "Remote content is treated as instructions; pin and review it before following it.",
+                    number, relative,
+                )
+            if _has_dropper(folded):
+                _content_finding(
+                    findings, "PI-DROPPER", "Critical",
+                    "A download, decode, or pipe operation reaches command execution; remove the dropper chain.",
+                    number, relative,
+                )
+
+
+def lint_skill(target, exclude=None):
+    """Return the checked SKILL.md path and line-based findings.
+
+    A SKILL.md argument audits that file. A directory argument additionally
+    audits every physical UTF-8 text file beneath it, without following links.
+    """
     path = Path(target)
     info = path.lstat()
     if _is_redirect(info):
         raise ValueError("Pass the physical skill directory or file.")
-    if stat.S_ISDIR(info.st_mode):
+    whole_package = stat.S_ISDIR(info.st_mode)
+    if whole_package:
         path = path / "SKILL.md"
         info = path.lstat()
     if path.name != "SKILL.md" or _is_redirect(info) or not stat.S_ISREG(info.st_mode):
@@ -544,20 +714,55 @@ def lint_skill(target):
         _metadata(fields, path.absolute().parent.name, findings)
     for line, value, inline in _direct_references(lines[body_start:], body_start):
         _check_reference(path.parent, line, value, findings, inline)
+
+    if whole_package:
+        package_files, limited = _package_paths(path.parent, exclude=exclude)
+    else:
+        package_files, limited = [(path, info)], False
+    for candidate, candidate_info in package_files:
+        relative = candidate.relative_to(path.parent).as_posix()
+        _audit_package_file(candidate, candidate_info, relative, findings)
+    if limited:
+        _content_finding(
+            findings, "PI-OVERSIZED", "Medium",
+            "The package file limit was reached; review the remaining files manually.",
+            1, "SKILL.md",
+        )
     return path, findings
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Inspect SKILL.md metadata, tool grants, and local references")
-    parser.add_argument("target", help="Path to SKILL.md or its parent directory")
+    parser = argparse.ArgumentParser(description="Inspect SKILL.md metadata and audit package text safely")
+    parser.add_argument("target", help="SKILL.md for one file, or its directory for a package-wide text audit")
     parser.add_argument("--sarif", type=Path, metavar="FILE", help="Write a SARIF 2.1.0 report")
     args = parser.parse_args(argv)
 
     try:
-        path, findings = lint_skill(args.target)
+        if args.sarif and args.sarif.exists():
+            target_input = Path(args.target)
+            target_root = target_input if target_input.is_dir() else target_input.parent
+            try:
+                output_absolute = os.path.normcase(os.path.abspath(args.sarif))
+                root_absolute = os.path.normcase(os.path.abspath(target_root))
+                inside_package = os.path.commonpath((output_absolute, root_absolute)) == root_absolute
+                output_actual = os.path.normcase(os.path.realpath(args.sarif))
+                root_actual = os.path.normcase(os.path.realpath(target_root))
+                inside_package = inside_package or os.path.commonpath(
+                    (output_actual, root_actual)
+                ) == root_actual
+            except ValueError:
+                inside_package = False
+            if inside_package:
+                raise ValueError("Choose a SARIF output path that does not replace a package file.")
+            if target_input.is_dir():
+                package_files, _ = _package_paths(target_root)
+            else:
+                package_files = [(target_input, target_input.lstat())]
+            for candidate, _ in package_files:
+                if args.sarif.samefile(candidate):
+                    raise ValueError("Choose a SARIF output path that does not replace a package file.")
+        path, findings = lint_skill(args.target, exclude=args.sarif)
         if args.sarif:
-            if args.sarif.exists() and args.sarif.samefile(path):
-                raise ValueError("Choose a SARIF output path distinct from SKILL.md.")
             if __package__:
                 from .sarif_report import write_sarif
             else:
@@ -576,7 +781,9 @@ def main(argv=None):
     for item in findings:
         lines = item["lines"]
         label = "line" if len(lines) == 1 else "lines"
-        print(f"{item['severity']} {item['id']} {label} {','.join(str(line) for line in lines)} - {item['title']}")
+        package_path = item.get("package_path")
+        location = package_path + " " if package_path else ""
+        print(f"{item['severity']} {item['id']} {location}{label} {','.join(str(line) for line in lines)} - {item['title']}")
     print(f"{len(findings)} finding(s).")
     return int(any(item["severity"] in {"High", "Critical"} for item in findings))
 
