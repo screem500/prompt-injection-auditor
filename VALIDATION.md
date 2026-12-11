@@ -44,7 +44,7 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.8.9, 2026-12-11):** the table above is the
+> **Current measurement (v2.9.0, 2026-12-11):** the table above is the
 > historical v2.2 run kept for the record. Today's numbers are: hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
 > **43.3**, **473 tests** — enforced by the CI gate job. Five deterministic,
@@ -346,7 +346,7 @@ are recorded in the evidence bundle's `references/extra-findings-review.json`.
 Any future rule change re-runs the same corpus and records every movement with
 its reason.
 
-## Package-wide content evaluation — v2.9.0 candidate
+## Package-wide content evaluation — v2.9.0
 
 The same frozen 21 packages and all 215 verified manifest entries were scanned
 in two modes. Single-file mode passes `SKILL.md`; package mode passes its parent

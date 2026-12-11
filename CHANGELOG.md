@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — v2.9.0 candidate
+## v2.9.0 — 2026-12-11
 
 ### Added — package-wide text security auditing
 
