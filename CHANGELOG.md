@@ -42,7 +42,7 @@
 - Prompt benchmark unchanged: hardened **3.0**, vulnerable **46.3**, separation
   **43.3**.
 
-## Unreleased — v2.8.9 candidate
+## v2.8.9 — 2026-12-11
 
 ### Changed — contiguous unexpected-field findings are grouped
 
