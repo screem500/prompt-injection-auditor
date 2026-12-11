@@ -72,12 +72,13 @@ Exit code is `1` when Critical/High findings exist — drop it straight into you
 ### Lint a skill package
 
 ```bash
-python scripts/skill_lint.py SKILL.md --sarif skill.sarif
+python scripts/skill_lint.py SKILL.md --sarif skill.sarif  # one file
+python scripts/skill_lint.py path/to/skill --sarif package.sarif  # whole package
 ```
 
-Pass a `SKILL.md` file or its containing directory. The linter checks common Agent Skills frontmatter (including unexpected fields and non-flat `metadata` mappings), potentially broad tool grants, and Markdown, inline-code, or plain-prose path references. Command arguments and archive-member paths are not treated as package references. It reads the skill as text. Both CLIs write SARIF 2.1.0 for code scanning. Run from the repository root to get repository-relative findings. The skill linter exits `1` for High or Critical findings and `2` for an input or output error. Use the [Agent Skills specification](https://agentskills.io/specification) for the complete frontmatter contract.
+Pass a `SKILL.md` file for single-file behavior, or its containing directory to audit every physical UTF-8 text file in the package. The linter checks common Agent Skills frontmatter (including unexpected fields and non-flat `metadata` mappings), potentially broad tool grants, Markdown/inline/prose references, remote-instruction following, and download/decode-to-execution chains. Command arguments and archive-member paths are not treated as package references. Package content is untrusted text only: nothing is executed, imported, fetched, or unpacked. Symlinks, reparse points, and special files are never traversed. Files over 256 KiB are checked at their head and tail with an explicit `PI-OVERSIZED` finding; the package limit is 512 files. Both CLIs write SARIF 2.1.0 with safe per-file locations and no payload excerpts. Run from the repository root to get repository-relative findings. The skill linter exits `1` for High or Critical findings and `2` for an input or output error. Use the [Agent Skills specification](https://agentskills.io/specification) for the complete frontmatter contract.
 
-**بالعربية.** افحص ملف المهارة أو مجلده باستخدام `skill_lint.py`. استخدم `--sarif` لإخراج نتائج قابلة للعرض في أدوات مراجعة الكود.
+**بالعربية.** مرّر `SKILL.md` لفحص ملف واحد، أو مجلد المهارة لفحص كل ملفاتها النصية. يكشف الفحص التعليمات الخارجية وسلاسل التنزيل أو فك الترميز المؤدية إلى التنفيذ. لا يشغّل المحتوى ولا يفك الأرشيفات ولا يتبع الروابط الرمزية. استخدم `--sarif` لنتائج تحدد مسار كل ملف بأمان.
 
 ### Run the bilingual MCP and RAG evaluation
 
@@ -199,7 +200,8 @@ prompt-injection-auditor/
 │   ├── test_confirm_gate.py        # 14-case confirmation-gate suite (v2.6)
 │   ├── test_fp_regression.py       # 221-case false-positive regression suite (v2.7.3)
 │   ├── test_docs_sync.py           # doc-drift guard: inventory, bilingual twins, SKILL.md refs, test count (v2.6)
-│   └── test_cli.py                 # CLI end-to-end tests
+│   ├── test_cli.py                 # CLI end-to-end tests
+│   └── test_package_audit.py       # Package-wide content, traversal, limits, and SARIF tests (v2.9.0)
 ├── check_redactions.py            # pre-publish sweep: private paths, emails, live-looking credentials (v2.6.1)
 ├── RELEASING.md                   # additive-only policy + release gate (English + Arabic, v2.6)
 ├── .github/workflows/tests.yml    # CI: full suite (Linux + Windows, py3.8–3.12) + benchmark/redaction gate (v2.6)
@@ -208,7 +210,7 @@ prompt-injection-auditor/
     ├── attack-patterns.md          # Direct / indirect / encoding / exfiltration / multi-agent
     ├── attack-patterns-2026.md     # MCP poisoning / sandbox bypass / memory injection / slopsquatting
     ├── rule-inventory.md           # All 18 rule IDs: severity behavior + checklist mapping
-    ├── defense-checklist.md        # 32 numbered hardening measures
+    ├── defense-checklist.md        # 33 numbered hardening measures
     ├── defense-architecture.md     # The 5-layer shield design + honest limits
     ├── attack-landscape-2026-08.md # 2026 threat/defense research note (English; .ar.md twin in Arabic)
     └── test-payloads.md            # Escalation-ordered payloads for authorized live tests
@@ -223,6 +225,10 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### New in v2.9.0 — package-wide text security auditing
+
+Passing a skill directory now audits every physical UTF-8 text file, while passing `SKILL.md` preserves single-file behavior. `PI-EXTERNAL-INSTRUCTIONS` catches English and Arabic instructions to follow remote guidance (High, or Critical with a declared shell/network capability); `PI-DROPPER` catches pipe-to-shell, temporary-file execution, PowerShell and base64 execution chains (Critical). `PI-OVERSIZED` makes size limits visible and checks large text at both head and tail with real line numbers. Nothing is executed or unpacked, symlinks/reparse points are not followed, and SARIF carries each safe relative file path without payload text. The frozen corpus keeps 17/17 expected detections and zero clean/out-of-scope findings; 10 dropper-shaped texts are added across single-file and package modes. 459 → 473 tests; prompt benchmark unchanged (3.0 / 46.3 / 43.3).
 
 ### New in v2.8.9 — grouped unexpected-field findings
 
@@ -486,8 +492,8 @@ This skill is for **defensive auditing and authorized testing only**. Live injec
 - [ ] Detection rules for agent-framework CVEs (LangChain / Langflow / LangGraph)
 - [x] Dedicated `SKILL.md` linter
 - [ ] Independent validation and AST10 mapping for the skill linter
-- [ ] `PI-EXTERNAL-INSTRUCTIONS` — instructions fetched from a URL and followed (AST05; Air Security, June 2026)
-- [ ] `PI-DROPPER` — pipe-to-shell / encoded droppers across the whole package, not only SKILL.md (ClawHavoc-class)
+- [x] `PI-EXTERNAL-INSTRUCTIONS` — instructions fetched from a URL and followed (AST05; Air Security, June 2026)
+- [x] `PI-DROPPER` — pipe-to-shell / encoded droppers across the whole package, not only SKILL.md (ClawHavoc-class)
 - [x] MCP tool-definition pinning with baseline hashes (v2.7.0, OWASP MCP03)
 - [ ] HTML report output
 - [x] SARIF export for GitHub Code Scanning
