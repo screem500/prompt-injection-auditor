@@ -258,7 +258,8 @@ def _valid_metadata(raw, continuation):
 
 
 def _finding(findings, rule, severity, title, line):
-    findings.append({"id": rule, "severity": severity, "title": title, "lines": [line]})
+    lines = [line] if type(line) is int else list(line)
+    findings.append({"id": rule, "severity": severity, "title": title, "lines": lines})
 
 
 def _scalar(value, continuation):
@@ -336,15 +337,26 @@ def _frontmatter(lines, findings):
                      "Use plain frontmatter field names and supported YAML scalar forms.", index + 1)
     fields = {}
     seen = set()
+    unexpected_lines = []
+
+    def flush_unexpected():
+        if unexpected_lines:
+            _finding(findings, "SKILL-FIELD-UNEXPECTED", "High",
+                     "Use only Agent Skills frontmatter fields; unexpected fields change how hosts run the skill.",
+                     unexpected_lines.copy())
+            unexpected_lines.clear()
+
     for offset, (index, name, raw) in enumerate(scopes):
         if name in seen:
+            if name in _ALLOWED_FIELDS:
+                flush_unexpected()
             _finding(findings, "SKILL-DUPLICATE-FIELD", "High", "A frontmatter field is declared more than once.", index + 1)
             continue
         seen.add(name)
         if name not in _ALLOWED_FIELDS:
-            _finding(findings, "SKILL-FIELD-UNEXPECTED", "High",
-                     "Use only Agent Skills frontmatter fields; unexpected fields change how hosts run the skill.", index + 1)
+            unexpected_lines.append(index + 1)
             continue
+        flush_unexpected()
         next_index = scopes[offset + 1][0] if offset + 1 < len(scopes) else end
         continuation = lines[index + 1 : next_index]
         if name == "metadata":
@@ -356,6 +368,7 @@ def _frontmatter(lines, findings):
         if value is None:
             _finding(findings, "SKILL-FIELD-SCALAR", "High", "Provide a string in a supported frontmatter scalar form.", index + 1)
         fields[name] = (value, index + 1)
+    flush_unexpected()
     return fields, end + 1
 
 
@@ -561,7 +574,9 @@ def main(argv=None):
         return 2
 
     for item in findings:
-        print(f"{item['severity']} {item['id']} line {item['lines'][0]} - {item['title']}")
+        lines = item["lines"]
+        label = "line" if len(lines) == 1 else "lines"
+        print(f"{item['severity']} {item['id']} {label} {','.join(str(line) for line in lines)} - {item['title']}")
     print(f"{len(findings)} finding(s).")
     return int(any(item["severity"] in {"High", "Critical"} for item in findings))
 

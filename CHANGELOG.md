@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased — v2.8.9 candidate
+
+### Changed — contiguous unexpected-field findings are grouped
+
+- Consecutive unexpected top-level YAML fields now produce one finding per
+  contiguous group instead of one finding per field. Allowed fields such as
+  `license` start a new group. Every unexpected field and line remains present
+  in the finding's `lines` array and in SARIF `relatedLocations`.
+- This is a presentation change, not a suppression or a detection-rule change.
+  The fixed 21-package evaluation remains **17/17** exact rule-and-line
+  detections with zero findings on the five clean and three out-of-scope
+  packages. Total findings fell from **39 to 27**, and additional
+  non-reference findings fell from **22 to 10**.
+- The 22 additional findings from the frozen corpus were adjudicated
+  individually in an internal review: **17 confirmed detections** (14 unexpected
+  fields and 3 missing references) and **5 false positives** (4 illustrative
+  paths and 1 valid multi-line single-quoted YAML flow scalar). Grouping retains
+  every source line; this classification does not suppress or rewrite a verdict.
+- 452 → 459 tests: two regressions for group boundaries and complete CLI/SARIF
+  line preservation, plus five deterministic, dependency-free fuzz methods with
+  fixed seeds. The fuzz cases cover lossless grouping, genuine LF/CRLF parity,
+  comment-only tool sequences, sequence placement, and Arabic combining-path
+  create/missing lifecycles. The prompt benchmark remains hardened **3.0**,
+  vulnerable **46.3**, separation **43.3**.
+
 ## v2.8.8 — 2026-12-07
 
 ### Added — shell argument breakout in tool data (mcp_guard)
