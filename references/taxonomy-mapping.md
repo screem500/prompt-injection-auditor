@@ -145,7 +145,7 @@ This mapping is maintained independently and may lag their updates.*
 These are package-integrity findings, not new `pi_scan` injection techniques.
 Accordingly, the CrowdStrike IM/PT column is deliberately empty except where a
 real path or privilege weakness maps cleanly. OWASP AST and CWE identifiers are
-used only where they apply; S1–S5 are the same anchors defined in
+used only where they apply; S1–S7 are the same anchors defined in
 `rule-inventory.md`.
 
 | Rule | CrowdStrike IM/PT | OWASP / CWE mapping and rationale | Anchors |
@@ -163,3 +163,6 @@ used only where they apply; S1–S5 are the same anchors defined in
 | `SKILL-TOOL-FORMAT` | — | Declaration parsing ambiguity; no direct technique is claimed. | S1, S3 |
 | `SKILL-REFERENCE-MISSING` | — | Broken package resource; no direct attack technique is claimed. | S1 |
 | `SKILL-REFERENCE-BOUNDARY` | External Context-Data Injection when an outside resource is subsequently trusted | AST01, CWE-22 and CWE-59 — package references must not escape through paths or links. | S1, S2 |
+| `PI-EXTERNAL-INSTRUCTIONS` | External Context-Data Injection; Unwitting User Context-Data Injection (IM0018 ✓) | AST05 — remote guidance gains instruction authority without a pinned, reviewed source. | S6 |
+| `PI-DROPPER` | Compromised-Ingestion-Process Injection | AST01 — package text carries a download/decode-to-execution chain; intent is not inferred. | S3, S4 |
+| `PI-OVERSIZED` | — | AST08 — size and truncation must produce an explicit review state rather than a silent skip. | S7 |

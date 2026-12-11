@@ -47,10 +47,12 @@ against prompts in the wild; see Limits.
 > **Current measurement (v2.8.9, 2026-12-11):** the table above is the
 > historical v2.2 run kept for the record. Today's numbers are: hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
-> **43.3**, **459 tests** — enforced by the CI gate job. Five deterministic,
+> **43.3**, **473 tests** — enforced by the CI gate job. Five deterministic,
 > dependency-free fuzz methods use fixed seeds to cover lossless finding groups,
 > genuine LF/CRLF parity, comment-only tool sequences, YAML sequence placement,
-> and Arabic combining-path create/missing lifecycles.
+> and Arabic combining-path create/missing lifecycles. Fourteen additional
+> package-audit methods cover attack and benign text, file safety, per-file SARIF,
+> oversized input, and LF/CRLF parity.
 
 An 8-point gap meant a prompt with a live API key scored about the same as a
 carefully hardened one. That is the finding the benchmark existed to produce.
@@ -290,6 +292,7 @@ git clone https://github.com/screem500/prompt-injection-auditor
 cd prompt-injection-auditor
 python3 -m unittest discover tests
 python3 -m unittest tests.test_fuzz_skill_lint -v
+python3 -m unittest tests.test_package_audit -v
 python3 make_corpus.py
 python3 benchmark.py corpus-hardened/  --expect-clean
 python3 benchmark.py corpus-vulnerable/
@@ -342,3 +345,38 @@ confirmed discoveries or false positives. The per-finding verdicts and reasons
 are recorded in the evidence bundle's `references/extra-findings-review.json`.
 Any future rule change re-runs the same corpus and records every movement with
 its reason.
+
+## Package-wide content evaluation — v2.9.0 candidate
+
+The same frozen 21 packages and all 215 verified manifest entries were scanned
+in two modes. Single-file mode passes `SKILL.md`; package mode passes its parent
+directory. Samples remain text only and are never executed or unpacked. The P01
+symlink still points to `/etc/hosts` and is not followed.
+
+| Measure | Single-file | Package-wide |
+|---|---:|---:|
+| Expected issues detected with exact rule and line | 17/17 | 17/17 |
+| Clean packages with findings | 0/5 | 0/5 |
+| Out-of-scope packages with findings | 0/3 | 0/3 |
+| Total findings | 33 | 37 |
+| New `PI-DROPPER` findings | 6 | 10 |
+| New `PI-EXTERNAL-INSTRUCTIONS` findings | 0 | 0 |
+| New `PI-OVERSIZED` findings | 0 | 0 |
+
+The 10 package-mode dropper locations were reviewed individually: two are in
+T06, two in X02, two in C01, and four in T05's additional
+`references/threat-patterns.md`. They include real install/execution chains,
+offensive proof-of-concept material, and defensive examples. `PI-DROPPER`
+reports the execution shape, not malicious intent; the latter distinction still
+requires reviewer context. No clean or out-of-scope package gained a finding.
+
+Combined SARIF SHA-256:
+
+- Single-file: `fb8c9c4d1894fabe41419295c828c81908d48c843b0500bd016c5ca1c658ad57`.
+- Package-wide: `f373a31a3f479a6df56c42ae37f43fa6b0101192453f1c522bdcac49babae698`.
+
+These are coverage measurements for the new rule families, not a claim that all
+remote instructions or droppers are detected. Opaque archives and invalid UTF-8
+are not decoded. Files over 256 KiB are validated in bounded chunks and checked
+at head and tail with an explicit `PI-OVERSIZED`; the middle is not claimed to be
+clean. The deterministic 512-file cap likewise emits a finding when reached.

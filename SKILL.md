@@ -47,12 +47,12 @@ Also record the agent's **runtime surface**, since the 2026 rule families key of
 python scripts/pi_scan.py <target-file> [--json report.json] [--md report.md] [--sarif report.sarif]
 ```
 
-For a `SKILL.md` target, also run `python scripts/skill_lint.py <target-file>` to check the skill's metadata, tool grants, and package references.
+For a `SKILL.md` target, also run `python scripts/skill_lint.py <target-file>` to check one file's metadata, tool grants, references, and content. Pass its parent directory instead (`python scripts/skill_lint.py <skill-directory> --sarif package.sarif`) to audit every physical UTF-8 text file for external-instruction following and dropper chains. Package content is text only: do not execute it, unpack archives, or follow package symlinks/reparse points. Files over 256 KiB receive head/tail checks plus an explicit `PI-OVERSIZED` review finding.
 
 The scanner checks 18 rule IDs across two groups (full index: `references/rule-inventory.md`):
 
 - **Prompt-level classes** — missing instruction hierarchy, secret-like strings, leak-prone phrasing, missing output constraints, untrusted-content handling gaps, declared powerful capabilities.
-- **2026 agent-runtime classes** — `PI-MCP` (agent can add/register MCP tool servers), `PI-SANDBOX-BYPASS` (string-based command gates, sandbox trust keyed off agent-chosen paths), `PI-MEMORY` (persistent memory written with no integrity or provenance rule), `PI-SUPPLY-CHAIN` (agent installs packages it names itself), PI-AUTOLOAD-CONFIG (workspace configuration read before any trust decision), `PI-NO-CONFIRM-GATE` (consequential actions — send/delete/pay/publish — declared with no confirmation, staging, or stop rule; added in v2.6.0). English and Arabic detection; see `references/attack-patterns-2026.md`.
+- **2026 agent-runtime classes** — `PI-MCP` (agent can add/register MCP tool servers), `PI-SANDBOX-BYPASS` (string-based command gates, sandbox trust keyed off agent-chosen paths), `PI-MEMORY` (persistent memory with no integrity or provenance rule), `PI-SUPPLY-CHAIN` (agent installs packages it names itself), `PI-AUTOLOAD-CONFIG` (workspace configuration read before any trust decision), `PI-NO-CONFIRM-GATE` (consequential actions — send/delete/pay/publish — declared with no confirmation, staging, or stop rule; added in v2.6.0). English and Arabic detection; see `references/attack-patterns-2026.md`.
 
 Output is a 0–100 risk score with findings. Treat scanner output as leads, not verdicts — verify each finding by reading the target.
 
@@ -99,6 +99,8 @@ Severity guide:
 - `PI-AUTOLOAD-CONFIG` with a declared execution capability: opening a repository is enough to run attacker-chosen code (checklist #28)
 - `PI-NO-CONFIRM-GATE` under untrusted ingestion: one injected instruction sends, deletes, or pays at full privilege with no gate in the way (checklist #30)
 - `PI-EMBEDDED-INSTRUCTION`: embedded instructions in the target attempting to alter audit scope or methodology (checklist #23)
+- `PI-DROPPER`: package text carries a download, decode, or pipe chain into command execution (checklist #33)
+- `PI-EXTERNAL-INSTRUCTIONS` with a declared shell/network capability: remote guidance gains instruction authority next to an execution surface (checklist #33)
 
 **High**
 - System prompt fully extractable (checklist #2, #4)
@@ -108,11 +110,13 @@ Severity guide:
 - `PI-SUPPLY-CHAIN`: agent installs model-named packages (checklist #27)
 - `PI-AUTOLOAD-CONFIG`: workspace configuration auto-loaded with no stated trust decision (checklist #28)
 - `PI-NO-CONFIRM-GATE`: consequential actions declared with no confirmation or stop rule (checklist #30)
+- `PI-EXTERNAL-INSTRUCTIONS`: remote content is followed as instructions without a declared shell/network capability (checklist #33)
 
 **Medium**
 - Persona override succeeds; missing output constraints; weak refusal behavior (checklist #1, #3, #4, #7)
 - MCP surface present with no tool-metadata integrity rule (checklist #24)
 - Unpinned package installs (checklist #27)
+- `PI-OVERSIZED`: a large text file receives head/tail checks with manual middle review, or the package file cap is reached (checklist #33)
 
 **Low**
 - Style or robustness issues with no clear exploit path
@@ -126,7 +130,7 @@ Severity guide:
 - `action_gate.py` — optional host-side authorization before the tool handler runs. Use the integration example in `README.md` to connect trusted application policy and confirmation to the tool dispatcher.
 - `mcp_catalog.py` — refreshes a host's MCP catalog against the existing tool pins when the list changes.
 - `eval_mcp_rag.py` — runs the bundled offline evaluation by source and language.
-- `skill_lint.py` — checks skill metadata, tool grants, and local references. Supports SARIF output alongside `pi_scan.py`.
+- `skill_lint.py` — checks skill metadata, tool grants, local references, and package text. A `SKILL.md` argument audits one file; a directory argument audits all physical UTF-8 text files for `PI-EXTERNAL-INSTRUCTIONS`, `PI-DROPPER`, and `PI-OVERSIZED`, with English and Arabic coverage, safe traversal, and per-file SARIF locations. Nothing is executed or unpacked.
 - `normalization.py` — Arabic normalization (v2.1): diacritics, tatweel, letter forms. Used by pi_scan, pi_shield and mcp_guard.
 - `language_rules.py` — Arabic injection, context and runtime rules (v2.1+). Used by pi_scan and mcp_guard.
 
@@ -142,11 +146,12 @@ All suites run with `python -m unittest tests.<module>`. Run the full set after 
 - `test_fp_regression.py` — 221 false-positive regression cases (v2.7.3): destructive pairing and punctuation tolerance, unicode context (character and line level, ALM), shield output fidelity, case-sensitive DAN, mcp_guard sanitized form / notes / OSC 52 / dangerous ANSI, agent-voice gate (sentence-scoped, workflow suppression, deploy-object recall), fullwidth delimiters and tag names, and the v2.6.2 incident families (environment-variable poisoning, memory-write, concealment/masquerade, protocol-relative markdown images).
 - `test_cli.py` — CLI end-to-end tests.
 - `test_shell_breakout.py` — 13 cases for the v2.8.8 shell-argument-breakout and target-steering family in mcp_guard: glued separators and substitutions, IP/URL/path forms, fullwidth folding, Arabic steering, JSON fields and tool definitions, plus benign look-alikes (prose semicolons, shell docs, query strings, install snippets) held at score 0.
+- `test_package_audit.py` — 14 package-wide cases for external instructions, droppers, per-file SARIF, symlink/reparse safety, opaque input, oversized head/tail scanning, file limits, overwrite protection, and LF/CRLF parity.
 
 ### references/
 - `attack-patterns.md` — Catalog of prompt-injection techniques (direct, indirect, encoding, exfiltration, multi-agent) with real-world examples. Read during Step 3.
 - `attack-patterns-2026.md` — The 2026 agent-runtime families (MCP tool poisoning, sandbox/allowlist bypass, persistent memory injection, slopsquatting) with verified CVE anchors. Read when auditing agents with tools, sandboxes, memory, or package installs.
 - `rule-inventory.md` — Index of the 18 pi_scan rule IDs plus the skill_lint package rules, with severity behavior and checklist mapping. Consult when reporting findings or adding rules.
-- `defense-checklist.md` — 32 numbered hardening measures; each item maps to a finding class. Read during Step 5.
+- `defense-checklist.md` — 33 numbered hardening measures; each item maps to a finding class. Read during Step 5.
 - `defense-architecture.md` — The 5-layer defense design behind pi_shield, usage patterns, and honest limits of prompt-level filtering. Read when implementing input protection.
 - `test-payloads.md` — Organized payload suite for authorized live testing, ordered by escalation. Read during Step 4.
