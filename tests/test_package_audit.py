@@ -28,7 +28,7 @@ class PackageAuditTests(unittest.TestCase):
     def write_extra(self, name, text):
         target = self.root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8", newline="")
+        target.write_bytes(text.encode("utf-8"))
         return target
 
     def remove_extra(self, name):
