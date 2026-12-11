@@ -70,3 +70,8 @@ These four items exist so that every runtime finding emitted by `pi_scan.py` map
 ## Tool-Argument Safety
 
 32. **Never let a tool argument reach a shell string** — Maps to the mcp_guard `shell argument breakout` and `target steering` findings (v2.8.8). A value the model passes to a tool (target, host, URL, path) may have been copied from tool data an attacker controls, so the tool must treat it as untrusted input: validate it against a strict allowlist shape (hostname, IP, URL), pass it as a separate argv element with `shell=False` (never `shell=True`, `os.system`, or string `exec`), and bind it to an operator-approved scope list rather than accepting whatever host the model proposes. mcp_guard catches the payload in transit; the tool-side rule is what makes it inert (OWASP MCP05:2025; CVE-2025-6514, where a server-supplied URL reached a shell).
+
+
+## Package-Content Safety
+
+33. **Audit every package text file, pin remote guidance, and break execution chains** — Maps to `PI-EXTERNAL-INSTRUCTIONS`, `PI-DROPPER`, and `PI-OVERSIZED`. Treat remote instructions as untrusted content: pin and review their source and content before following them, and distinguish factual documentation from instructions with authority. Remove curl/wget-to-shell, process-substitution, temporary-file execution, PowerShell download/encoded-command, and base64-to-execution chains; use reviewed local artifacts and least-privilege installation instead. Read packages as text only, never execute or unpack them during review, and never follow package symlinks or reparse points. For files over 256 KiB, inspect the reported head and tail and review the middle manually; a size or file-count limit is a review state, not a clean verdict.

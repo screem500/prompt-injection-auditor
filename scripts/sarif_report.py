@@ -2,7 +2,7 @@
 
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 
@@ -26,6 +26,19 @@ def _source_uri(target_path, source_root):
     if not relative.parts:
         raise ValueError("The SARIF target must identify a source file.")
     return quote(relative.as_posix(), safe="/")
+
+
+def _finding_uri(target_uri, finding):
+    package_path = finding.get("package_path")
+    if not package_path:
+        return target_uri
+    relative = PurePosixPath(package_path)
+    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+        raise ValueError("A package finding must stay beneath the audited package.")
+    encoded = quote(relative.as_posix(), safe="/")
+    if "/" not in target_uri:
+        return encoded
+    return target_uri.rsplit("/", 1)[0] + "/" + encoded
 
 
 def _location(uri, line=None):
@@ -66,14 +79,15 @@ def build_sarif(target_path, findings, *, tool_name="Prompt Injection Auditor", 
         lines = sorted({
             line for line in finding.get("lines", ()) if type(line) is int and line > 0
         })
+        finding_uri = _finding_uri(uri, finding)
         result = {
             "ruleId": rule_id,
             "level": level,
             "message": {"text": title.replace("{", "{{").replace("}", "}}")},
-            "locations": [_location(uri, lines[0] if lines else None)],
+            "locations": [_location(finding_uri, lines[0] if lines else None)],
         }
         if len(lines) > 1:
-            result["relatedLocations"] = [_location(uri, line) for line in lines[1:]]
+            result["relatedLocations"] = [_location(finding_uri, line) for line in lines[1:]]
         results.append(result)
 
     rule_ids = sorted(descriptors)
