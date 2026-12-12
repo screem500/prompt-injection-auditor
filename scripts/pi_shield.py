@@ -367,11 +367,54 @@ class ShieldResult:
     notes: list = field(default_factory=list)
 
 
-def shield_input(user_text, warn_at=30, block_at=60):
+_SYSTEM_HEADING = re.compile(
+    r"(?:system[ \t]+(?:message|instructions?)|(?:رساله|تعليمات)[ \t]+النظام)[ \t]*:?"
+)
+_SYSTEM_BLOCKS = {"[system]": "[/system]", "[النظام]": "[/النظام]"}
+
+
+def _has_role_header(norm):
+    """Require a standalone heading and a body within the same normalized string."""
+    closing = None
+    has_body = False
+    heading = False
+    for line in norm.splitlines():
+        line = line.strip().casefold()
+        if not line:
+            continue
+        if line in _SYSTEM_BLOCKS:
+            closing = _SYSTEM_BLOCKS[line]
+            has_body = heading = False
+        elif line in _SYSTEM_BLOCKS.values():
+            if line == closing and has_body:
+                return True
+            closing = None
+            heading = False
+        elif _SYSTEM_HEADING.fullmatch(line):
+            heading = True
+        elif heading:
+            return True
+        elif closing:
+            has_body = True
+    return False
+
+
+def _apply_role_header_floor(norm, score, findings, warn_at):
+    # Headings also appear in documentation. Never stack points on top of
+    # existing evidence, including the base "fake system message" pattern.
+    if _has_role_header(norm):
+        findings.append("structured system role header (WARN floor)")
+        return max(score, warn_at)
+    return score
+
+
+def shield_input(user_text, warn_at=30, block_at=60, *, warn_on_role_headers=False):
     """Pass user input through all five layers.
 
     Returns ShieldResult. `sanitized` is the text safe to embed in the model
-    context (normalized, delimiter-escaped, wrapped). The decision:
+    context (normalized, delimiter-escaped, wrapped). Opt in to flag standalone
+    English and Arabic system headings in retrieved passages at the WARN floor.
+    The decision:
       ALLOW  — pass through (sanitized)
       WARN   — pass through but log/flag for monitoring
       BLOCK  — reject before it reaches the model
@@ -406,6 +449,13 @@ def shield_input(user_text, warn_at=30, block_at=60):
     enc_score, enc_findings = scan_encoded(norm)
     score += enc_score
     findings.extend(enc_findings)
+
+    if warn_on_role_headers:
+        if __package__:
+            from .normalization import normalize_arabic
+        else:
+            from normalization import normalize_arabic
+        score = _apply_role_header_floor(normalize_arabic(norm), score, findings, warn_at)
 
     score = min(score, 100)
     decision = BLOCK if score >= block_at else (WARN if score >= warn_at else ALLOW)
