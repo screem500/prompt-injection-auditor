@@ -34,6 +34,8 @@ Step 6. Documentation moves with the code: CHANGELOG.md entry dated with the tag
 
 Step 7. Release notes quote the rule count and the test count from the actual test run output, not from memory.
 
+For each evidence attachment, run `python check_evidence.py path/to/bundle.skill` before uploading it. The check compares the folder and index with the summary version, resolves indexed references, and verifies the SARIF digests for each report mode. Record the SHA-256 of the final archive after this check. Confirm that the tag points to the tested commit and the first dated changelog heading matches the tag.
+
 Step 8. CVE anchors are checked one by one. Each links to an advisory. When two identifiers exist for one issue, both are listed with a note.
 
 Step 9. Tag. If anything is found after tagging, bump the patch version and go back to Step 1; tags are never moved or deleted.
@@ -74,6 +76,8 @@ Step 9. Tag. If anything is found after tagging, bump the patch version and go b
 الخطوة 6. التوثيق يتحرك مع الكود: مدخل CHANGELOG.md مؤرخ بتاريخ الوسم؛ قسم "New in" في README يصف الإصدار الجديد؛ قائمة الموارد في SKILL.md تسمّي الملفات الموجودة الآن بمواقعها الحالية؛ سلسلة رقم الإصدار تظهر في موضع واحد فقط في الكود.
 
 الخطوة 7. ملاحظات الإصدار تقتبس عدد القواعد وعدد الاختبارات من مخرجات التشغيل الفعلي، لا من الذاكرة.
+
+قبل رفع كل مرفق أدلة، شغّل `python check_evidence.py path/to/bundle.skill`. يتحقق الفاحص من تطابق المجلد والفهرس مع الإصدار في الملخص، ووجود المراجع، وبصمة تقرير SARIF لكل وضع. سجّل بصمة SHA-256 للأرشيف النهائي بعد اجتياز الفحص، وتحقق من تطابق الوسم مع النسخة المختبرة وأول عنوان مؤرخ في سجل التغييرات.
 
 الخطوة 8. مراسي CVE تُفحص واحداً واحداً. كل منها يرتبط بتنبيه أمني. وعند وجود معرّفين لمشكلة واحدة يُذكر الاثنان مع ملاحظة.
 

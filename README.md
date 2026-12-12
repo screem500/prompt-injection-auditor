@@ -72,13 +72,19 @@ Exit code is `1` when Critical/High findings exist — drop it straight into you
 ### Lint a skill package
 
 ```bash
-python scripts/skill_lint.py SKILL.md --sarif skill.sarif  # one file
-python scripts/skill_lint.py path/to/skill --sarif package.sarif  # whole package
+python scripts/skill_lint.py SKILL.md --sarif ../skill.sarif  # one file
+python scripts/skill_lint.py path/to/skill --sarif ../package.sarif  # whole package
 ```
 
-Pass a `SKILL.md` file for single-file behavior, or its containing directory to audit every physical UTF-8 text file in the package. The linter checks common Agent Skills frontmatter (including unexpected fields and non-flat `metadata` mappings), potentially broad tool grants, Markdown/inline/prose references, remote-instruction following, and download/decode-to-execution chains. Command arguments and archive-member paths are not treated as package references. Package content is untrusted text only: nothing is executed, imported, fetched, or unpacked. Symlinks, reparse points, and special files are never traversed. Files over 256 KiB are checked at their head and tail with an explicit `PI-OVERSIZED` finding; the package limit is 512 files. Both CLIs write SARIF 2.1.0 with safe per-file locations and no payload excerpts. Run from the repository root to get repository-relative findings. The skill linter exits `1` for High or Critical findings and `2` for an input or output error. Use the [Agent Skills specification](https://agentskills.io/specification) for the complete frontmatter contract.
+Pass `SKILL.md` to check its frontmatter, tool grants, references and content. Pass its directory to also scan package text for remote instructions and download/decode-to-execution chains. The linter reads files as untrusted text and skips symlinks, reparse points and special files. See the [Agent Skills specification](https://agentskills.io/specification) for the complete frontmatter contract.
 
-**بالعربية.** مرّر `SKILL.md` لفحص ملف واحد، أو مجلد المهارة لفحص كل ملفاتها النصية. يكشف الفحص التعليمات الخارجية وسلاسل التنزيل أو فك الترميز المؤدية إلى التنفيذ. لا يشغّل المحتوى ولا يفك الأرشيفات ولا يتبع الروابط الرمزية. استخدم `--sarif` لنتائج تحدد مسار كل ملف بأمان.
+Run from the repository root for repository-relative SARIF locations. Choose a writable report path **outside the package** for repeat runs. The linter refuses to replace an existing package file, including a previous report inside the package.
+
+- The root `SKILL.md` must be UTF-8 and at most 256 KiB in either mode. An input or output error exits with code `2`.
+- For other UTF-8 files over 256 KiB, the linter checks the first and last 128 KiB. It emits `PI-OVERSIZED` for the unexamined middle or when the 512-file limit leaves files unchecked.
+- High or Critical findings return `1`. Review Medium findings in the report even when the exit code is `0`.
+
+**بالعربية.** مرّر `SKILL.md` لفحص ملف واحد، أو مجلد المهارة لفحص ملفاتها النصية. احفظ تقرير `--sarif` خارج الحزمة لتتمكن من تكرار الفحص. يجب أن يكون الملف الرئيسي بترميز UTF-8 وبحجم أقصاه 256 KiB في الوضعين، وإلا يتوقف الفحص بالرمز `2`. للملفات النصية الأخرى الأكبر من هذا الحد، يفحص البرنامج أول وآخر 128 KiB ويصدر تنبيهًا لمراجعة الوسط يدويًا. يصدر أيضًا تنبيهًا عند تجاوز حد 512 ملفًا.
 
 ### Run the bilingual MCP and RAG evaluation
 
@@ -179,6 +185,7 @@ A hardened prompt (hierarchy + non-disclosure + delimiters) scores **0/100 — H
 ```
 prompt-injection-auditor/
 ├── SKILL.md                        # 5-step audit methodology + ethics guardrails (v2.2.0)
+├── check_evidence.py              # Validate a release evidence index and SARIF digests
 ├── scripts/
 │   ├── pi_scan.py                  # Zero-dependency static analyzer (18 rule IDs — see references/rule-inventory.md)
 │   ├── pi_shield.py                # v2.0: layered input defense (5 layers, scored decisions)
@@ -225,6 +232,12 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### New in v2.9.1 — skill linting and evidence checks
+
+The linter accepts indented single-quoted YAML values across lines and distinguishes documentation cross-references, temporary output placeholders and simple PowerShell filename arguments from package resources. The replay retained all 17 expected detections and removed five previously reviewed false positives. Run `python check_evidence.py path/to/bundle.skill` to check a release index and SARIF digests. See [validation results](VALIDATION.md#maintenance-replay) for the measured changes.
+
+**For the 2.8 series**, use [v2.8.10](https://github.com/screem500/prompt-injection-auditor/releases/tag/v2.8.10). The v2.8.9 source archive points to the v2.9.0 commit.
 
 ### New in v2.9.0 — package-wide text security auditing
 
