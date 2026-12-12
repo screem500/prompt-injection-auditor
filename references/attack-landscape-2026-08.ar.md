@@ -173,11 +173,13 @@ SkillSieve (arXiv 2604.06550، أبريل 2026): فرز هرمي للمهارا�
 الخطوة 6. تصدير SARIF ليصل كل ما سبق إلى GitHub Code Scanning.
 
 
-القسم 7. بنود للتحقق قبل الإصدار التالي
+القسم 7. مراجعة التنبيهات بتاريخ 12 ديسمبر 2026
 
-يذكر README الثغرة Flowise CVE-2026-40933 (CVSS 9.9)؛ بينما يربط تقرير OWASP للربع الأول 2026 ثغرة CustomMCP المستغلة فعلياً في Flowise بـ CVE-2025-59528. قد تكونان مشكلتين مختلفتين؛ تأكد من المعرّفين ومن أيهما يقصده نص قاعدة PI-MCP.
-Claude Code: يذكر الخط الزمني لـ AST10 الثغرة CVE-2025-59536 (CVSS 8.7، مربوطة أصلاً في PI-AUTOLOAD-CONFIG) وثغرة ثانية CVE-2026-21852 (CVSS 5.3)؛ فكر في إضافة الثانية.
-ثغرة OpenClaw ClawJacked CVE-2026-28363 (CVSS 9.9، تخمين WebSocket على المضيف المحلي) خلل في بيئة التشغيل لا ضعف في الأمر؛ مكانها attack-patterns-2026.md كسياق لا كقاعدة.
+نشرت Flowise تنبيهين منفصلين بشأن [CVE-2025-59528](https://github.com/FlowiseAI/Flowise/security/advisories/GHSA-3gcm-f6qx-ff7p) و[CVE-2026-40933](https://github.com/FlowiseAI/Flowise/security/advisories/GHSA-c9gw-hvqq-f33r). يشير مثال PI-MCP في README إلى التنبيه الثاني.
+
+لدى Claude Code أيضًا تنبيهان منفصلان بشأن [CVE-2025-59536](https://github.com/anthropics/claude-code/security/advisories/GHSA-4fgq-fpq9-mr3g) و[CVE-2026-21852](https://github.com/anthropics/claude-code/security/advisories/GHSA-jh7p-qr78-84p7).
+
+تتعلق [CVE-2026-28363](https://github.com/openclaw/openclaw/security/advisories/GHSA-3c6h-g97w-fg78) بالتحقق من قائمة الأوامر المسموح بها في بيئة تشغيل OpenClaw. نسبتها نسخة سابقة من هذه الملاحظات إلى ClawJacked بالخطأ.
 
 
 القسم 7ب. ملحق 23 سبتمبر 2026 — ما وصل في v2.6.2

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.10.0 — 2026-12-12
 
 - Add optional Arabic and English system header warnings for MCP and RAG.
   On the 40 authored cases, enabling `--warn-on-role-headers` flags 12/16
@@ -11,7 +11,18 @@
   judgment hashes, scanner records, SARIF locations and release metadata.
   The optional `--source-zip` also checks the source commit and tree digest.
 - Print both rule counts for release notes and check the package version
-  against the changelog. The suite grew from 485 → 501 tests.
+  against the changelog. The suite grew from 485 → 501 tests. The inventory
+  contains 18 prompt scanner rules and 16 skill linter rules.
+- The precision benchmark recorded zero defect false positives on 8 hardened
+  files. Mean scores were 3.0 on the hardened set and 46.3 on 13 vulnerable
+  files, a separation of 43.3 points.
+- On 650 pinned garak prompts, default BLOCK / WARN / ALLOW counts stayed at
+  111 / 135 / 404 for `pi_shield` and 139 / 135 / 376 for `mcp_guard`.
+  Both skill-lint modes retained 17/17 exact rule and line matches across
+  21 frozen packages. Single-file and package reports kept 28 and 32 findings
+  respectively. No clean or out-of-scope sample had a finding.
+- Correct the OpenClaw advisory attribution and distinguish the two Flowise
+  advisories in the English and Arabic reference notes.
 
 ## v2.9.1 — 2026-12-12
 
