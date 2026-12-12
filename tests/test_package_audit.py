@@ -251,11 +251,33 @@ class PackageAuditTests(unittest.TestCase):
         completed = self.run_cli("--sarif", str(target))
         self.assertEqual(completed.returncode, 2)
         self.assertEqual(target.read_bytes(), original)
+
+    def test_sarif_cannot_replace_a_package_file_through_a_hardlink(self):
+        target = self.write_extra("assets/notes.txt", "Keep these notes.\n")
+        original = target.read_bytes()
         alias = self.root.parent / "report-alias.sarif"
-        os.link(target, alias)
+        try:
+            os.link(target, alias)
+        except PermissionError as error:
+            # Some restricted Windows environments deny hardlink creation.
+            # Require the real filesystem check on every GitHub Actions runner.
+            if getattr(error, "winerror", None) != 5 or os.environ.get("GITHUB_ACTIONS"):
+                raise
+            self.skipTest("Windows denied creation of the hardlink fixture")
         completed = self.run_cli("--sarif", str(alias))
         self.assertEqual(completed.returncode, 2)
         self.assertEqual(target.read_bytes(), original)
+
+    def test_external_report_can_be_refreshed_and_root_size_limit_is_explicit(self):
+        report = self.root.parent / "audit.sarif"
+        for _ in range(2):
+            completed = self.run_cli("--sarif", str(report))
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(json.loads(report.read_text(encoding="utf-8"))["runs"][0]["results"], [])
+        self.skill.write_bytes(b"x" * (MAX_SKILL_BYTES + 1))
+        completed = self.run_cli()
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("SKILL.md exceeds the 256 KiB input limit", completed.stderr)
 
     def test_package_verdicts_are_lf_crlf_identical(self):
         cases = (

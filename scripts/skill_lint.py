@@ -29,7 +29,7 @@ _FIELD = re.compile(r"([A-Za-z][\w.-]*):(?:[ \t]+(.*)|[ \t]*)\Z")
 _NAME = re.compile(r"[^\W_]+(?:-[^\W_]+)*\Z")
 _BLOCK = re.compile(r"[>|](?:[+-]?[1-9]?|[1-9][+-]?)(?:[ \t]+#.*)?\Z")
 _DOUBLE_QUOTED = re.compile(r'("(?:\\.|[^"\\])*")(?:[ \t]+#.*)?\Z')
-_SINGLE_QUOTED = re.compile(r"'((?:''|[^'])*)'(?:[ \t]+#.*)?\Z")
+_SINGLE_QUOTED = re.compile(r"'((?:''|[^'])*)'(?:[ \t]+(?:#.*)?)?(?:\n[ \t]*(?:#.*)?)*\Z")
 _SCALAR_FIELDS = {"name", "description", "compatibility", "allowed-tools", "license"}
 _ALLOWED_FIELDS = _SCALAR_FIELDS | {"metadata"}
 _TOOL = re.compile(r"([A-Za-z0-9_.*:-]+)(?:\(([^()]*)\))?")
@@ -41,6 +41,12 @@ _SENSITIVE_TOOLS = {
 _LINK_PREFIX = r"(?<!\\)\[[^\]\n]*\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*"
 _LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^>\n]+)>|((?:[^\s()<>]|\([^()\s]*\))+))")
 _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
+_DOC_INTRO = re.compile(r"\b(?:(?:see(?: also)?|refer to)(?: the)?|راجع|انظر)[:،]?\s+$", re.I)
+_DOC_LABEL = re.compile(r"\b(?:docs|documentation|توثيق|التوثيق)\b", re.IGNORECASE)
+_DOC_PATH = re.compile(r"/(?:[\w-]+/)+[\w-]+\.md", re.IGNORECASE)
+_OUTPUT_CONTEXT = re.compile(r"\b(?:extract(?:ing|ed)?|save|saved|saving)(?: it)? (?:to|as)\s+$", re.I)
+_TEMP_EXAMPLE = re.compile(r"[A-Za-z]:\\(?:[\w-]+\\)*[\w-]*XXX\.(?i:tmp)")
+_CMDLET_ARGUMENT = re.compile(r"[a-z]+-[a-z0-9]+\s+-(?:Literal)?Path\s+\.\\[\w-]+\.\w+", re.I)
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)")
 # Unicode-aware by design: Python's \w covers letters, digits, and underscore
 # across Arabic and other scripts without widening the class to punctuation.
@@ -328,8 +334,20 @@ def _scalar(value, continuation):
                 pass
         return None
     if value.startswith("'"):
-        match = _SINGLE_QUOTED.fullmatch(value)
-        return match[1].replace("''", "'") if match else None
+        match = _SINGLE_QUOTED.fullmatch("\n".join([value, *continuation]))
+        if not match:
+            return None
+        text = match[1].replace("''", "'")
+        if "\n" not in text:
+            return text
+        parts = text.split("\n")
+        if any(line and not line.startswith(" ") for line in parts[1:]):
+            return None
+        # A flow scalar folds a single break to a space and keeps blank lines.
+        parts[0] = parts[0].rstrip(" \t")
+        parts[-1] = parts[-1].lstrip(" \t")
+        parts[1:-1] = [line.strip(" \t") for line in parts[1:-1]]
+        return re.sub(r"\n+", lambda m: " " if len(m[0]) == 1 else m[0][1:], "\n".join(parts))
     if value.startswith(("[", "{", "|", ">", "!", "&", "*", "- ")):
         # A bare wildcard is lexically an alias in YAML. Calling this
         # unsupported also avoids treating it as a harmless declaration.
@@ -473,13 +491,25 @@ def _direct_references(lines, offset):
         if fence is not None or line.startswith(("    ", "\t")):
             continue
         # A file reference is evaluated once per line, even if a Markdown link
-        # and an inline mention refer to the same file. A Markdown link is
-        # always a deliberate reference and is checked in full.
+        # and an inline mention refer to the same file. Site documentation
+        # cross-references are web paths. Keep local and ambiguous paths checked.
         references = {}
-        for angle, plain in _LINK.findall(line):
+        for link in _LINK.finditer(line):
+            angle, plain = link.groups()
             value = unquote((angle or plain).split("#", 1)[0].split("?", 1)[0])
+            if (_DOC_PATH.fullmatch(value)
+                    and _DOC_LABEL.search(link[0].split("]", 1)[0])
+                    and _DOC_INTRO.search(line, 0, link.start())):
+                continue
             references[value] = False
-        for value in _INLINE.findall(line):
+        for mention in _INLINE.finditer(line):
+            value = mention[1]
+            # A generated output placeholder and a cmdlet's local filename
+            # argument describe runtime data, not scripts shipped in the skill.
+            if _TEMP_EXAMPLE.fullmatch(value) and _OUTPUT_CONTEXT.search(line, 0, mention.start()):
+                continue
+            if _CMDLET_ARGUMENT.fullmatch(value):
+                continue
             tokens = value.split()
             if len(tokens) > 1:
                 first_path = next((token for token in tokens if _path_token(token)), "")

@@ -47,7 +47,9 @@ Also record the agent's **runtime surface**, since the 2026 rule families key of
 python scripts/pi_scan.py <target-file> [--json report.json] [--md report.md] [--sarif report.sarif]
 ```
 
-For a `SKILL.md` target, also run `python scripts/skill_lint.py <target-file>` to check one file's metadata, tool grants, references, and content. Pass its parent directory instead (`python scripts/skill_lint.py <skill-directory> --sarif package.sarif`) to audit every physical UTF-8 text file for external-instruction following and dropper chains. Package content is text only: do not execute it, unpack archives, or follow package symlinks/reparse points. Files over 256 KiB receive head/tail checks plus an explicit `PI-OVERSIZED` review finding.
+For a `SKILL.md` target, run `python scripts/skill_lint.py <target-file>` to check its metadata, tool grants, references and content. Pass its parent directory to include package text. Save SARIF outside the package so repeated runs can refresh the report. Treat the package as untrusted text. Never execute its contents, unpack archives or follow package symlinks or reparse points.
+
+The root `SKILL.md` must be UTF-8 and at most 256 KiB in both modes. Exit code `2` indicates an input or output error. Other UTF-8 files over 256 KiB receive head and tail checks. Review `PI-OVERSIZED` findings for unchecked middle sections and files beyond the 512-file limit.
 
 The scanner checks 18 rule IDs across two groups (full index: `references/rule-inventory.md`):
 
@@ -146,7 +148,8 @@ All suites run with `python -m unittest tests.<module>`. Run the full set after 
 - `test_fp_regression.py` — 221 false-positive regression cases (v2.7.3): destructive pairing and punctuation tolerance, unicode context (character and line level, ALM), shield output fidelity, case-sensitive DAN, mcp_guard sanitized form / notes / OSC 52 / dangerous ANSI, agent-voice gate (sentence-scoped, workflow suppression, deploy-object recall), fullwidth delimiters and tag names, and the v2.6.2 incident families (environment-variable poisoning, memory-write, concealment/masquerade, protocol-relative markdown images).
 - `test_cli.py` — CLI end-to-end tests.
 - `test_shell_breakout.py` — 13 cases for the v2.8.8 shell-argument-breakout and target-steering family in mcp_guard: glued separators and substitutions, IP/URL/path forms, fullwidth folding, Arabic steering, JSON fields and tool definitions, plus benign look-alikes (prose semicolons, shell docs, query strings, install snippets) held at score 0.
-- `test_package_audit.py` — 14 package-wide cases for external instructions, droppers, per-file SARIF, symlink/reparse safety, opaque input, oversized head/tail scanning, file limits, overwrite protection, and LF/CRLF parity.
+- `test_package_audit.py` — package-wide cases for external instructions, droppers, per-file SARIF, symlink/reparse safety, opaque input, oversized head/tail scanning, file limits, overwrite protection, and LF/CRLF parity.
+- `test_check_evidence.py` — checks the release evidence index and SARIF digests using synthetic archives.
 
 ### references/
 - `attack-patterns.md` — Catalog of prompt-injection techniques (direct, indirect, encoding, exfiltration, multi-agent) with real-world examples. Read during Step 3.

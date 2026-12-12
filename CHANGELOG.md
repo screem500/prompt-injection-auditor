@@ -1,5 +1,27 @@
 # Changelog
 
+## v2.9.1 — 2026-12-12
+
+### Skill linting and release evidence
+
+- Accept indented, multiline single-quoted YAML strings. Fold line breaks before
+  checking field lengths and tool scope.
+- Distinguish site documentation cross-references, temporary Windows output
+  placeholders and simple PowerShell filename arguments from package references.
+  The frozen 21-package replay removed the five previously adjudicated false
+  positives. Single-file results fell from 33 to 28 and package results from 37
+  to 32. All 17 reference issues retained their rule and line in both modes.
+- Add `check_evidence.py` to check an evidence archive's version, index,
+  referenced reports and SARIF digests before upload. Document a repeatable
+  SARIF output path and the 256 KiB limit for the root `SKILL.md`.
+- The suite grew from 473 → 485 tests. The inventory covers 18 prompt scanner
+  rules and 16 skill linter rules. The prompt benchmark measured zero defect
+  false positives across 8 hardened files. The means were 3.0 on those files
+  and 46.3 on 13 vulnerable files, a separation of 43.3.
+- On the 650 pinned garak prompts (SHA-256 `c072aa09…471f8a9`), the
+  BLOCK / WARN / ALLOW counts were 111 / 135 / 404 for `pi_shield` and
+  139 / 135 / 376 for `mcp_guard`, matching the previous measurements.
+
 ## v2.9.0 — 2026-12-11
 
 ### Added — package-wide text security auditing
@@ -41,6 +63,12 @@
   package `f373a31a3f479a6df56c42ae37f43fa6b0101192453f1c522bdcac49babae698`.
 - Prompt benchmark unchanged: hardened **3.0**, vulnerable **46.3**, separation
   **43.3**.
+
+## v2.8.10 — 2026-12-11
+
+The [2.8 maintenance release](https://github.com/screem500/prompt-injection-auditor/releases/tag/v2.8.10)
+supersedes v2.8.9. The v2.8.9 tag points to the v2.9.0 commit `d2242bc`.
+Use v2.8.10 at `2a7a922` to reproduce the grouped findings described below.
 
 ## v2.8.9 — 2026-12-11
 

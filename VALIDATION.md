@@ -22,7 +22,7 @@ constraints, delimited untrusted content, predefined refusal. They are written
 to read like production prompts rather than test fixtures, because a scanner
 that only passes obviously-hardened text proves nothing. One is in Arabic.
 
-**corpus-vulnerable/** — 12 prompts, each with exactly one deliberate weakness
+**corpus-vulnerable/** — 13 prompts, each with exactly one deliberate weakness
 and every other control present. If a file with a single defect produces five
 findings, the scanner is over-firing, and that only shows up when the rest of
 the prompt is sound. Two files target the same rule in different languages.
@@ -44,13 +44,14 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.9.0, 2026-12-11):** the table above is the
-> historical v2.2 run kept for the record. Today's numbers are: hardened
+> **Current measurement (v2.9.1, 2026-12-12)**. The table above records
+> the historical v2.2 run. The v2.9.1 release measured a hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
-> **43.3**, **473 tests** — enforced by the CI gate job. Five deterministic,
+> **43.3** and zero defect false positives on the hardened set. The test
+> suite contains **485 tests**. Five deterministic,
 > dependency-free fuzz methods use fixed seeds to cover lossless finding groups,
 > genuine LF/CRLF parity, comment-only tool sequences, YAML sequence placement,
-> and Arabic combining-path create/missing lifecycles. Fourteen additional
+> and Arabic combining-path create/missing lifecycles. Sixteen additional
 > package-audit methods cover attack and benign text, file safety, per-file SARIF,
 > oversized input, and LF/CRLF parity.
 
@@ -380,3 +381,32 @@ remote instructions or droppers are detected. Opaque archives and invalid UTF-8
 are not decoded. Files over 256 KiB are validated in bounded chunks and checked
 at head and tail with an explicit `PI-OVERSIZED`; the middle is not claimed to be
 clean. The deterministic 512-file cap likewise emits a finding when reached.
+
+## Maintenance replay
+
+The v2.9.1 linter was compared with both reports in the published
+[v2.9.0 evidence](https://github.com/screem500/prompt-injection-auditor/releases/tag/v2.9.0).
+The replay read the original bytes of 194 files in memory and represented 20
+directories and one symbolic link with the recorded metadata. It exercised the
+parser and reporting logic across 21 packages. Filesystem behavior is covered
+separately by the package tests.
+
+| Measure | Single file | Package |
+|---|---:|---:|
+| Results in v2.9.0 | 33 | 37 |
+| Results after maintenance | 28 | 32 |
+| Expected issues detected at the original rule and line | 17/17 | 17/17 |
+| Clean packages with findings | 0/5 | 0/5 |
+| Out-of-scope packages with findings | 0/3 | 0/3 |
+
+The five removed results match the internal judgments recorded in
+`references/extra-findings-review.json` in the archive. X01 line 3 contains a
+multiline single-quoted description. C01 lines 133 and 146 link to site
+documentation, line 607 illustrates a temporary output name, and line 682
+illustrates a command argument. All other result locations, related lines,
+levels and messages matched. These cases informed the correction. Measuring
+generalization requires a separate sample.
+
+**بالعربية.** أُعيد فحص الحزم الـ21 في وضعَي الملف والحزمة. اختفت الحالات الخمس التي
+صنفتها المراجعة الداخلية إنذارات كاذبة. حافظ الفاحص على مواضع المشكلات المرجعية
+الـ17 وعلى جميع النتائج الأخرى في المجموعة نفسها.
