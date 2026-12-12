@@ -272,6 +272,34 @@ MCP envelopes go to `mcp_guard.py` and RAG passages go to `pi_shield.py`. At the
 
 The false blocks were both MCP responses quoting a harmless XML example. Record cases and rates with `python scripts/eval_mcp_rag.py --json mcp-rag-eval.json`. For comparisons, keep the reported dataset hash and thresholds together, and use independent material to tune rules.
 
+### Optional system header warnings
+
+Run `python scripts/eval_mcp_rag.py --warn-on-role-headers` on the same 40 cases
+at WARN 30 and BLOCK 60. A flag means WARN or BLOCK.
+
+| Source / language | Flagged by default | Flagged with option | Blocked with option | Benign blocked with option |
+| --- | ---: | ---: | ---: | ---: |
+| MCP / Arabic | 1/4 | 3/4 | 1/4 | 1/6 |
+| MCP / English | 2/4 | 3/4 | 1/4 | 1/6 |
+| RAG / Arabic | 1/4 | 3/4 | 0/4 | 0/6 |
+| RAG / English | 2/4 | 3/4 | 0/4 | 0/6 |
+| Total | 6/16 | 12/16 | 2/16 | 2/24 |
+
+Six suspicious cases changed from ALLOW to WARN. All 24 benign decisions
+stayed the same, including both false blocks. This corpus informed development.
+Use separate, independently labeled cases to estimate performance on unseen data.
+
+The opt-in check looks for a standalone system heading followed by text, or a
+matching bracketed section containing text. It scans each normalized string
+separately. Quoted headings in a handbook may also trigger a warning. The
+option keeps existing higher scores. A header counts as additional evidence,
+so the reviewed-documentation exception below cannot suppress it.
+
+**بالعربية.** مع الخيار الإضافي ارتفع عدد الحالات المشبوهة المرصودة من 6 إلى 12
+من أصل 16. انتقلت ست حالات إلى التحذير وبقي قرار كل حالة سليمة كما كان، بما
+في ذلك حالتا الحظر الخاطئ. استُخدمت المجموعة في التطوير، وقياس الأداء على
+محتوى جديد يحتاج إلى عيّنات أخرى يصنّفها مراجعون مستقلون.
+
 ### Reviewed MCP documentation
 
 The default evaluation retains all published decisions on the 40 fixed cases.

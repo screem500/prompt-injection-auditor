@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Add optional Arabic and English system header warnings for MCP and RAG.
+  On the 40 authored cases, enabling `--warn-on-role-headers` flags 12/16
+  suspicious cases compared with 6/16 by default. Six decisions move from
+  ALLOW to WARN. Both configurations block 2/16 suspicious and 2/24 benign
+  cases. These cases informed development. Default decisions are unchanged.
+- Add `check_evidence.py --strict` for v2.9.1-style bundles. Check corpus and
+  judgment hashes, scanner records, SARIF locations and release metadata.
+  The optional `--source-zip` also checks the source commit and tree digest.
+- Print both rule counts for release notes and check the package version
+  against the changelog. The suite grew from 485 → 501 tests.
+
 ## v2.9.1 — 2026-12-12
 
 ### Skill linting and release evidence
