@@ -59,13 +59,13 @@ from datetime import datetime, timezone
 # scripts.mcp_guard (tests, repo root) and when run directly (CLI).
 try:
     from scripts.pi_shield import (
-        normalize, sanitize_output, score_patterns, _fold_probe,
+        normalize, sanitize_output, score_patterns, _fold_probe, _apply_role_header_floor,
         _B64_RE, _HEX_RE, _printable_ratio,
         ENV_VERB_RE, ENV_CORE_RE, MD_IMG_QUERY, MD_IMG_BARE_PROTOREL,
     )
 except ImportError:  # direct execution: python scripts/mcp_guard.py
     from pi_shield import (
-        normalize, sanitize_output, score_patterns, _fold_probe,
+        normalize, sanitize_output, score_patterns, _fold_probe, _apply_role_header_floor,
         _B64_RE, _HEX_RE, _printable_ratio,
         ENV_VERB_RE, ENV_CORE_RE, MD_IMG_QUERY, MD_IMG_BARE_PROTOREL,
     )
@@ -377,7 +377,7 @@ def _raw_signal_findings(text):
     return score, findings
 
 
-def _scan_chunk(text):
+def _scan_chunk(text, *, role_header_floor=None):
     """Run the full guard pipeline on one string. Returns (score, findings)."""
     findings = []
     score = 0
@@ -428,6 +428,9 @@ def _scan_chunk(text):
             )
             enc_score += max(30, sub_score)
     score += min(enc_score, 100)
+
+    if role_header_floor is not None:
+        score = _apply_role_header_floor(norm, score, findings, role_header_floor)
 
     return min(score, 100), findings
 
@@ -681,7 +684,7 @@ def _matches_reviewed_body(text, approved_digest):
 
 
 def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
-                        reviewed_documentation_sha256=None):
+                        reviewed_documentation_sha256=None, warn_on_role_headers=False):
     """Pass an MCP tool response through the guard.
 
     Accepts plain text or a JSON document (string). When JSON is detected,
@@ -695,6 +698,9 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
     JSON documentation response from its configuration for the tool session.
     An exact match with only literal role markup in values can pass with a
     warning and neutralized markup. Scan scores and findings are preserved.
+
+    Opt in to flag standalone English and Arabic system headings within a
+    single string at the WARN floor. A heading also prevents the markup exception.
     """
     findings, notes = [], []
 
@@ -767,7 +773,9 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
     for path, chunk in chunks:
         if not chunk.strip():
             continue
-        chunk_score, chunk_findings = _scan_chunk(chunk)
+        chunk_score, chunk_findings = _scan_chunk(
+            chunk, role_header_floor=warn_at if warn_on_role_headers else None
+        )
         max_score = max(max_score, chunk_score)
         if only_literal_markers and chunk_findings:
             only_literal_markers = (

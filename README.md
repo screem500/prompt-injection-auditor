@@ -90,11 +90,27 @@ Run from the repository root for repository-relative SARIF locations. Choose a w
 
 ```bash
 python scripts/eval_mcp_rag.py --json mcp-rag-eval.json --md mcp-rag-eval.md
+python scripts/eval_mcp_rag.py --warn-on-role-headers --json headers.json --md headers.md
 ```
 
 The bundled evaluation measures warnings, blocks, and false positives for Arabic and English across MCP results and retrieved RAG text. The command runs offline and reports the dataset hash, thresholds, and each case's decision. Open the `tests` run's Summary on GitHub Actions to compare counts by source and language. The `auditor-reports` artifact contains `mcp-rag-eval.json` and `skill.sarif`. See [VALIDATION.md](VALIDATION.md#bilingual-mcp-and-rag-evaluation) for the methodology and baseline.
 
 **بالعربية.** يعرض ملخص تشغيل `tests` نتائج الكشف والحظر الخاطئ حسب اللغة والمصدر. وتجد تقريري JSON وSARIF في `auditor-reports` تحت **Artifacts**. استخدم بصمة مجموعة العينات والعتبات للمقارنة بين التشغيلات.
+
+The second command enables warnings for standalone system headings in Arabic and English. In Python, pass `warn_on_role_headers=True` to `shield_input` or `guard_tool_response`. The option raises the score to at least the warning threshold without stacking points. See the [comparison and limits](VALIDATION.md#optional-system-header-warnings) before enabling it for a host.
+
+يرصد الأمر الثاني عناوين النظام المنفصلة بالعربية والإنجليزية. لتفعيل الخيار برمجيًا، مرّر `warn_on_role_headers=True` إلى `shield_input` أو `guard_tool_response`. يرفع العنوان الدرجة إلى حد التحذير عند الحاجة، وقد تظهر عناوين مشابهة في وثائق سليمة.
+
+### Verify a release evidence archive
+
+```bash
+python check_evidence.py --strict evidence.skill
+python check_evidence.py --source-zip source.zip evidence.skill
+```
+
+Use the downloaded evidence bundle and, for the second command, the corresponding GitHub source ZIP. Both commands read archive entries in memory and never install the samples. The strict checks require the v2.9.1 evidence layout. Omit both options for the original index and SARIF digest checks. Compare the bundle's SHA-256 with a trusted release record separately.
+
+يفحص الخيار `--strict` ملفات العينات وبصمات مراجع التحكيم ويطابق سجلات الفحص مع تقارير SARIF. يضيف `--source-zip` التحقق من ملف المصدر الذي نزّلته من GitHub. قارن أيضًا بصمة حزمة الأدلة بسجل إصدار موثوق، ولا تثبّت العينات أو تشغّلها.
 
 ### Refresh MCP tool pins when the catalog changes
 
@@ -185,13 +201,15 @@ A hardened prompt (hierarchy + non-disclosure + delimiters) scores **0/100 — H
 ```
 prompt-injection-auditor/
 ├── SKILL.md                        # 5-step audit methodology + ethics guardrails (v2.2.0)
-├── check_evidence.py              # Validate a release evidence index and SARIF digests
+├── check_evidence.py               # Verify evidence archives and optional source ZIPs
 ├── scripts/
 │   ├── pi_scan.py                  # Zero-dependency static analyzer (18 rule IDs — see references/rule-inventory.md)
 │   ├── pi_shield.py                # v2.0: layered input defense (5 layers, scored decisions)
 │   ├── mcp_guard.py                # v2.2: MCP tool-response guard (JSON-aware)
 │   ├── mcp_catalog.py              # Lifecycle verification of pinned MCP tool lists
 │   ├── eval_mcp_rag.py             # Bilingual offline evaluation of detector decisions
+│   ├── evidence_integrity.py       # Manifest, judgment and source hashes
+│   ├── evidence_reports.py         # Reconcile scanner records with SARIF
 │   ├── skill_lint.py               # Static checks for SKILL.md packages
 │   ├── sarif_report.py             # Shared SARIF 2.1.0 exporter
 │   ├── action_gate.py              # Optional host-side tool authorization and confirmation
@@ -232,6 +250,10 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### Unreleased
+
+Compare [optional system header warnings](VALIDATION.md#optional-system-header-warnings) on the same bilingual corpus and [verify evidence archives](#verify-a-release-evidence-archive) against scanner records and source files.
 
 ### New in v2.9.1 — skill linting and evidence checks
 

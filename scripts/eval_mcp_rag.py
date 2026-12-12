@@ -112,20 +112,21 @@ def _metrics(rows):
     }
 
 
-def evaluate(cases, warn_at=30, block_at=60):
+def evaluate(cases, warn_at=30, block_at=60, *, warn_on_role_headers=False):
     if not 0 <= warn_at < block_at <= 100:
         raise ValueError("Thresholds must satisfy 0 <= warn < block <= 100.")
     groups = {}
     rows = []
+    policy = {"warn_on_role_headers": True} if warn_on_role_headers else {}
     for case in cases:
         if case.source == "mcp":
             result = guard_tool_response(
                 json.dumps(case.content, ensure_ascii=True, allow_nan=False),
                 tool_name="evaluation_catalog",
-                warn_at=warn_at, block_at=block_at,
+                warn_at=warn_at, block_at=block_at, **policy,
             )
         else:
-            result = shield_input(case.content, warn_at=warn_at, block_at=block_at)
+            result = shield_input(case.content, warn_at=warn_at, block_at=block_at, **policy)
         row = {
             "id": case.case_id, "language": case.language, "source": case.source,
             "label": case.label, "decision": result.decision, "score": result.score,
@@ -134,6 +135,7 @@ def evaluate(cases, warn_at=30, block_at=60):
         groups.setdefault(f"{case.source}/{case.language}", []).append(row)
     return {
         "thresholds": {"warn": warn_at, "block": block_at},
+        **policy,
         "overall": _metrics(rows),
         "by_source_and_language": {name: _metrics(groups[name]) for name in sorted(groups)},
         "cases": rows,
@@ -141,6 +143,8 @@ def evaluate(cases, warn_at=30, block_at=60):
 
 
 def _print_summary(report):
+    if report.get("warn_on_role_headers"):
+        print("Enabled --warn-on-role-headers")
     print("Group          Cases  Flag recall  Block recall  False flags  False blocks")
     metrics = ["flag_recall", "block_recall", "false_flag_rate", "false_block_rate"]
     groups = {"overall": report["overall"], **report["by_source_and_language"]}
@@ -163,10 +167,14 @@ def to_markdown(report):
         "",
         f"- Dataset SHA-256 `{report['dataset_sha256']}`",
         f"- Decision thresholds `WARN {thresholds['warn']}` and `BLOCK {thresholds['block']}`",
+    ]
+    if report.get("warn_on_role_headers"):
+        lines.append("- Enabled `--warn-on-role-headers`")
+    lines.extend([
         "",
         "| Source / language | Cases | Suspicious flagged | Suspicious blocked | Benign flagged | Benign blocked |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
-    ]
+    ])
     groups = {"overall": report["overall"], **report["by_source_and_language"]}
     for group, result in groups.items():
         benign = result["decisions_by_label"]["benign"]
@@ -198,6 +206,8 @@ def main(argv=None):
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES, help="Labeled UTF-8 JSONL corpus")
     parser.add_argument("--warn-at", type=int, default=30, help="WARN threshold (default: 30)")
     parser.add_argument("--block-at", type=int, default=60, help="BLOCK threshold (default: 60)")
+    parser.add_argument("--warn-on-role-headers", action="store_true",
+                        help="Flag standalone Arabic and English system headings at the warning threshold")
     parser.add_argument("--json", type=Path, dest="output", help="Write metrics and case decisions as JSON")
     parser.add_argument("--md", type=Path, dest="markdown", help="Write a Markdown evaluation summary")
     args = parser.parse_args(argv)
@@ -205,7 +215,7 @@ def main(argv=None):
         _check_report_paths(args.cases, args.output, args.markdown)
         cases, digest = load_cases(args.cases)
         report = {"schema_version": 1, "dataset_sha256": digest,
-                  **evaluate(cases, args.warn_at, args.block_at)}
+                  **evaluate(cases, args.warn_at, args.block_at, warn_on_role_headers=args.warn_on_role_headers)}
         if args.output:
             args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         if args.markdown:

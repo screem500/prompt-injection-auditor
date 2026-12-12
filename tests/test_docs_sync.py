@@ -150,11 +150,10 @@ class TestSkillRuleDocs(unittest.TestCase):
     """Check 5: every skill_lint rule has complete release documentation."""
 
     def test_every_skill_rule_is_in_inventory_taxonomy_and_checklist(self):
+        from check_rule_docs import skill_rule_ids
+
         source = _read(os.path.join(SCRIPTS, "skill_lint.py"))
-        ids = set(re.findall(r"\bSKILL-[A-Z][A-Z-]*[A-Z]\b", source))
-        ids.update(_ids_in(source))
-        # These two IDs are composed dynamically as "SKILL-" + field.upper().
-        ids.update(("SKILL-DESCRIPTION", "SKILL-COMPATIBILITY"))
+        ids = skill_rule_ids(source)
         documents = {
             "rule-inventory.md": _read(INVENTORY),
             "taxonomy-mapping.md": _read(os.path.join(REFERENCES, "taxonomy-mapping.md")),
@@ -216,6 +215,17 @@ class TestChangelogTestCount(unittest.TestCase):
             r"\A" + re.escape(tag) + r" — \d{4}-\d{2}-\d{2}\Z",
             "A tag run requires the newest CHANGELOG section to replace "
             "the candidate label with the exact tag and release date")
+
+    def test_version_matches_latest_changelog_entry(self):
+        from scripts import __version__
+
+        changelog = _read(os.path.join(ROOT, "CHANGELOG.md"))
+        first = re.search(r"^## ([^\r\n]+)", changelog, re.M).group(1)
+        if first == "Unreleased":
+            self.assertEqual(__version__, "unreleased")
+        else:
+            self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
+            self._check_tag_heading("v" + __version__, changelog)
 
     def test_tag_matches_latest_dated_changelog_entry(self):
         changelog = _read(os.path.join(ROOT, "CHANGELOG.md"))

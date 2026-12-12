@@ -15,7 +15,8 @@ Four checks:
      describes weakness classes in prose, not by ID.
   3. Every checklist number referenced from the code (Checklist #NN) exists as a
      numbered item in references/defense-checklist.md.
-  4. Every stated rule count matches the real number of rule IDs.
+  4. Every stated scanner rule count matches the real number of rule IDs.
+  5. Skill-linter rules appear in the inventory and are counted separately.
 
 Run manually:
     python3 check_rule_docs.py
@@ -63,7 +64,15 @@ DOC_ONLY = {"PI-EMBEDDED-INSTRUCTION"}
 def read(path):
     if not os.path.isfile(path):
         return None
-    return open(path, encoding="utf-8").read()
+    with open(path, encoding="utf-8") as source:
+        return source.read()
+
+
+def skill_rule_ids(source):
+    ids = set(re.findall(r"\bSKILL-[A-Z][A-Z-]*[A-Z]\b", source))
+    ids.update(re.findall(r"\bPI-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*\b", source))
+    # _metadata composes these IDs from field names.
+    return ids | {"SKILL-DESCRIPTION", "SKILL-COMPATIBILITY"}
 
 
 def main():
@@ -97,6 +106,14 @@ def main():
                     problems.append(f"{doc} is missing")
                 elif rid not in text:
                     problems.append(f"{rid} is not documented in {doc}")
+
+    linter = read("scripts/skill_lint.py")
+    if not linter:
+        sys.exit("error: scripts/skill_lint.py missing or empty")
+    skill_ids = skill_rule_ids(linter)
+    for rid in sorted(skill_ids):
+        if rid not in inventory:
+            problems.append(f"{rid} is not in {INVENTORY}")
 
     # every checklist reference from the code must exist
     checklist = read(CHECKLIST)
@@ -136,6 +153,7 @@ def main():
         print("\nAn undocumented rule is a broken promise.")
         return 1
 
+    print(f"Release counts: {actual} prompt scanner rules and {len(skill_ids)} skill linter rules")
     print("check_rule_docs: OK - every rule is documented where it should be")
     return 0
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check an evidence bundle's index and SARIF digests without extracting it."""
+"""Check an evidence bundle without extracting it or executing samples."""
 
 import argparse
 import hashlib
@@ -7,7 +7,9 @@ import json
 import re
 import sys
 import zipfile
+import zlib
 
+from scripts.evidence_integrity import check_layout, validate_integrity
 from scripts.skill_lint import MAX_SKILL_BYTES, _direct_references, _frontmatter, _metadata
 
 
@@ -19,7 +21,10 @@ def read_index(archive, path):
     return data.decode("utf-8-sig")
 
 
-def check_bundle(archive):
+def check_bundle(archive, *, strict=False, source_zip=None):
+    strict = strict or source_zip is not None
+    if strict:
+        check_layout(archive)
     members = set(archive.namelist())
     roots = {name.partition("/")[0] for name in members}
     if len(roots) != 1 or len(members) != len(archive.infolist()):
@@ -68,23 +73,32 @@ def check_bundle(archive):
                 digest.update(chunk)
         if not isinstance(section, dict) or section.get("sarif_sha256") != digest.hexdigest():
             problems.append(f"{sarif} SHA-256 disagrees with summary.json")
+    if strict and not problems:
+        if version < (2, 9, 1):
+            raise ValueError("strict verification requires the v2.9.1 or newer evidence layout")
+        validate_integrity(archive, folder, source_zip)
     return problems
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", help="Local .skill evidence archive")
+    parser.add_argument("--strict", action="store_true",
+                        help="Verify corpus, judgments, scanner records and release metadata (v2.9.1+)")
+    parser.add_argument("--source-zip", metavar="ZIP",
+                        help="Also verify the GitHub source ZIP commit and file hashes (implies --strict)")
     args = parser.parse_args(argv)
     try:
         with zipfile.ZipFile(args.bundle) as archive:
-            problems = check_bundle(archive)
-    except (OSError, KeyError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
+            problems = check_bundle(archive, strict=args.strict, source_zip=args.source_zip)
+    except (OSError, KeyError, ValueError, RuntimeError, zipfile.BadZipFile, EOFError, zlib.error) as error:
         problems = [str(error)]
     for problem in problems:
         print(f"check_evidence: {problem}", file=sys.stderr)
     if problems:
         return 1
-    print("check_evidence: OK")
+    detail = " (strict + source)" if args.source_zip else " (strict)" if args.strict else ""
+    print("check_evidence: OK" + detail)
     return 0
 
 

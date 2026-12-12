@@ -30,11 +30,13 @@ Step 4. External recall is re-run and recorded: garak payloads for pi_shield and
 
 Step 5. Every new rule ships complete: an entry in rule-inventory.md with an English and an Arabic description; at least one positive test (the rule fires) and one negative test (a benign look-alike does not); a row in taxonomy-mapping.md (CrowdStrike IM/PT plus OWASP LLM, ASI, AST or MCP identifiers where they apply); a matching item in defense-checklist.md; and an anchor (CVE, advisory, paper, specification, or incident report) whose link resolves today. Natural-language `pi_scan` rules additionally require Arabic detection patterns in language_rules.py. `skill_lint` protocol rules are the documented exception to that pattern requirement: YAML field names and package paths are language-independent, so Arabic detection patterns are not applicable, but bilingual rule documentation and every other item in this step remain mandatory.
 
-Step 6. Documentation moves with the code: CHANGELOG.md entry dated with the tag date; the README "New in" section describes the new version; the SKILL.md resources list names the files that exist now with their current locations; the version string appears in exactly one place in the code.
+Step 6. Replace the Unreleased heading in CHANGELOG.md with the exact tag and date. Update the README "New in" section and the SKILL.md resource list. Set `__version__` in `scripts/__init__.py` to the same version without the leading v. During development the value is `unreleased`. The documentation tests check both states.
 
-Step 7. Release notes quote the rule count and the test count from the actual test run output, not from memory.
+Step 7. Copy the prompt scanner and skill linter counts printed by `python check_rule_docs.py` into both the changelog and the GitHub release notes. Include the actual test count and any skips from the final CI logs.
 
-For each evidence attachment, run `python check_evidence.py path/to/bundle.skill` before uploading it. The check compares the folder and index with the summary version, resolves indexed references, and verifies the SARIF digests for each report mode. Record the SHA-256 of the final archive after this check. Confirm that the tag points to the tested commit and the first dated changelog heading matches the tag.
+For the v2.9.1 evidence layout, run `python check_evidence.py --source-zip source.zip path/to/bundle.skill` with the GitHub source ZIP for the tested commit. Without a source ZIP, `--strict` checks internal consistency only. For legacy indexes, omit both flags to check the folder, references and SARIF digests. Record the final archive SHA-256 independently. Confirm the tag points to the tested commit and the first dated changelog heading matches it.
+
+Strict mode checks the per-file manifest hashes, recorded symbolic link bytes, judgment lock, scanner records in manifest order, SARIF and summary counts. It neither reruns the scanner nor authenticates an archive. The source ZIP comment must be the commit SHA. For each file in sorted relative path order, hash the UTF-8 path, a NUL byte, its lowercase SHA-256 hex and LF into a single SHA-256 digest. Skip the ZIP root directory prefix. Strict limits per archive are 10,000 entries and 128 MiB uncompressed, with 4 MiB per parsed JSON report. The existing 256 KiB index limit still applies.
 
 Step 8. CVE anchors are checked one by one. Each links to an advisory. When two identifiers exist for one issue, both are listed with a note.
 
@@ -73,11 +75,13 @@ Step 9. Tag. If anything is found after tagging, bump the patch version and go b
 
 الخطوة 5. كل قاعدة جديدة تُشحن مكتملة: مدخل في rule-inventory.md بوصف إنجليزي وآخر عربي؛ اختبار إيجابي واحد على الأقل (القاعدة تُطلق) واختبار سلبي واحد (شبيه حميد لا يُطلقها)؛ سطر في taxonomy-mapping.md (تصنيف CrowdStrike IM/PT مع معرّفات OWASP من LLM و ASI و AST و MCP حيث تنطبق)؛ بند مقابل في defense-checklist.md؛ ومرسى (CVE أو تنبيه أمني أو ورقة أو مواصفة أو تقرير حادثة) يعمل رابطه اليوم. تتطلب قواعد اللغة الطبيعية في pi_scan أيضاً أنماط كشف عربية في language_rules.py. أما قواعد skill_lint الخاصة بالبروتوكول فهي استثناء موثق من شرط الأنماط العربية: أسماء حقول YAML ومسارات الحزم مستقلة عن اللغة، لذلك لا تنطبق أنماط الكشف العربية، لكن يبقى التوثيق الثنائي وكل بند آخر في هذه الخطوة إلزامياً.
 
-الخطوة 6. التوثيق يتحرك مع الكود: مدخل CHANGELOG.md مؤرخ بتاريخ الوسم؛ قسم "New in" في README يصف الإصدار الجديد؛ قائمة الموارد في SKILL.md تسمّي الملفات الموجودة الآن بمواقعها الحالية؛ سلسلة رقم الإصدار تظهر في موضع واحد فقط في الكود.
+الخطوة 6. استبدل عنوان Unreleased في CHANGELOG.md بالوسم والتاريخ، وحدّث قسم المستجدات في README وقائمة الموارد في SKILL.md. اضبط `__version__` في `scripts/__init__.py` على رقم الإصدار دون حرف v. أثناء التطوير تكون القيمة `unreleased`. تتحقق اختبارات التوثيق من الحالتين.
 
-الخطوة 7. ملاحظات الإصدار تقتبس عدد القواعد وعدد الاختبارات من مخرجات التشغيل الفعلي، لا من الذاكرة.
+الخطوة 7. انسخ عددي قواعد فاحص الأوامر وفاحص المهارات من مخرجات `python check_rule_docs.py` إلى سجل التغييرات وملاحظات الإصدار على GitHub. أضف العدد الفعلي للاختبارات وأي حالات تخطٍّ من سجلات التشغيل النهائي.
 
-قبل رفع كل مرفق أدلة، شغّل `python check_evidence.py path/to/bundle.skill`. يتحقق الفاحص من تطابق المجلد والفهرس مع الإصدار في الملخص، ووجود المراجع، وبصمة تقرير SARIF لكل وضع. سجّل بصمة SHA-256 للأرشيف النهائي بعد اجتياز الفحص، وتحقق من تطابق الوسم مع النسخة المختبرة وأول عنوان مؤرخ في سجل التغييرات.
+مع بنية أدلة v2.9.1 شغّل `python check_evidence.py --source-zip source.zip path/to/bundle.skill` باستخدام أرشيف GitHub للنسخة المختبرة. يطابق الفحص بصمات العينات وأهداف الروابط المسجّلة ومراجع التحكيم وسجلات الفحص وتقارير SARIF والملخص. يفحص `--strict` الاتساق الداخلي دون أرشيف المصدر. للفهرس القديم استخدم الأمر دون الخيارين. تحقّق من الوسم والعنوان المؤرخ وسجّل بصمة الحزمة النهائية في مرجع مستقل. لا يُعيد الفحص تشغيل العينات ولا يثبت مصدر الحزمة.
+
+يجب أن يطابق تعليق أرشيف المصدر معرّف الالتزام. لحساب بصمة الشجرة، رتّب الملفات بحسب مساراتها النسبية دون المجلد الجذر. لكل ملف أضف مساره بترميز UTF-8 وبايتًا صفريًا وبصمته الست عشرية بحروف صغيرة ثم LF إلى حساب SHA-256 واحد. حد الفحص الصارم لكل أرشيف 10 آلاف عنصر و128 MiB بعد فك الضغط، وحد تقرير JSON المقروء 4 MiB. يبقى حد الفهرس 256 KiB.
 
 الخطوة 8. مراسي CVE تُفحص واحداً واحداً. كل منها يرتبط بتنبيه أمني. وعند وجود معرّفين لمشكلة واحدة يُذكر الاثنان مع ملاحظة.
 
