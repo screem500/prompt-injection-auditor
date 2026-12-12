@@ -251,9 +251,17 @@ prompt-injection-auditor/
 
 Run the full test suite with `python -m unittest discover tests`.
 
-### Unreleased
+### New in v2.10.0 — bilingual warnings and evidence verification
 
 Compare [optional system header warnings](VALIDATION.md#optional-system-header-warnings) on the same bilingual corpus and [verify evidence archives](#verify-a-release-evidence-archive) against scanner records and source files.
+
+On the 40 authored cases, enabling the option raises six additional warnings.
+Suspicious cases flagged rise from 6/16 to 12/16. Both configurations block
+2/24 benign cases. The default settings are unchanged.
+
+**بالعربية.** يضيف هذا الإصدار تحذيرات اختيارية لعناوين النظام بالعربية والإنجليزية
+وتحققًا موسّعًا من حزم الأدلة. عند تفعيل الخيار على مجموعة التطوير ارتفع الرصد
+من 6 إلى 12 حالة من أصل 16، وبقي الحظر الخاطئ حالتين من أصل 24.
 
 ### New in v2.9.1 — skill linting and evidence checks
 

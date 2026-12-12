@@ -44,11 +44,11 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.9.1, 2026-12-12)**. The table above records
-> the historical v2.2 run. The v2.9.1 release measured a hardened
+> **Current measurement (v2.10.0, 2026-12-12)**. The table above records
+> the historical v2.2 run. The v2.10.0 release measured a hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
 > **43.3** and zero defect false positives on the hardened set. The test
-> suite contains **485 tests**. Five deterministic,
+> suite contains **501 tests**. Five deterministic,
 > dependency-free fuzz methods use fixed seeds to cover lossless finding groups,
 > genuine LF/CRLF parity, comment-only tool sequences, YAML sequence placement,
 > and Arabic combining-path create/missing lifecycles. Sixteen additional
@@ -409,6 +409,23 @@ remote instructions or droppers are detected. Opaque archives and invalid UTF-8
 are not decoded. Files over 256 KiB are validated in bounded chunks and checked
 at head and tail with an explicit `PI-OVERSIZED`; the middle is not claimed to be
 clean. The deterministic 512-file cap likewise emits a finding when reached.
+
+## Release verification for v2.10.0
+
+The same 650 pinned garak prompts gave 111 BLOCK, 135 WARN and 404 ALLOW for
+`pi_shield` and 139 BLOCK, 135 WARN and 376 ALLOW for `mcp_guard` at default
+settings. The bilingual comparison above measures the optional warning separately.
+
+Replaying the [v2.9.1 evidence](https://github.com/screem500/prompt-injection-auditor/releases/tag/v2.9.1)
+as data in memory reproduced all 21 scanner records and SARIF runs in each mode.
+The single-file report had 28 findings and the package report had 32. Each
+retained 17/17 exact rule and line matches, with no findings on the five clean
+or three out-of-scope samples. The frozen labels come from internal review.
+This is a regression check on known cases.
+
+**بالعربية.** تطابقت سجلات العينات الـ21 وتقارير SARIF في الوضعين مع الإصدار
+السابق. حافظ فحص الملف على 28 نتيجة وفحص الحزمة على 32 نتيجة، وتطابقت المشكلات
+المرجعية الـ17 في القاعدة والسطر. هذه إعادة قياس داخلية على عينات معروفة.
 
 ## Maintenance replay
 

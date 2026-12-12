@@ -171,11 +171,13 @@ Step 5. Dependency inventory with the optional online check (entry 2.5).
 Step 6. SARIF export so all of the above lands in GitHub Code Scanning.
 
 
-SECTION 7. ITEMS TO VERIFY BEFORE THE NEXT RELEASE
+SECTION 7. ADVISORY REVIEW UPDATED 2026-12-12
 
-The README cites Flowise CVE-2026-40933 (CVSS 9.9); OWASP's Q1 2026 round-up anchors the actively exploited Flowise CustomMCP RCE to CVE-2025-59528. They may be two different issues; confirm both identifiers and which one the PI-MCP rule text means.
-Claude Code: the AST10 timeline lists CVE-2025-59536 (CVSS 8.7, already anchored in PI-AUTOLOAD-CONFIG) and a second one, CVE-2026-21852 (CVSS 5.3); consider adding the second.
-OpenClaw ClawJacked CVE-2026-28363 (CVSS 9.9, localhost WebSocket brute force) is a runtime bug, not a prompt weakness; it belongs in attack-patterns-2026.md as context, not as a rule.
+Flowise published separate advisories for [CVE-2025-59528](https://github.com/FlowiseAI/Flowise/security/advisories/GHSA-3gcm-f6qx-ff7p) and [CVE-2026-40933](https://github.com/FlowiseAI/Flowise/security/advisories/GHSA-c9gw-hvqq-f33r). The PI-MCP example in the README cites the latter.
+
+Claude Code also has separate advisories for [CVE-2025-59536](https://github.com/anthropics/claude-code/security/advisories/GHSA-4fgq-fpq9-mr3g) and [CVE-2026-21852](https://github.com/anthropics/claude-code/security/advisories/GHSA-jh7p-qr78-84p7).
+
+OpenClaw [CVE-2026-28363](https://github.com/openclaw/openclaw/security/advisories/GHSA-3c6h-g97w-fg78) concerns command allowlist validation in the runtime. Earlier versions of this note incorrectly attributed it to ClawJacked.
 
 
 SECTION 7B. ADDENDUM 2026-09-23 — WHAT LANDED IN v2.6.2

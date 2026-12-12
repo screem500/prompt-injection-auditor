@@ -125,13 +125,17 @@ Severity guide:
 
 ## Resources
 
+### Release verification
+- `check_evidence.py` — check a release archive without installing it. Use `--strict` for manifest, judgment and report consistency, or `--source-zip` with the matching GitHub source archive.
+
 ### scripts/
 - `pi_scan.py` — Static analyzer for system prompts and instruction files. No dependencies; Python 3.8+. Covers the prompt-level classes and the 2026 agent-runtime classes (`PI-MCP`, `PI-SANDBOX-BYPASS`, `PI-MEMORY`, `PI-SUPPLY-CHAIN`, `PI-AUTOLOAD-CONFIG`), English and Arabic. Outputs findings with line numbers, risk score, and optional JSON, Markdown, and SARIF reports.
 - `pi_shield.py` — Layered prompt-injection *defense* (v2.0): normalization, safe delimiting with closing-tag neutralization, scored detection, encoded-payload inspection, canary output check. v2.6.2 adds environment-variable-poisoning and concealment families plus `check_output_channels()` — exfiltration-markup detection on model output (query-bearing or protocol-relative markdown images). Use when the user wants to add input protection to an agent, not just audit it.
 - `mcp_guard.py` — MCP tool-response guard (v2.2): scans tool responses (JSON-aware, JSON-path findings) and tool definitions for indirect injection — special tokens, fake consent, tool-call manipulation, exfiltration channels, hidden channels, encoded and Arabic payloads. v2.6.2 adds environment-variable poisoning (Cursor CVE-2026-22708), memory-write instructions (English + Arabic), concealment/masquerade instructions, and protocol-relative markdown images; finding families shared with pi_shield count once per chunk at the highest weight. v2.6.3 hardens the guard after external review: JSON keys are scanned and sanitized, tool names are charset-reduced before entering the wrapper, hostile nesting fails over to plain-text scanning, decoded blobs re-cross the full pattern surface, and the markdown rules speak the full CommonMark destination grammar. v2.7.0 adds tool-definition pinning (`pin_tool_definitions` / `verify_tool_pins`, CLI `--pin-defs`/`--verify-defs`): SHA-256 pins captured at approval, re-verified on every connection, rug pulls (post-approval description/schema drift) alert with both digests. v2.8.8 adds shell-argument-breakout detection (a host/URL value with a shell separator or substitution and a command glued to it) and target-steering phrases (English + Arabic) — the tool-data → model → tool-argument → shell chain (OWASP MCP05). Use when auditing or hardening agents that ingest tool output.
 - `action_gate.py` — optional host-side authorization before the tool handler runs. Use the integration example in `README.md` to connect trusted application policy and confirmation to the tool dispatcher.
 - `mcp_catalog.py` — refreshes a host's MCP catalog against the existing tool pins when the list changes.
-- `eval_mcp_rag.py` — runs the bundled offline evaluation by source and language.
+- `eval_mcp_rag.py` — runs the offline evaluation by source and language. Compare the default run with `--warn-on-role-headers` to measure optional Arabic and English system heading warnings.
+- `evidence_integrity.py` and `evidence_reports.py` — verify corpus and source hashes and reconcile ordered scanner records with SARIF.
 - `skill_lint.py` — checks skill metadata, tool grants, local references, and package text. A `SKILL.md` argument audits one file; a directory argument audits all physical UTF-8 text files for `PI-EXTERNAL-INSTRUCTIONS`, `PI-DROPPER`, and `PI-OVERSIZED`, with English and Arabic coverage, safe traversal, and per-file SARIF locations. Nothing is executed or unpacked.
 - `normalization.py` — Arabic normalization (v2.1): diacritics, tatweel, letter forms. Used by pi_scan, pi_shield and mcp_guard.
 - `language_rules.py` — Arabic injection, context and runtime rules (v2.1+). Used by pi_scan and mcp_guard.
@@ -150,8 +154,11 @@ All suites run with `python -m unittest tests.<module>`. Run the full set after 
 - `test_shell_breakout.py` — 13 cases for the v2.8.8 shell-argument-breakout and target-steering family in mcp_guard: glued separators and substitutions, IP/URL/path forms, fullwidth folding, Arabic steering, JSON fields and tool definitions, plus benign look-alikes (prose semicolons, shell docs, query strings, install snippets) held at score 0.
 - `test_package_audit.py` — package-wide cases for external instructions, droppers, per-file SARIF, symlink/reparse safety, opaque input, oversized head/tail scanning, file limits, overwrite protection, and LF/CRLF parity.
 - `test_check_evidence.py` — checks the release evidence index and SARIF digests using synthetic archives.
+- `test_evidence_integrity.py` and `test_evidence_reports.py` — verify consistency checks for release archives and report data.
+- `test_eval_mcp_rag.py` — covers bilingual metrics and optional system header warnings.
 
 ### references/
+- `security-advisories.md` — primary sources and public records for the CVE identifiers cited in the project.
 - `attack-patterns.md` — Catalog of prompt-injection techniques (direct, indirect, encoding, exfiltration, multi-agent) with real-world examples. Read during Step 3.
 - `attack-patterns-2026.md` — The 2026 agent-runtime families (MCP tool poisoning, sandbox/allowlist bypass, persistent memory injection, slopsquatting) with verified CVE anchors. Read when auditing agents with tools, sandboxes, memory, or package installs.
 - `rule-inventory.md` — Index of the 18 pi_scan rule IDs plus the skill_lint package rules, with severity behavior and checklist mapping. Consult when reporting findings or adding rules.
