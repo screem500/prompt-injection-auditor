@@ -21,7 +21,7 @@ implemented inside the scanner:
    from the run output, never from memory (RELEASING.md step 7). On tag runs,
    the newest section must also carry the exact tag and a release date.
 
-5. Every SKILL-* rule emitted by skill_lint.py appears in the bilingual rule
+5. Every SKILL-* and PI-* rule emitted by skill_lint.py appears in the bilingual rule
    inventory, taxonomy mapping, and defense checklist (RELEASING.md step 5).
 
 If a check fails, the message lists the exact IDs or files, so the fix is
@@ -48,7 +48,7 @@ like rule IDs but are not, e.g. an example in a comment).
    الذاكرة (RELEASING.md الخطوة 7). وعند تشغيل وسم، يجب أن يحمل أحدث قسم
    الوسم نفسه وتاريخ الإصدار.
 
-5. كل قاعدة SKILL-* يصدرها skill_lint.py تظهر في جرد القواعد الثنائي وفي
+5. كل قاعدة من فئتي SKILL-* وPI-* يصدرها skill_lint.py تظهر في جرد القواعد الثنائي وفي
    taxonomy-mapping.md وdefense-checklist.md (RELEASING.md الخطوة 5).
 
 عند فشل فحص تُدرج الرسالة المعرّفات أو الملفات بالضبط، فيكون الإصلاح إما تعديل
@@ -152,6 +152,7 @@ class TestSkillRuleDocs(unittest.TestCase):
     def test_every_skill_rule_is_in_inventory_taxonomy_and_checklist(self):
         source = _read(os.path.join(SCRIPTS, "skill_lint.py"))
         ids = set(re.findall(r"\bSKILL-[A-Z][A-Z-]*[A-Z]\b", source))
+        ids.update(_ids_in(source))
         # These two IDs are composed dynamically as "SKILL-" + field.upper().
         ids.update(("SKILL-DESCRIPTION", "SKILL-COMPATIBILITY"))
         documents = {

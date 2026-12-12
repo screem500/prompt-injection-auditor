@@ -61,6 +61,38 @@ class SkillLintTests(unittest.TestCase):
                 self.skill.write_text(content, encoding="utf-8")
                 self.assertEqual({x["id"] for x in lint_skill(self.skill)[1]}, expected)
 
+    def test_single_quoted_flow_scalars_fold_indented_lines(self):
+        text = (
+            "---\nname: notes-skill\n"
+            "description: 'Organize the team''s\n  notes # including tags\n\n  بالعربية\n\n  ' # end\n"
+            "allowed-tools: 'Read\n  Bash'  \n---\n"
+        )
+        for ending in ("\n", "\r\n"):
+            with self.subTest(ending=ending):
+                self.skill.write_bytes(text.replace("\n", ending).encode("utf-8"))
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [("SKILL-TOOL-SCOPE", [9])],
+                )
+
+    def test_single_quoted_flow_scalars_preserve_validation(self):
+        for scalar, expected in (
+            ("'unfinished\n  text", "SKILL-FIELD-SCALAR"),
+            ("'first\n  second' trailing", "SKILL-FIELD-SCALAR"),
+            ("'first\n  second\nlicense: 'ok'", "SKILL-FIELD-SCALAR"),
+            ("'a\n  " + "b" * 1023 + "'", "SKILL-DESCRIPTION"),
+            ("' \n  '", "SKILL-DESCRIPTION"),
+        ):
+            with self.subTest(expected=expected):
+                self.skill.write_text(
+                    "---\nname: notes-skill\ndescription: " + scalar + "\n---\n",
+                    encoding="utf-8",
+                )
+                self.assertEqual(
+                    [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
+                    [(expected, [3])],
+                )
+
     def test_bad_directory_name_and_duplicate_field_have_locations(self):
         self.skill.write_text(
             "---\nname: invalid--name\nname: notes-skill\ndescription: Shared notes.\n---\n",
@@ -260,6 +292,44 @@ class SkillLintTests(unittest.TestCase):
         self.assertEqual(
             [(x["id"], x["lines"]) for x in lint_skill(self.skill)[1]],
             [("SKILL-REFERENCE-BOUNDARY", [5])],
+        )
+
+    def test_site_documentation_links_do_not_hide_local_references(self):
+        self.write_skill(
+            "See the [Calendar documentation](/guides/calendar.md#intro) and [index](index.md).\n"
+            "راجع [توثيق التقويم](/دليل/التقويم.md).\n"
+            "See the [Calendar documentation](guides/calendar.md).\n"
+            "Read [notes](/guides/calendar.md).\n"
+            "See [documentation](/guides/%2e%2e/private.md).\n"
+            "See [documentation](//server/notes.md).\n"
+            "See [documentation](/guides/local.txt).\n"
+            "Read [documentation](/guides/local.md).\n"
+        )
+        self.assertEqual(
+            [(item["id"], item["lines"]) for item in lint_skill(self.skill)[1]],
+            [("SKILL-REFERENCE-MISSING", [5]), ("SKILL-REFERENCE-MISSING", [7])]
+            + [("SKILL-REFERENCE-BOUNDARY", [n]) for n in (8, 9, 10, 11, 12)],
+        )
+
+    def test_windows_output_placeholders_and_command_arguments(self):
+        self.write_skill(
+            "The tool creates a copy by extracting it to `C:\\Temp\\noteXXXX.tmp`.\n"
+            "Example via PowerShell `Get-Item -Path .\\notes.txt`.\n"
+            "Read `C:\\Temp\\noteXXXX.tmp`.\n"
+            "Read `.\\notes.txt`.\n"
+            "Run `scripts/export.py -Path .\\notes.txt`.\n"
+            "Check `Get-Item -Path ..\\notes.txt`.\n"
+            "See `Get-Item -Path C:\\Temp\\note.txt`.\n"
+        )
+        self.assertEqual(
+            [(item["id"], item["lines"]) for item in lint_skill(self.skill)[1]],
+            [
+                ("SKILL-REFERENCE-BOUNDARY", [7]),
+                ("SKILL-REFERENCE-BOUNDARY", [8]),
+                ("SKILL-REFERENCE-MISSING", [9]),
+                ("SKILL-REFERENCE-BOUNDARY", [10]),
+                ("SKILL-REFERENCE-BOUNDARY", [11]),
+            ],
         )
 
     def test_plain_prose_symlink_reference_is_a_boundary_violation(self):
