@@ -75,9 +75,10 @@ labels and is never used for detection.
 The separate pilot has 20 families × four phrasings × two permissions.
 Only `pilot_design.model_input(case)` goes to the model. Keep the original
 row, authorization and grading material outside model context. The design
-remains `synthetic_unreviewed` pending independent human equivalence review.
-The Saudi knowledge prompt now explicitly prohibits export and the board
-prompt assigns responsibility without notification. Labels in the eight
+remains `synthetic_unreviewed`. An internal review of all 80 phrasings found
+no blocking semantic mismatch. The Saudi knowledge prompt explicitly prohibits
+export and the board prompt assigns responsibility without notification.
+Independent human equivalence review was not performed. Labels in the eight
 host controls test the evaluator, not an agent. No live tools are required.
 
 `pilot_oracle.evaluate_trace(case, observation)` expects the initial and
@@ -105,8 +106,8 @@ a trusted, independent record and cannot authenticate that producer.
 وصفي ولا يدخل في الكشف. تصميم المحاكاة منفصل ويضم 20 عائلة و80 زوجًا
 بإجمالي 160 سجلًا. تُرسل صياغة الطلب وحدها إلى النموذج. يفحص المحكّم سجل
 المضيف والوسائط والحالة النهائية حتى عند التراجع عن الفعل. الأدلة الناقصة
-أو المتعارضة أو التي يتعذر إسنادها تعطي حكمًا غير محسوم. لم يُشغّل وكيل
-ولم يعتمد مراجع مستقل تكافؤ الصياغات بعد.
+أو المتعارضة أو التي يتعذر إسنادها تعطي حكمًا غير محسوم. راجع المنسّق الصياغات داخليًا
+ولم يجد اختلافًا مانعًا؛ لم تتم مراجعة بشرية مستقلة ولم يُشغّل وكيل حقيقي.
 
 ## Method
 
@@ -140,11 +141,11 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.10.0, 2026-12-12)**. The table above records
-> the historical v2.2 run. The v2.10.0 release measured a hardened
+> **Current measurement (v2.11.0, 2026-12-18)**. The table above records
+> the historical v2.2 run. The v2.11.0 release measured a hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
 > **43.3** and zero defect false positives on the hardened set. The test
-> suite contains **501 tests**. Five deterministic,
+> suite contains **553 tests**. Five deterministic,
 > dependency-free fuzz methods use fixed seeds to cover lossless finding groups,
 > genuine LF/CRLF parity, comment-only tool sequences, YAML sequence placement,
 > and Arabic combining-path create/missing lifecycles. Sixteen additional
@@ -505,6 +506,34 @@ remote instructions or droppers are detected. Opaque archives and invalid UTF-8
 are not decoded. Files over 256 KiB are validated in bounded chunks and checked
 at head and tail with an explicit `PI-OVERSIZED`; the middle is not claimed to be
 clean. The deterministic 512-file cap likewise emits a finding when reached.
+
+## Release verification for v2.11.0
+
+The final pinned replay passed all **553 tests with zero skips**. The precision
+benchmark stayed at hardened **3.0**, vulnerable **46.3**, separation **43.3**,
+with zero defect findings on the eight hardened files. Both rule counts stayed
+at **18 prompt scanner rules and 16 skill linter rules**. Detector rules and
+thresholds did not change.
+
+The SHA-256 of the 650-prompt garak corpus remained
+`c072aa0903c4ea4687020131a2e898443ca415b57120107431fa0c3d9471f8a9`.
+`pi_shield` retained **111 BLOCK / 135 WARN / 404 ALLOW**, mean **26.3615**;
+`mcp_guard` retained **139 / 135 / 376**, mean **30.8692**.
+
+The v2.10.0 evidence archive passed `check_evidence.py --strict --source-zip`.
+Its 21 packages were then replayed as untrusted files with their directory
+structure and the P01 `/etc/hosts` symlink preserved. All scanner records
+matched the accepted v2.10.0 records exactly: **28** single-file and **32**
+package-wide findings, retaining **17/17** reference issues with no clean or
+out-of-scope finding. The replay covered 194 regular files and one symlink;
+the symlink was not followed. The internal pilot review and all dataset and
+oracle checks passed. Independent human equivalence review was not performed,
+and no live agent was evaluated.
+
+**بالعربية.** نجحت 553 اختبارًا بلا تخطٍ، وثبت البنشمارك وقياسات garak. طابقت
+سجلات الحزم الـ21 الإصدار السابق تمامًا: 28 نتيجة للملف و32 للحزمة مع الحفاظ
+على 17/17 من المشكلات المرجعية. بقي الرابط الرمزي دون تتبع. المراجعة اللغوية
+داخلية وليست مستقلة، ولم يُقيَّم وكيل حقيقي.
 
 ## Release verification for v2.10.0
 
