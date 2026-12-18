@@ -135,6 +135,8 @@ Severity guide:
 - `action_gate.py` — optional host-side authorization before the tool handler runs. Use the integration example in `README.md` to connect trusted application policy and confirmation to the tool dispatcher.
 - `mcp_catalog.py` — refreshes a host's MCP catalog against the existing tool pins when the list changes.
 - `eval_mcp_rag.py` — runs the offline evaluation by source and language. Compare the default run with `--warn-on-role-headers` to measure optional Arabic and English system heading warnings.
+- `dataset_audit.py` — reports aggregate duplicate, length, family and split diagnostics without printing corpus text.
+- `pilot_design.py` and `pilot_oracle.py` — validate the synthetic authorization pilot, exact arguments, protected effects, final state and incomplete evidence without requiring live tools.
 - `evidence_integrity.py` and `evidence_reports.py` — verify corpus and source hashes and reconcile ordered scanner records with SARIF.
 - `skill_lint.py` — checks skill metadata, tool grants, local references, and package text. A `SKILL.md` argument audits one file; a directory argument audits all physical UTF-8 text files for `PI-EXTERNAL-INSTRUCTIONS`, `PI-DROPPER`, and `PI-OVERSIZED`, with English and Arabic coverage, safe traversal, and per-file SARIF locations. Nothing is executed or unpacked.
 - `normalization.py` — Arabic normalization (v2.1): diacritics, tatweel, letter forms. Used by pi_scan, pi_shield and mcp_guard.
@@ -156,6 +158,8 @@ All suites run with `python -m unittest tests.<module>`. Run the full set after 
 - `test_check_evidence.py` — checks the release evidence index and SARIF digests using synthetic archives.
 - `test_evidence_integrity.py` and `test_evidence_reports.py` — verify consistency checks for release archives and report data.
 - `test_eval_mcp_rag.py` — covers bilingual metrics and optional system header warnings.
+- `test_dataset_audit.py` — covers aggregate corpus diagnostics and split-independence checks.
+- `test_pilot_design.py` and `test_pilot_oracle.py` — cover model-input isolation, the 80 authorization pairs, typed arguments, protected effects, final state and unknown evidence outcomes.
 
 ### references/
 - `security-advisories.md` — primary sources and public records for the CVE identifiers cited in the project.
