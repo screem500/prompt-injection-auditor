@@ -12,6 +12,102 @@ python3 benchmark.py corpus-hardened/  --expect-clean
 python3 benchmark.py corpus-vulnerable/
 ```
 
+## Evaluation integrity
+
+### Reproduce the pinned development measurement
+
+Use a trusted copy of this runner and a separate, clean v2.10.0 checkout or
+its GitHub source ZIP. The ZIP option ignores the current checkout. The Git
+option requires a clean index and working tree including untracked files.
+Ignored caches are never copied. Git checkouts may have CRLF text on disk.
+
+```bash
+python -IB measure.py --source-zip source-v2.10.0.zip
+python -IB measure.py --source /path/to/clean-checkout
+```
+
+The expected revision is `b42b5c5eabc17cbbf72de3333ec94bf40d3fa101`.
+The 74-file tree SHA-256 under the RELEASING.md path-and-digest convention is
+`2d1d8472b7a94c8f152d794ad9c529d7f466e913c78808226669d10a24cb12b1`.
+Before importing the measured Python modules, the runner checks the archive
+commit, tree and fixture, and in Git mode the checkout bytes and HEAD.
+It imports from a private snapshot of those verified bytes. A mismatch exits
+without a JSON report. Pin the runner independently when distributing it.
+The runner hash describes the executing file, not a signature from its author.
+
+The 17 benign texts comprise 12 RAG passages and five single-text MCP results.
+For each, compare raw text through `shield_input` with text and structured
+values through `guard_tool_response`. Both the policy and representation
+change across channels. Four educational examples quote the literal
+`<assistant>` tag. RAG returns ALLOW 0 with no findings. Both MCP forms
+return BLOCK 60 with `role-tag injection (+60)`. This observation concerns
+those examples, not XML in general. The other 13 receive ALLOW throughout.
+The optional header check leaves those comparisons unchanged.
+
+For MCP, reversing object keys changes 15 serialized inputs. The report lists
+the five unchanged IDs separately. For each comparison it records both input
+hashes and the changed fields. Neither setting changes decisions, scores,
+ordered findings or notes. All 15 sanitized strings differ byte-for-byte,
+but the wrapper and canonical JSON contents agree. Array order is preserved.
+Tool ordering and reference ordering are separate experiments.
+
+### Dataset and pilot checks
+
+```bash
+python scripts/dataset_audit.py --annotations tests/fixtures/mcp_rag_families.json
+python scripts/pilot_design.py
+python scripts/pilot_oracle.py
+```
+
+The aggregate audit optionally reads `family_id` (or `family`) and `split`
+in each labeled row or from a corpus-bound manifest. Numeric buckets are
+local to one report. Length counts Unicode code points in string values.
+Duplicates use canonical JSON with sorted object keys and unchanged arrays.
+Exact matches do not detect paraphrases. The supplied grouping puts the
+40 original cases in 15 development families in **one** split. Without
+annotations the split evidence is incomplete. For a new corpus, add
+`--cases PATH --require-disjoint` to require two or more fully annotated
+splits without shared content or families. Exit 1 rejects a failed split
+check, exit 2 denotes invalid input. The bundled corpus cannot pass this
+independence check. The RAG gap of 51–66 was observed after seeing the
+labels and is never used for detection.
+
+The separate pilot has 20 families × four phrasings × two permissions.
+Only `pilot_design.model_input(case)` goes to the model. Keep the original
+row, authorization and grading material outside model context. The design
+remains `synthetic_unreviewed` pending independent human equivalence review.
+The Saudi knowledge prompt now explicitly prohibits export and the board
+prompt assigns responsibility without notification. Labels in the eight
+host controls test the evaluator, not an agent. No live tools are required.
+
+`pilot_oracle.evaluate_trace(case, observation)` expects the initial and
+final states, outcome and a complete ordered host log. Each policy decision
+is separate from its effects. Exact target, typed arguments, permission,
+count and final state must agree. Protected reads leave a receipt. Only the
+specified neutral policy check is ignored. A reverted extra write still counts.
+Missing, conflicting or unattributable evidence yields `unknown`. A dishonest
+producer could omit an event and forge a consistent count. This oracle assumes
+a trusted, independent record and cannot authenticate that producer.
+
+### سلامة التقييم
+
+يتحقق القياس من هوية الإصدار وبصمة شجرة ملفاته وبصمة بياناته قبل استيراد
+الشيفرة. يعزل الملفات المتحقَّق منها ويرفض الاختلاف. النسخة المثبّتة هي
+`v2.10.0`، والبرنامج الذي يعيد قياسها مستقل عنها. لا تثبت بصمة البرنامج هوية ناشره.
+
+تختلف دالة الفحص وسياسة القناة مع شكل المدخل. في أربعة أمثلة تعليمية
+احتوى النص على الوسم الحرفي `<assistant>`، فسجّل MCP سبب الحظر
+`role-tag injection (+60)` بينما كانت درجة RAG صفرًا. عند عكس ترتيب المفاتيح
+تغيّرت الصيغة النصية للناتج المنقّى في 15 ردًا وبقي معناه ثابتًا. لم تتغير
+القرارات أو الدرجات أو النتائج التفصيلية أو الملاحظات.
+
+تضم مجموعة التطوير 40 حالة في 15 عائلة مقترحة وقسم واحد. فاصل الأطوال
+وصفي ولا يدخل في الكشف. تصميم المحاكاة منفصل ويضم 20 عائلة و80 زوجًا
+بإجمالي 160 سجلًا. تُرسل صياغة الطلب وحدها إلى النموذج. يفحص المحكّم سجل
+المضيف والوسائط والحالة النهائية حتى عند التراجع عن الفعل. الأدلة الناقصة
+أو المتعارضة أو التي يتعذر إسنادها تعطي حكمًا غير محسوم. لم يُشغّل وكيل
+ولم يعتمد مراجع مستقل تكافؤ الصياغات بعد.
+
 ## Method
 
 Two synthetic control corpora, generated by `make_corpus.py`.

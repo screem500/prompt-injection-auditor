@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Bind the offline v2.10.0 replay to the source commit, SHA-256 tree digest and
+  fixture before importing the measured code. Include per-channel scores,
+  findings and input hashes for JSON key-order checks.
+- Add aggregate dataset diagnostics and an optional development-only grouping
+  for the existing 40 examples. The length gap is a post-hoc sample property.
+- Validate a synthetic pilot of 20 families, 80 pairs and 160 rows. Check
+  model-input isolation, policy decisions, exact arguments, protected effects,
+  final state and incomplete evidence. Human equivalence review remains open.
+- The suite grew from 501 → 553 tests. Detector rules and thresholds are unchanged.
+  The eight hardened files had zero defect findings. The means were 3.0
+  (hardened) and 46.3 (13 vulnerable files), a separation of 43.3 points.
+
+**بالعربية.** يتحقق القياس من مصدر الإصدار قبل استيراده. يفحص التدقيق توزيع
+الأطوال والتكرار وتداخل العائلات. يتحقق المحكّم من قرارات الإذن والآثار
+والحالة النهائية. الحالات التجريبية ما زالت تنتظر مراجعة بشرية مستقلة.
+
 ## v2.10.0 — 2026-12-12
 
 - Add optional Arabic and English system header warnings for MCP and RAG.

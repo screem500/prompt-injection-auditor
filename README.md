@@ -101,6 +101,24 @@ The second command enables warnings for standalone system headings in Arabic and
 
 يرصد الأمر الثاني عناوين النظام المنفصلة بالعربية والإنجليزية. لتفعيل الخيار برمجيًا، مرّر `warn_on_role_headers=True` إلى `shield_input` أو `guard_tool_response`. يرفع العنوان الدرجة إلى حد التحذير عند الحاجة، وقد تظهر عناوين مشابهة في وثائق سليمة.
 
+### Check evaluation integrity
+
+```bash
+python -IB measure.py --source-zip source-v2.10.0.zip
+python scripts/dataset_audit.py --annotations tests/fixtures/mcp_rag_families.json
+python scripts/pilot_design.py
+python scripts/pilot_oracle.py
+```
+
+Use a trusted runner and the [v2.10.0 source ZIP](https://github.com/screem500/prompt-injection-auditor/archive/b42b5c5eabc17cbbf72de3333ec94bf40d3fa101.zip).
+The replay checks the historical detector. The other commands audit development
+data and synthetic controls locally. See [evaluation integrity](VALIDATION.md#evaluation-integrity)
+for source checks, interpretation and current limits.
+
+**بالعربية.** يُعاد القياس على أرشيف المصدر المثبّت للإصدار السابق، وتفحص
+الأوامر الأخرى بيانات التطوير وأمثلة التحكيم. لا يتطلب ذلك تشغيل وكيل.
+راجع [حدود القياس](VALIDATION.md#evaluation-integrity).
+
 ### Verify a release evidence archive
 
 ```bash
