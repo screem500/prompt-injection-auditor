@@ -8,6 +8,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import warnings
 
 from scripts.skill_lint import MAX_SKILL_BYTES, lint_skill
 
@@ -50,6 +51,23 @@ class SkillLintTests(unittest.TestCase):
         self.assertEqual(path, self.skill)
         self.assertEqual(findings, [])
         self.assertEqual(lint_skill(self.skill)[1], [])
+
+    def test_reserved_windows_references_on_every_host(self):
+        for value in ("NUL.md", "docs/CoN.txt", "aux/notes.md", "refs/LPT2/report.md"):
+            with self.subTest(value=value), warnings.catch_warnings():
+                warnings.simplefilter("error", DeprecationWarning)
+                self.write_skill("[See](%s)\n" % value)
+                findings = lint_skill(self.skill)[1]
+                self.assertEqual([f["id"] for f in findings], ["SKILL-REFERENCE-BOUNDARY"])
+
+    def test_reserved_name_prefixes_in_valid_references(self):
+        folder = self.root / "auxiliary"
+        folder.mkdir()
+        (folder / "console.md").write_text("notes", encoding="utf-8")
+        self.write_skill("[Notes](auxiliary/console.md)\n")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            self.assertEqual(lint_skill(self.skill)[1], [])
 
     def test_empty_or_incomplete_frontmatter_is_reported(self):
         for content, expected in (
