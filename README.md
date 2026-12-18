@@ -220,12 +220,16 @@ A hardened prompt (hierarchy + non-disclosure + delimiters) scores **0/100 — H
 prompt-injection-auditor/
 ├── SKILL.md                        # 5-step audit methodology + ethics guardrails (v2.2.0)
 ├── check_evidence.py               # Verify evidence archives and optional source ZIPs
+├── measure.py                      # Replay the pinned v2.10.0 source in isolation
 ├── scripts/
 │   ├── pi_scan.py                  # Zero-dependency static analyzer (18 rule IDs — see references/rule-inventory.md)
 │   ├── pi_shield.py                # v2.0: layered input defense (5 layers, scored decisions)
 │   ├── mcp_guard.py                # v2.2: MCP tool-response guard (JSON-aware)
 │   ├── mcp_catalog.py              # Lifecycle verification of pinned MCP tool lists
 │   ├── eval_mcp_rag.py             # Bilingual offline evaluation of detector decisions
+│   ├── dataset_audit.py            # Aggregate duplicates, lengths and split overlap
+│   ├── pilot_design.py             # Check paired tasks and isolate model input
+│   ├── pilot_oracle.py             # Compare host decisions, effects and final state
 │   ├── evidence_integrity.py       # Manifest, judgment and source hashes
 │   ├── evidence_reports.py         # Reconcile scanner records with SARIF
 │   ├── skill_lint.py               # Static checks for SKILL.md packages
@@ -247,7 +251,7 @@ prompt-injection-auditor/
 │   └── test_package_audit.py       # Package-wide content, traversal, limits, and SARIF tests (v2.9.0)
 ├── check_redactions.py            # pre-publish sweep: private paths, emails, live-looking credentials (v2.6.1)
 ├── RELEASING.md                   # additive-only policy + release gate (English + Arabic, v2.6)
-├── .github/workflows/tests.yml    # CI: full suite (Linux + Windows, py3.8–3.12) + benchmark/redaction gate (v2.6)
+├── .github/workflows/tests.yml    # CI on Linux and Windows, Python 3.8, 3.10 and 3.12–3.15
 ├── VALIDATION.md                  # precision measurement: method, results, limits
 └── references/
     ├── attack-patterns.md          # Direct / indirect / encoding / exfiltration / multi-agent
@@ -268,6 +272,20 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### New in v2.11.0 — evaluation integrity and Python 3.15 compatibility
+
+[Reproduce the baseline](#check-evaluation-integrity) from a verified source,
+audit a dataset for shared families across splits and check whether a simulated
+host enforced the exact scope of a request. The 20 synthetic families still
+await independent human review. No agent performance is claimed.
+The skill linter checks Windows reserved names on all supported platforms,
+including Python 3.15.
+
+**بالعربية.** يتحقق القياس من المصدر قبل التشغيل، ويكشف التدقيق تداخل العائلات
+بين مجموعات البيانات. يفحص المحكّم قرار الإذن والفعل المنفّذ والحالة النهائية.
+تنتظر العائلات العشرون مراجعة بشرية مستقلة. يعمل فحص أسماء Windows المحجوزة
+على لينكس وويندوز مع Python 3.15.
 
 ### New in v2.10.0 — bilingual warnings and evidence verification
 

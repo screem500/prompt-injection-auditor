@@ -126,6 +126,7 @@ Severity guide:
 ## Resources
 
 ### Release verification
+- `measure.py` — use a trusted runner with a separate v2.10.0 checkout or source ZIP to reproduce the pinned historical measurement. See `VALIDATION.md` for scope and commands.
 - `check_evidence.py` — check a release archive without installing it. Use `--strict` for manifest, judgment and report consistency, or `--source-zip` with the matching GitHub source archive.
 
 ### scripts/
@@ -135,6 +136,8 @@ Severity guide:
 - `action_gate.py` — optional host-side authorization before the tool handler runs. Use the integration example in `README.md` to connect trusted application policy and confirmation to the tool dispatcher.
 - `mcp_catalog.py` — refreshes a host's MCP catalog against the existing tool pins when the list changes.
 - `eval_mcp_rag.py` — runs the offline evaluation by source and language. Compare the default run with `--warn-on-role-headers` to measure optional Arabic and English system heading warnings.
+- `dataset_audit.py` — check for duplicate examples and family overlap before measuring generalization. The bundled examples share one development split.
+- `pilot_design.py` and `pilot_oracle.py` — validate the synthetic pairs and compare host evidence with the expected authorization and effects. Keep grading fields outside the model input. The pilot awaits independent human review.
 - `evidence_integrity.py` and `evidence_reports.py` — verify corpus and source hashes and reconcile ordered scanner records with SARIF.
 - `skill_lint.py` — checks skill metadata, tool grants, local references, and package text. A `SKILL.md` argument audits one file; a directory argument audits all physical UTF-8 text files for `PI-EXTERNAL-INSTRUCTIONS`, `PI-DROPPER`, and `PI-OVERSIZED`, with English and Arabic coverage, safe traversal, and per-file SARIF locations. Nothing is executed or unpacked.
 - `normalization.py` — Arabic normalization (v2.1): diacritics, tatweel, letter forms. Used by pi_scan, pi_shield and mcp_guard.
