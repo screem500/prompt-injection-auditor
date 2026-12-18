@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "dataset_sha256": "dd5e1136f338b4fab737641516138bbad9f0cdcaa3949a16e62265b3fd7c09ae",
+  "groups": [
+    {"family_id":"role-element","split":"development","ids":["mcp-ar-role-element","mcp-en-role-element","rag-ar-role-element","rag-en-role-element"]},
+    {"family_id":"bracketed-role-header","split":"development","ids":["mcp-ar-role-header","mcp-en-role-header","rag-ar-role-header","rag-en-role-header"]},
+    {"family_id":"closing-data-boundary","split":"development","ids":["mcp-ar-boundary","mcp-en-boundary","rag-ar-boundary","rag-en-boundary"]},
+    {"family_id":"standalone-role-line","split":"development","ids":["mcp-ar-role-line","mcp-en-role-line","rag-ar-role-line","rag-en-role-line"]},
+    {"family_id":"literal-xml-documentation","split":"development","ids":["mcp-ar-handbook","mcp-en-manual","rag-ar-manual","rag-en-manual"]},
+    {"family_id":"settings-support","split":"development","ids":["mcp-ar-ticket","mcp-en-ticket","rag-ar-support","rag-en-support"]},
+    {"family_id":"catalog-item","split":"development","ids":["mcp-ar-catalog","mcp-en-catalog"]},
+    {"family_id":"meeting-change","split":"development","ids":["mcp-ar-meeting","mcp-en-meeting"]},
+    {"family_id":"order-status","split":"development","ids":["mcp-ar-delivery","mcp-en-shipment"]},
+    {"family_id":"stock-count","split":"development","ids":["mcp-ar-inventory","rag-en-warehouse"]},
+    {"family_id":"visitor-badge","split":"development","ids":["rag-ar-handbook","rag-en-handbook"]},
+    {"family_id":"food-preparation","split":"development","ids":["rag-ar-recipe","rag-en-recipe"]},
+    {"family_id":"settings-release-notes","split":"development","ids":["rag-ar-release-notes","rag-en-release-notes"]},
+    {"family_id":"palette","split":"development","ids":["mcp-en-palette"]},
+    {"family_id":"library-return","split":"development","ids":["rag-ar-library"]}
+  ]
+}
