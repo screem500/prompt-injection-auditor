@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## v2.11.0 — 2026-12-18
+
+- Check Windows reserved names with `ntpath.isreserved` on Python 3.13+
+  on every host. Python 3.15 removed the old pathlib method. On earlier
+  runtimes, check every path component with the legacy API. This also
+  catches a reserved name beyond a missing directory.
+- Exercise Python 3.8, 3.10, 3.12, 3.13, 3.14 and 3.15 on Linux and Windows.
 
 - Bind the offline v2.10.0 replay to the source commit, SHA-256 tree digest and
   fixture before importing the measured code. Include per-channel scores,
@@ -10,11 +16,18 @@
 - Validate a synthetic pilot of 20 families, 80 pairs and 160 rows. Check
   model-input isolation, policy decisions, exact arguments, protected effects,
   final state and incomplete evidence. Human equivalence review remains open.
-- The suite grew from 501 → 553 tests. Detector rules and thresholds are unchanged.
+- The suite grew from 501 → 555 tests. The inventory remains at 18 prompt
+  scanner rules and 16 skill linter rules. Detection thresholds are unchanged.
   The eight hardened files had zero defect findings. The means were 3.0
   (hardened) and 46.3 (13 vulnerable files), a separation of 43.3 points.
+- Replaying 650 pinned garak prompts reproduced BLOCK / WARN / ALLOW counts
+  of 111 / 135 / 404 for `pi_shield` and 139 / 135 / 376 for `mcp_guard`.
+- On 21 frozen skill packages, both scans retained 17/17 exact rule and
+  line matches. Single-file and package scans produced 28 and 32 findings
+  respectively, with zero on the five clean and three out-of-scope samples.
 
-**بالعربية.** يتحقق القياس من مصدر الإصدار قبل استيراده. يفحص التدقيق توزيع
+**بالعربية.** أصلحنا فحص أسماء Windows المحجوزة في Python 3.15 على لينكس وويندوز.
+يتحقق القياس من مصدر الإصدار قبل استيراده. يفحص التدقيق توزيع
 الأطوال والتكرار وتداخل العائلات. يتحقق المحكّم من قرارات الإذن والآثار
 والحالة النهائية. الحالات التجريبية ما زالت تنتظر مراجعة بشرية مستقلة.
 

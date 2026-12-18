@@ -20,7 +20,7 @@ Every document that exists in English keeps existing. Arabic is added as a twin 
 
 The gate
 
-Step 1. Continuous integration is green on the full matrix (Linux and Windows, Python 3.8 to 3.12) as defined in .github/workflows/tests.yml. Local runs do not count.
+Step 1. Continuous integration is green on the full matrix (Linux and Windows, Python 3.8, 3.10, 3.12, 3.13, 3.14 and 3.15) as defined in .github/workflows/tests.yml. Local runs do not count.
 
 Step 2. tests/test_docs_sync.py passes: rule-inventory.md lists exactly the rule IDs the scanner emits, every Arabic twin covers the same rule IDs as its English base, and SKILL.md names only files that exist.
 
@@ -65,7 +65,7 @@ Step 9. Tag. If anything is found after tagging, bump the patch version and go b
 
 البوابة
 
-الخطوة 1. التكامل المستمر أخضر على المصفوفة الكاملة (لينكس وويندوز، بايثون 3.8 إلى 3.12) كما هي معرّفة في .github/workflows/tests.yml. التشغيل المحلي لا يُحتسب.
+الخطوة 1. التكامل المستمر أخضر على المصفوفة الكاملة (لينكس وويندوز، بايثون 3.8 و3.10 و3.12 و3.13 و3.14 و3.15) كما هي معرّفة في .github/workflows/tests.yml. التشغيل المحلي لا يُحتسب.
 
 الخطوة 2. اجتياز tests/test_docs_sync.py: يذكر rule-inventory.md بالضبط معرّفات القواعد التي يصدرها الفاحص، وكل توأم عربي يغطي نفس معرّفات القواعد التي يغطيها أصله الإنجليزي، ولا يذكر SKILL.md إلا ملفات موجودة.
 
