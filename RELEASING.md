@@ -42,6 +42,71 @@ Step 8. CVE anchors are checked one by one. Each links to an advisory. When two 
 
 Step 9. Tag. If anything is found after tagging, bump the patch version and go back to Step 1; tags are never moved or deleted.
 
+## Verify releases
+
+Wait for the tag's full test matrix and release gate to pass. Confirm
+**Enable release immutability** under Settings → General → Releases.
+For stable releases after v2.11.0, create a **draft** against the tested
+tag. Attach exactly `skill-lint-evidence-vX.Y.Z.skill` and `SHA256SUMS.txt`.
+The checksum file must contain the lowercase SHA-256 of the bundle,
+two spaces, the bundle basename and a single LF. Keep a copy of the
+digest outside the release.
+
+### Before publication
+
+Use a trusted checkout of this project with Bash, GitHub CLI, jq and
+Python 3. Set `TAG` to the stable tag, `COMMIT` to the full SHA from the
+successful build and `DRAFT_ID` to the numeric GitHub release ID.
+The commands below read GitHub and write only to a new local directory.
+
+```bash
+(
+  set -euo pipefail
+  export GH_REPO=screem500/prompt-injection-auditor
+  [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+  [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
+  [[ "$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" == "$COMMIT" ]]
+  dir=$(mktemp -d)
+  gh api "repos/$GH_REPO/releases/$DRAFT_ID" > "$dir/release.json"
+  gh api "repos/$GH_REPO/zipball/$COMMIT" > "$dir/source.zip"
+  for name in SHA256SUMS.txt "skill-lint-evidence-$TAG.skill"; do
+    id=$(jq -er --arg n "$name" '.assets[] | select(.name == $n) | .id' "$dir/release.json")
+    [[ "$id" =~ ^[0-9]+$ ]]
+    gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$id" > "$dir/$name"
+  done
+  python3 verify_release.py --draft --tag "$TAG" --commit "$COMMIT" \
+    --release-json "$dir/release.json" --source-zip "$dir/source.zip" --assets-dir "$dir"
+)
+```
+
+Stop on any error. Recheck after every change to the draft. Publish the
+same draft only after the check passes. Publishing locks the assets and
+tag and generates a GitHub release attestation. The title and notes
+remain editable. [GitHub's immutable release guide](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+
+### After publication
+
+Check the **Immutable** label and the [Verify release workflow](.github/workflows/verify-release.yml).
+It resolves the tag again, downloads both files and a source ZIP on a
+fresh runner, and runs `verify_release.py` without draft or legacy flags.
+The verifier compares both asset sizes and SHA-256 digests against the
+GitHub REST response. It checks the checksum line, evidence, source ZIP
+commit and tree. The workflow also runs `gh release verify` and
+`gh release verify-asset` for both uploaded files. GitHub generates the
+source ZIP on demand, so it is checked separately.
+
+If publication did not trigger a run (for example, a workflow published
+using `GITHUB_TOKEN`), use **Actions → Verify release → Run workflow**
+on `main` with the tag and full tested commit. Retry unavailable downloads
+or pending attestations. Treat a mismatch as a failed release and follow
+Step 9. A green draft check alone never verifies publication.
+
+Pull requests changing the verifier replay v2.11.0 against its pinned
+commit and bundle digest. Manual runs with that exact pair use the same
+historical check. This release predates immutability and has no immutable
+attestation. The offline `--allow-legacy` option only permits mutable
+metadata through v2.11.0. The publication event never uses this option.
+
 
 بوابة الإصدار لمشروع prompt-injection-auditor
 
@@ -86,3 +151,28 @@ Step 9. Tag. If anything is found after tagging, bump the patch version and go b
 الخطوة 8. مراسي CVE تُفحص واحداً واحداً. كل منها يرتبط بتنبيه أمني. وعند وجود معرّفين لمشكلة واحدة يُذكر الاثنان مع ملاحظة.
 
 الخطوة 9. الوسم. إذا ظهر أي شيء بعد الوسم، يُرفع رقم الإصدار الترقيعي ويُعاد من الخطوة 1؛ الوسوم لا تُنقل ولا تُحذف أبداً.
+
+## التحقق من الإصدارات
+
+بعد نجاح فحوص الوسم، تأكد من تفعيل **Enable release immutability** في إعدادات
+المستودع. أنشئ مسودة للإصدار المستقر على الوسم المختبر. أرفق حزمة
+`skill-lint-evidence-vX.Y.Z.skill` وملف `SHA256SUMS.txt` فقط. اكتب بصمة
+الحزمة بحروف صغيرة ثم مسافتين واسم الملف ونهاية سطر LF واحدة. احتفظ
+بنسخة مستقلة من البصمة.
+
+شغّل [أوامر فحص المسودة](#before-publication) من نسخة موثوقة بعد ضبط
+`TAG` للوسم و`COMMIT` لمعرّف الالتزام الكامل من البناء الناجح و`DRAFT_ID`
+لرقم المسودة. تفحص الأوامر المرفقين بعد تنزيلهما، وتقارن حجميهما وبصمتيهما
+ببيانات GitHub وتطابق الأدلة مع شجرة المصدر. أعد الفحص بعد أي تعديل.
+انشر المسودة نفسها بعد نجاح الفحص. يقفل GitHub الوسم والمرفقات عند النشر
+ويُصدر شهادة للإصدار، ويبقى العنوان ونص الملاحظات قابلين للتعديل.
+
+تحقق بعد النشر من علامة **Immutable** ونجاح مسار **Verify release**.
+ينزّل المسار المرفقات مجددًا ويتحقق من الشهادة والملفين ويطابق أرشيف
+المصدر بصورة منفصلة. إذا لم يبدأ المسار تلقائيًا، شغّله من **Actions**
+على الفرع `main` بالوسم ومعرّف الالتزام المختبر. أعد المحاولة عند تعذّر
+التنزيل أو تأخر الشهادة. عند اختلاف البصمات اتبع الخطوة 9.
+
+يستخدم فحص طلبات السحب الإصدار التاريخي v2.11.0 مع تثبيت معرّف الالتزام
+وبصمة الحزمة. هذا الفحص لا يشهد بأن الإصدار القديم محمي. لا يستخدم مسار
+النشر الاستثناء `--allow-legacy`، ويقتصر قبوله محليًا على الإصدارات حتى v2.11.0.

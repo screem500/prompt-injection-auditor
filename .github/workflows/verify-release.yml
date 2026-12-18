@@ -1,0 +1,108 @@
+name: Verify release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag (vX.Y.Z)
+        required: true
+        type: string
+      commit:
+        description: Full commit SHA from the tested build
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/verify-release.yml
+      - verify_release.py
+      - check_evidence.py
+      - scripts/evidence_*.py
+      - tests/test_verify_release.py
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  verify:
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      EXPECTED: ${{ inputs.commit || github.sha }}
+      LEGACY_SHA: e26770ac9889ad3a151d6a06672860a91caa44b9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.sha }}
+          persist-credentials: false
+
+      - name: Select a stable release or the pinned historical test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            TAG=v2.11.0
+            EXPECTED="$LEGACY_SHA"
+          fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$EXPECTED" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          mode=immutable
+          if [[ "$GITHUB_EVENT_NAME" != release && "$TAG" == v2.11.0 && "$EXPECTED" == "$LEGACY_SHA" ]]; then
+            mode=historical
+          fi
+          printf 'TAG=%s\nEXPECTED=%s\nMODE=%s\n' "$TAG" "$EXPECTED" "$mode" >> "$GITHUB_ENV"
+
+      - name: Resolve the tag and download fresh assets and source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir assets
+          resolved=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+          if [[ "$resolved" != "$EXPECTED" ]]; then
+            echo "::error::Tag does not resolve to the expected commit"
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > release.json
+          gh release download "$TAG" --dir assets --pattern SHA256SUMS.txt --pattern "skill-lint-evidence-$TAG.skill"
+          gh api "repos/$GH_REPO/zipball/$EXPECTED" > source.zip
+
+      - name: Check both digests, checksum entry, evidence and source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$MODE" == historical ]]; then
+            echo "Historical replay only. No immutable release attestation."
+            echo "a32b8fde48a8cb0fe636a329b719feecc70f3c1047a1ebea06fd6314cc9a352f  $RUNNER_TEMP/assets/skill-lint-evidence-v2.11.0.skill" | sha256sum --check
+            args+=(--allow-legacy)
+          fi
+          python3 verify_release.py --tag "$TAG" --commit "$EXPECTED" \
+            --source-zip "$RUNNER_TEMP/source.zip" --assets-dir "$RUNNER_TEMP/assets" \
+            --release-json "$RUNNER_TEMP/release.json" "${args[@]}"
+
+      - name: Verify the GitHub release attestation and both uploaded assets
+        if: github.event_name == 'release' || env.MODE != 'historical'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/assets"
+          # GitHub may still be generating the attestation at publication time.
+          for delay in 0 10 30 60; do
+            sleep "$delay"
+            if gh release verify "$TAG" &&
+               gh release verify-asset "$TAG" SHA256SUMS.txt &&
+               gh release verify-asset "$TAG" "skill-lint-evidence-$TAG.skill"; then
+              exit 0
+            fi
+          done
+          echo "::error::Could not verify the release attestation and both assets"
+          exit 1
