@@ -13,12 +13,24 @@ import argparse
 import codecs
 import json
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 import re
 import stat
 import sys
 import unicodedata
 from urllib.parse import unquote
+
+# Skill packages are portable. Apply Windows name rules even on POSIX,
+# where os.path has no isreserved(). Python 3.15 removed PurePath.is_reserved.
+try:
+    from ntpath import isreserved as _windows_reserved
+except ImportError:  # Python 3.8–3.12
+    from pathlib import PureWindowsPath
+
+    def _windows_reserved(value):
+        # Older pathlib checks only the final component. Check every name
+        # before a missing parent can short-circuit traversal.
+        return any(PureWindowsPath(part).is_reserved() for part in value.split("/"))
 
 
 MAX_SKILL_BYTES = 256 * 1024
@@ -550,7 +562,7 @@ def _check_reference(root, line, value, findings, inline=False):
     parts = value.split("/")
     outside_root = (
         value.startswith(("/", "\\")) or "\\" in value or ":" in value or ".." in parts
-        or any(ord(char) < 32 for char in value) or PureWindowsPath(value).is_reserved()
+        or any(ord(char) < 32 for char in value) or _windows_reserved(value)
     )
     boundary = ("SKILL-REFERENCE-BOUNDARY", "High",
                 "Use an in-package relative reference that does not traverse redirected paths.")
@@ -583,7 +595,7 @@ def _check_reference(root, line, value, findings, inline=False):
     for part in parts:
         if not part or part == ".":
             continue
-        if part.endswith((".", " ")) or PureWindowsPath(part).is_reserved():
+        if part.endswith((".", " ")) or _windows_reserved(part):
             _finding(findings, *boundary, line)
             return
         current = current / part
