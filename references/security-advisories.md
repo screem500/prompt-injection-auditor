@@ -1,8 +1,8 @@
 # Security advisory index · فهرس التنبيهات الأمنية
 
-Reviewed on 2026-12-12. Each row links to a public advisory, maintainer notice or CVE record for an identifier cited in this project. Consult the linked record for affected versions and current severity.
+Checked all 24 identifiers on 2026-12-18 against the [published CVE List](https://github.com/CVEProject/cvelistV5/tree/a7991d46a604362cde6ccdc4d69acce6c637c8c7). Each row links to a public advisory, maintainer notice or CVE record. Consult the linked record for affected versions and current severity.
 
-رُوجعت الروابط في 12 ديسمبر 2026. يربط الجدول كل معرّف وارد في وثائق المشروع بالتنبيه أو إشعار الصيانة أو السجل العام. راجع المصدر لمعرفة الإصدارات المتأثرة ودرجة الخطورة الحالية.
+طابقنا المعرّفات الـ24 مع قائمة CVE المنشورة في 18 ديسمبر 2026. يربط الجدول كل معرّف بالتنبيه أو إشعار الصيانة أو السجل العام. راجع المصدر لمعرفة الإصدارات المتأثرة ودرجة الخطورة الحالية.
 
 | CVE | Source · المصدر |
 | --- | --- |
