@@ -121,6 +121,20 @@ for source checks, interpretation and current limits.
 
 ### Verify a release evidence archive
 
+For stable releases after v2.11.0, look for **Immutable** on GitHub.
+The [verification workflow](.github/workflows/verify-release.yml) checks
+the release attestation and both uploaded files. Follow the
+[release guide](RELEASING.md#verify-releases) to check the exact tag,
+commit, source tree and evidence yourself. Earlier releases retain
+their original publication settings.
+
+للإصدارات المستقرة بعد v2.11.0، ابحث عن علامة **Immutable** في GitHub.
+يفحص [مسار التحقق](.github/workflows/verify-release.yml) شهادة الإصدار
+والمرفقين. يشرح [دليل النشر](RELEASING.md#التحقق-من-الإصدارات)
+مطابقة الوسم والالتزام وملفات المصدر مع الأدلة.
+
+To inspect local archives only, use the existing checks below.
+
 ```bash
 python check_evidence.py --strict evidence.skill
 python check_evidence.py --source-zip source.zip evidence.skill

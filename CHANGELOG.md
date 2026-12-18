@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Add a pre-publication draft check and a read-only verification workflow
+  for stable releases. Validate both uploaded assets, their GitHub SHA-256
+  digests, the checksum entry, the tag commit and the evidence source tree.
+  Verify GitHub's release attestation and both assets after publication.
+- Keep the historical v2.11.0 replay separate from immutable verification.
+  The suite grew from 555 → 566 tests. Detection rules are unchanged.
+
 ## v2.11.0 — 2026-12-18
 
 - Check Windows reserved names with `ntpath.isreserved` on Python 3.13+
