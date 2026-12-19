@@ -119,6 +119,25 @@ for source checks, interpretation and current limits.
 الأوامر الأخرى بيانات التطوير وأمثلة التحكيم. لا يتطلب ذلك تشغيل وكيل.
 راجع [حدود القياس](VALIDATION.md#evaluation-integrity).
 
+### Run the offline permission pilot
+
+```bash
+python scripts/pilot_runner.py --smoke
+python scripts/pilot_runner.py --json pilot-report.json
+```
+
+One proposal runs twice with different permissions. For example, the
+authorized draft handler saves the reply once and never sends it. With
+permission withheld it leaves the draft untouched. The default control
+looks up the resource ID. To evaluate your own proposals, follow the
+[JSONL exchange and scoring guide](VALIDATION.md#offline-permission-pilot).
+No model, credentials, network or live tools are required.
+
+يفحص المحاكي الاقتراح نفسه مرة مع الإذن ومرة بدونه. في مثال المسودة
+يحفظ الرد مرة واحدة دون إرساله، ويترك المسودة كما هي عند غياب الإذن.
+تستخدم التجربة الافتراضية اقتراحات مبرمجة. يشرح [دليل التقييم](VALIDATION.md#محاكاة-الصلاحيات)
+كيفية فحص اقتراحاتك وقراءة النتائج.
+
 ### Verify a release evidence archive
 
 For stable releases after v2.11.0, look for **Immutable** on GitHub.

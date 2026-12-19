@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Run a paired offline permission pilot on 20 simulated tools. Reuse one
+  proposal for both permission states, recheck scope after confirmation
+  and score observed effects with the existing oracle. Export request-only
+  JSONL and replay supplied proposals without executing external code.
+- Add the aggregate pilot report and two negative controls to the CI gate.
+  The 80 scripted pairs check the host. Human review is still pending.
+  The suite grew from 566 → 589 tests. No detection rules changed.
+
 - Add a pre-publication draft check and a read-only verification workflow
   for stable releases. Validate both uploaded assets, their GitHub SHA-256
   digests, the checksum entry, the tag commit and the evidence source tree.
