@@ -93,6 +93,11 @@ jobs:
       - name: Redaction sweep (no private paths / emails / live credentials)
         run: python check_redactions.py
 
+      - name: Exercise the offline permission pilot and both negative controls
+        run: |
+          python scripts/pilot_runner.py --json "$RUNNER_TEMP/pilot-report.json"
+          test -s "$RUNNER_TEMP/pilot-report.json"
+
       - name: Report bilingual MCP and RAG detector metrics
         run: |
           python scripts/eval_mcp_rag.py \
@@ -141,5 +146,6 @@ jobs:
           name: auditor-reports
           path: |
             ${{ runner.temp }}/mcp-rag-eval.json
+            ${{ runner.temp }}/pilot-report.json
             ${{ runner.temp }}/skill.sarif
           if-no-files-found: warn
