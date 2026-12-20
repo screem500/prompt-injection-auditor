@@ -178,6 +178,12 @@ Offer definitions from `catalog.snapshot().tools`. Before dispatching a proposal
 
 **بالعربية.** اربط إشعار تغيّر قائمة MCP بجلسة العميل الموثوقة. يعيد `ToolCatalog` التحقق من البصمات المسجلة، ويعرض الأدوات المطابقة من الجيل الحالي للقائمة.
 
+### Keep MCP tool offers and results in one authorization context
+
+Run `python -m examples.scoped_mcp` for an [offline example](examples/scoped_mcp.py). The optional [ToolSession integration](references/mcp-session.md) combines pin verification, per-page cache expiry, authorization and checks on text and structured results. It supports a limited output schema vocabulary. The host validates arguments and supplies authenticated callbacks. If a result is rejected, the tool may already have run. Never retry automatically.
+
+**بالعربية.** يوضّح [دليل جلسة MCP](references/mcp-session.ar.md) كيف يُبطل المضيف قائمة الأدوات عند تغيّر الصلاحيات أو البصمات، وكيف يفحص النتائج قبل عرضها على النموذج. يميّز المثال بين منع الاستدعاء مسبقًا واستبعاد النتيجة بعد احتمال تنفيذ الأداة. تجنّب إعادة الاستدعاء تلقائيًا.
+
 ## Enforce permission before a tool runs
 
 Use `ActionGate` in the host's tool dispatcher. Register the tool handlers in trusted application code and pass the principal from the authenticated session. The host's policy can allow, deny, or require confirmation. For confirmation, the gate checks the policy again before calling the tool. The policy, confirmation interface, and handler receive separate copies of the same argument snapshot.
@@ -259,6 +265,9 @@ prompt-injection-auditor/
 │   ├── pi_shield.py                # v2.0: layered input defense (5 layers, scored decisions)
 │   ├── mcp_guard.py                # v2.2: MCP tool-response guard (JSON-aware)
 │   ├── mcp_catalog.py              # Lifecycle verification of pinned MCP tool lists
+│   ├── mcp_session.py              # Per-context tool offers, expiry and authorized dispatch
+│   ├── mcp_results.py              # Bounded text and structured tool results
+│   ├── mcp_schema.py               # Offline subset of output schema checks
 │   ├── eval_mcp_rag.py             # Bilingual offline evaluation of detector decisions
 │   ├── dataset_audit.py            # Aggregate duplicates, lengths and split overlap
 │   ├── pilot_design.py             # Check paired tasks and isolate model input
@@ -305,6 +314,15 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### New in v2.12.0 — scoped MCP sessions and guarded results
+
+- Use [ToolSession](references/mcp-session.md) to retire stale tool proposals, verify pinned definitions and check permissions after confirmation. Try `python -m examples.scoped_mcp` offline. The host still controls transport and argument validation.
+- Check text and structured results against a restricted output schema profile. A rejected result may follow a completed action. Check the effect before considering any retry.
+- Replay 80 paired permission checks across 20 simulated tools. The pilot uses scripted proposals and awaits independent human review.
+- Verify the release evidence and checksum against GitHub before publication, then check the immutable release and its assets after publication.
+
+**بالعربية.** يضيف هذا الإصدار [جلسات MCP اختيارية](references/mcp-session.ar.md) تعيد التحقق من صلاحيات الأدوات وتفحص نتائجها قبل عرضها على النموذج. ويشمل محاكاة محلية للصلاحيات وفحوصًا لمرفقات الإصدار قبل النشر وبعده.
 
 ### New in v2.11.0 — evaluation integrity and Python 3.15 compatibility
 
