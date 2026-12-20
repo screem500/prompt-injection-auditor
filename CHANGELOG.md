@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## v2.12.0 — 2026-12-20
+
+- Add an optional MCP host session that scopes pinned tools to one
+  authorization context. Check freshness on every page, retire stale
+  proposals and recheck permissions after confirmation.
+- Check text and structured results against the existing guard and a
+  conservative subset of pinned output schemas. Distinguish pre-call
+  denials from discarded responses. Add an offline example.
+  The suite grew from 555 → 633 tests across this release. The inventory
+  remains at 18 prompt scanner rules and 16 skill linter rules.
 
 - Run a paired offline permission pilot on 20 simulated tools. Reuse one
   proposal for both permission states, recheck scope after confirmation
@@ -8,14 +17,21 @@
   JSONL and replay supplied proposals without executing external code.
 - Add the aggregate pilot report and two negative controls to the CI gate.
   The 80 scripted pairs check the host. Human review is still pending.
-  The suite grew from 566 → 589 tests. No detection rules changed.
 
 - Add a pre-publication draft check and a read-only verification workflow
   for stable releases. Validate both uploaded assets, their GitHub SHA-256
   digests, the checksum entry, the tag commit and the evidence source tree.
   Verify GitHub's release attestation and both assets after publication.
 - Keep the historical v2.11.0 replay separate from immutable verification.
-  The suite grew from 555 → 566 tests. Detection rules are unchanged.
+- The eight hardened files had zero defect findings. Mean scores were
+  3.0 for hardened files and 46.3 for 13 vulnerable files, a gap of
+  43.3 points. The default detection rules and thresholds are unchanged.
+- On 650 pinned garak prompts, BLOCK / WARN / ALLOW counts were
+  111 / 135 / 404 for `pi_shield` and 139 / 135 / 376 for `mcp_guard`.
+  Both scans of the 21 frozen packages retained 17/17 exact rule and
+  line matches. Single-file and package scans produced 28 and 32
+  findings respectively, with none on the five clean or three
+  out-of-scope samples.
 
 ## v2.11.0 — 2026-12-18
 
