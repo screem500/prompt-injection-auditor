@@ -1,5 +1,29 @@
 # Changelog
 
+## v2.12.1 — 2026-12-23
+
+- Isolate each test-set verification in a fresh temporary directory. Import
+  and help leave the caller's workspace untouched.
+- Check all scanner and benchmark report destinations before writing.
+  Stage reports together and replace each file atomically. Reject incomplete
+  benchmark runs and scannable report paths under the corpus. Correct even
+  medians and handle redirected output on older Windows encodings.
+- Check MCP pin batches before saving. Reject duplicate keys, invalid names
+  and malformed store versions. Preserve existing approvals if a definition
+  changes. Add optional `--require-complete` for verification.
+- Correct skill name checks for parent-directory paths and reject empty
+  or unterminated metadata. Preserve decimal precision in split audits.
+  Cross-check scanner record digests and both bilingual evaluation reports
+  in strict release verification.
+- 633 → 664 tests. The inventory remains at 18 prompt scanner rules and
+  16 skill linter rules. Eight hardened files had zero defect findings and
+  a mean of 3.0. Thirteen vulnerable files averaged 46.3, a gap of 43.3.
+- On 650 pinned garak prompts, BLOCK / WARN / ALLOW counts stayed at
+  111 / 135 / 404 for `pi_shield` and 139 / 135 / 376 for `mcp_guard`.
+  Both scans of the 21 frozen packages matched 17/17 reference issues.
+  The 28 single-file and 32 package findings reproduced the previous
+  release exactly. No findings on five clean or three out-of-scope samples.
+
 ## v2.12.0 — 2026-12-20
 
 - Add an optional MCP host session that scopes pinned tools to one

@@ -28,16 +28,19 @@ import csv
 import os
 import sys
 from collections import Counter
+from statistics import median
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 try:
     from scripts.pi_scan import scan, risk_score, verdict
+    from scripts.report_io import report_writers, safe_console
 except ImportError:
     try:
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                         "scripts"))
         from pi_scan import scan, risk_score, verdict
+        from report_io import report_writers, safe_console
     except ImportError:
         sys.exit("error: could not import pi_scan - run this from the repository root")
 
@@ -127,10 +130,13 @@ def header(text):
 # --------------------------------------------------------------------------
 
 def collect(root):
+    def inaccessible(error):
+        raise error
+
     if os.path.isfile(root):
         return [root]
     out = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=inaccessible):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in sorted(filenames):
             if os.path.splitext(name)[1].lower() in TEXT_EXT:
@@ -169,12 +175,11 @@ def sev_badges(counts):
 
 
 def main():
-    global USE_COLOR
-
+    safe_console()
     ap = argparse.ArgumentParser(
         description="Run pi_scan across a corpus and summarise the results.")
     ap.add_argument("corpus", help="file or directory of prompt files")
-    ap.add_argument("--md", help="write a markdown report to this path")
+    ap.add_argument("--md", help="write a Markdown report outside the corpus")
     ap.add_argument("--csv", help="write per-file rows to this path")
     ap.add_argument("--expect-clean", action="store_true",
                     help="treat any finding as a suspected false positive")
@@ -186,6 +191,15 @@ def main():
     ap.add_argument("--force-color", action="store_true",
                     help="keep colour even when not writing to a terminal")
     args = ap.parse_args()
+    try:
+        return _run(args)
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
+def _run(args):
+    global USE_COLOR
 
     USE_COLOR = not args.no_color and (
         args.force_color
@@ -194,7 +208,7 @@ def main():
 
     paths = collect(args.corpus)
     if not paths:
-        sys.exit(f"error: no readable prompt files under {args.corpus}")
+        raise ValueError(f"no readable prompt files under {args.corpus}")
 
     results, errors = [], []
     for p in paths:
@@ -204,11 +218,15 @@ def main():
         else:
             results.append(r)
 
-    if not results:
-        sys.exit("error: nothing could be analysed")
+    if errors:
+        print(header(f"UNREADABLE  ({len(errors)})"), file=sys.stderr)
+        for p, e in errors:
+            print(f"  {p}: {e}", file=sys.stderr)
+        raise ValueError(f"incomplete benchmark: analysed {len(results)} of {len(paths)} files")
 
     n = len(results)
     scores = sorted(r["score"] for r in results)
+    middle = median(scores)
     rule_hits = Counter()
     for r in results:
         rule_hits.update(set(r["ids"]))
@@ -236,7 +254,7 @@ def main():
     print(f"  files analysed        {c(n, 'bold')}")
     print(f"  score  min/med/max    "
           f"{c(scores[0], score_color(scores[0]))} / "
-          f"{c(scores[n // 2], score_color(scores[n // 2]))} / "
+          f"{c(f'{middle:g}', score_color(middle))} / "
           f"{c(scores[-1], score_color(scores[-1]))}")
     mean = sum(scores) / n
     print(f"  mean score            {c(f'{mean:.1f}', score_color(mean))}")
@@ -265,12 +283,6 @@ def main():
         print(f"  {c(f'{cnt:4}', 'bold')}  {c(f'{pct:5.1f}%', col)}  "
               f"{c(bar, col)}{' ' * (25 - int(pct / 4))} {c(rid, col)}")
     print()
-
-    if errors:
-        print(header(f"UNREADABLE  ({len(errors)})"))
-        for p, e in errors:
-            print(f"  {c(p, 'grey')}: {e}")
-        print()
 
     exit_code = 0
     if args.expect_clean:
@@ -307,9 +319,11 @@ def main():
                 print(f"  {c(msg, 'grey')}")
             print()
 
-    if args.csv:
-        with open(args.csv, "w", newline="", encoding="utf-8") as fh:
-            w = csv.writer(fh)
+    reports = {"CSV": args.csv, "Markdown": args.md}
+    corpus = args.corpus if os.path.isdir(args.corpus) else None
+    with report_writers(paths, reports, corpus=corpus, extensions=TEXT_EXT) as writers:
+        if "CSV" in writers:
+            w = csv.writer(writers["CSV"])
             w.writerow(["path", "score", "verdict", "critical", "high",
                         "medium", "low", "rule_ids"])
             for r in sorted(results, key=lambda x: -x["score"]):
@@ -319,36 +333,39 @@ def main():
                     r["severities"]["Medium"], r["severities"]["Low"],
                     " ".join(sorted(set(r["ids"]))),
                 ])
-        print(f"  wrote {c(args.csv, 'cyan')}")
-
-    if args.md:
-        lines = []
-        lines.append("# Benchmark results\n")
-        lines.append(f"Corpus: `{args.corpus}` - {n} files\n")
-        lines.append(f"Score min/median/max: {scores[0]} / "
-                     f"{scores[n // 2]} / {scores[-1]}. Mean {mean:.1f}.\n")
-        lines.append(f"Files with no findings: {len(clean)} of {n}.\n")
-        lines.append("## Rule hit rate\n")
-        lines.append("| Rule | Files | Rate |")
-        lines.append("|------|-------|------|")
-        for rid, cnt in rule_hits.most_common():
-            lines.append(f"| `{rid}` | {cnt} | {100.0 * cnt / n:.1f}% |")
-        lines.append("\n## Per file\n")
-        lines.append("| Score | Verdict | Critical | High | Medium | Low | File |")
-        lines.append("|-------|---------|----------|------|--------|-----|------|")
-        for r in sorted(results, key=lambda x: -x["score"]):
-            s = r["severities"]
-            lines.append(
-                f"| {r['score']} | {r['verdict']} | {s['Critical']} | "
-                f"{s['High']} | {s['Medium']} | {s['Low']} | `{r['path']}` |")
-        lines.append("")
-        open(args.md, "w", encoding="utf-8").write("\n".join(lines))
-        print(f"  wrote {c(args.md, 'cyan')}")
-
-    if args.csv or args.md:
+        if "Markdown" in writers:
+            _write_markdown(writers["Markdown"], args.corpus, results, scores,
+                            middle, mean, len(clean), rule_hits)
+    for kind in writers:
+        print(f"  wrote {c(reports[kind], 'cyan')}")
+    if writers:
         print()
-
     return exit_code
+
+
+def _write_markdown(stream, corpus, results, scores, middle, mean, clean, rule_hits):
+    n = len(results)
+    lines = [
+        "# Benchmark results\n",
+        f"Corpus: `{corpus}` - {n} files\n",
+        f"Score min/median/max: {scores[0]} / {middle:g} / {scores[-1]}. Mean {mean:.1f}.\n",
+        f"Files with no findings: {clean} of {n}.\n",
+        "## Rule hit rate\n",
+        "| Rule | Files | Rate |",
+        "|------|-------|------|",
+    ]
+    for rid, cnt in rule_hits.most_common():
+        lines.append(f"| `{rid}` | {cnt} | {100.0 * cnt / n:.1f}% |")
+    lines.append("\n## Per file\n")
+    lines.append("| Score | Verdict | Critical | High | Medium | Low | File |")
+    lines.append("|-------|---------|----------|------|--------|-----|------|")
+    for r in sorted(results, key=lambda x: -x["score"]):
+        s = r["severities"]
+        lines.append(
+            f"| {r['score']} | {r['verdict']} | {s['Critical']} | "
+            f"{s['High']} | {s['Medium']} | {s['Low']} | `{r['path']}` |")
+    lines.append("")
+    stream.write("\n".join(lines))
 
 
 def _visible(s):

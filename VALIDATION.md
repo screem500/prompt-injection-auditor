@@ -62,7 +62,9 @@ python scripts/pilot_oracle.py
 The aggregate audit optionally reads `family_id` (or `family`) and `split`
 in each labeled row or from a corpus-bound manifest. Numeric buckets are
 local to one report. Length counts Unicode code points in string values.
-Duplicates use canonical JSON with sorted object keys and unchanged arrays.
+Duplicate checks sort object keys, preserve array order and compare fractional
+JSON numbers at decimal precision before binary rounding. Integer and decimal
+forms remain distinct. The detector still uses its existing numeric model.
 Exact matches do not detect paraphrases. The supplied grouping puts the
 40 original cases in 15 development families in **one** split. Without
 annotations the split evidence is incomplete. For a new corpus, add
@@ -219,7 +221,13 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.11.0, 2026-12-18)**. The table above records
+> **Current measurement (v2.12.1, 2026-12-23)**. The eight hardened files
+> averaged **3.0** with zero defect findings. The 13 vulnerable files
+> averaged **46.3**, a separation of **43.3**. The suite contains **664 tests**.
+> Incomplete runs return exit 2. Keep previous reports outside the corpus.
+> For even counts the median averages both central scores.
+
+> **Historical measurement (v2.11.0, 2026-12-18)**. The table above records
 > the historical v2.2 run. The v2.11.0 release measured a hardened
 > mean **3.0** (8 files), vulnerable mean **46.3** (13 files), separation
 > **43.3** and zero defect false positives on the hardened set. The test

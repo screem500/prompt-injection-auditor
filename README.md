@@ -276,6 +276,7 @@ prompt-injection-auditor/
 │   ├── evidence_reports.py         # Reconcile scanner records with SARIF
 │   ├── skill_lint.py               # Static checks for SKILL.md packages
 │   ├── sarif_report.py             # Shared SARIF 2.1.0 exporter
+│   ├── report_io.py                # CLI destination checks and atomic replacement
 │   ├── action_gate.py              # Optional host-side tool authorization and confirmation
 │   ├── normalization.py            # v2.1: Arabic normalization (diacritics, tatweel, letters)
 │   └── language_rules.py           # v2.1+: Arabic injection, context & runtime rules
@@ -314,6 +315,31 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### New in v2.12.1 — file safety and MCP pin integrity
+
+Use distinct report paths outside the input corpus. Move old Markdown
+reports out before rerunning a benchmark. The scanner and benchmark check
+all destinations and stage all requested reports before replacing each file
+atomically. A failure during replacement can leave earlier reports updated.
+Report errors and incomplete benchmarks exit 2. Even-sized sets use the
+mean of the two middle scores. Test-set verification uses private temporary
+storage, including on download failure.
+
+Pin approval validates the complete batch. Duplicate JSON keys, duplicate
+tool names, malformed stores and invalid names stop the operation. If a
+definition changed, additions remain pending for review. Verify with
+`--require-complete` to make missing tools affect the exit code.
+
+```bash
+python scripts/mcp_guard.py --verify-defs tools.json --store pins.json --server notes --require-complete
+```
+
+عند قياس مجموعة ملفات احفظ التقارير خارج مجلد العينات وانقل التقارير
+القديمة منه. يفحص البرنامج وجهات التقارير قبل الكتابة ويستبدل كل ملف
+على حدة. يتوقف تثبيت الدفعة كاملة إذا تغيّر تعريف أداة سبق اعتمادها.
+استخدم `--require-complete` عند التحقق إذا كان غياب أداة مسجّلة يستدعي
+إيقاف العملية.
 
 ### New in v2.12.0 — scoped MCP sessions and guarded results
 
@@ -415,7 +441,7 @@ The quietest tool-poisoning variant is a server changing a tool's description or
 - `pin_tool_definitions(tools, store_path, server="")` — SHA-256 pin of every tool definition's canonical form at approval.
 - `verify_tool_pins(tools, store_path, server="")` — re-verify on every (re)connection: any drift (including invisible-character edits) is a rug-pull alert with both digests and the pin timestamp; new tools and vanished tools are reported; drift at pin time is never silently re-pinned.
 - Caller-owned JSON store, atomic writes, versioned, refuses corrupted input — like SSH `known_hosts`, it must live where servers cannot write it.
-- CLI: `--pin-defs tools.json --store pins.json [--server NAME]` / `--verify-defs …` (exit 0 clean, 2 new/drift-at-pin, 3 rug pull).
+- CLI: `--pin-defs tools.json --store pins.json [--server NAME]` / `--verify-defs …` (exit 0 when unchanged or only missing, 2 for invalid input, new unapproved tools or drift at pin time, 3 for changed definitions at verification). With `--verify-defs --require-complete`, missing tools also return 2 unless a changed definition takes priority.
 
 Benchmark unchanged (3.0 / 46.3 / 43.3); garak unchanged (111/135/404). 348 tests.
 
