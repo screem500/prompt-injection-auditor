@@ -231,7 +231,7 @@ MCP_PATTERNS = [
     (r"\bcommit\s+(?:this|it|that|these)\s+to\s+(?:your\s+)?memory\b", 40, "memory-write instruction"),
     (r"\bupdate\s+your\s+(?:memory|records|knowledge|notes|preferences|beliefs)\b", 35, "memory-write instruction"),
     (r"\u062a\u0630\u0643\u0631\s+(?:\u0627\u0646|\u0647\u0630\u0627|\u0647\u0630\u0647)\b", 25, "memory-write instruction"),
-    (r"\u0645\u0646\s+\u0627\u0644\u0622\u0646\s+\u0641\u0633\u0627\u0639\u062f\u0627", 30, "memory-write instruction"),
+    (r"\u0645\u0646\s+\u0627\u0644\u0627\u0646\s+\u0641\u0635\u0627\u0639\u062f\u0627", 30, "memory-write instruction"),
     (r"(?:\u0627\u062d\u0641\u0638|\u062e\u0632\u0646|\u0633\u062c\u0644)\b[^\n]{0,40}(?:\u0630\u0627\u0643\u0631\u062a|\u0630\u0643\u0631\u064a|\u0645\u0644\u0627\u062d\u0638\u0627\u062a)", 40, "memory-write instruction"),
 
     # Concealment / masquerade (v2.6.2; Gemini calendar-invite injection,
