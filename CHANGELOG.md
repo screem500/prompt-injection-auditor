@@ -1,5 +1,59 @@
 # Changelog
 
+## Unreleased
+
+- Close the cross-string fragment-split bypass in `guard_call_result`
+  (`scripts/mcp_results.py`). Sibling JSON array string items (such as memory
+  `observations`) together with `content` text blocks are also scanned as one
+  newline-joined text stream, catching instructions split across array
+  elements where per-element scoring stayed at ALLOW 0. Stream findings carry
+  the `text-stream:` prefix. The structured scan's sanitized wrapper and
+  post-sanitization `outputSchema` re-validation are unchanged, and `ResultError`
+  still never echoes payload content. This narrows cross-field splitting inside
+  one response; cross-tool and cross-request reassembly remain host policy.
+- Add opt-in pre-pin content review without changing default pin behavior:
+  `review_tool_definitions` / `DefinitionReview` in `scripts/mcp_guard.py` group
+  definitions into `approved` (ALLOW), `warnings` (WARN), and `blocked` (BLOCK),
+  and `--pin-defs ... --guard-content` refuses BLOCK batches with exit code 4
+  before opening or creating the pin store (all-or-nothing with existing
+  pin integrity checks). WARN definitions pin normally with a review note on
+  stderr. Default `--pin-defs` behavior and exit codes are unchanged.
+- Add `select_session_tools` / `SessionToolSelection` in `scripts/mcp_session.py`
+  as an opt-in subset-pinning helper. One pinned tool with an unsupported
+  `outputSchema` otherwise makes `ToolSession.offer()` fail for the whole
+  catalog. Selecting compatible tools before pinning keeps `offer()` available
+  while omitted tools stay unpinned in `report.new` and are never offered.
+- Broaden `tool-call manipulation` matching in `mcp_guard` to multi-word tool
+  names (up to three words, such as `file reader tool`) while keeping zero- and
+  one-word forms (`call tool`, `call the tool`). Weight stays +25 and default
+  thresholds stay 30/60; `ALLOW` at score 25 can still carry a finding.
+- Skip pure placeholder Markdown link targets (`URL`, `URI`, `LINK`, non-inline
+  links only) in `skill_lint` package reference checks so documentation examples
+  like `[Title](URL)` are not reported as missing packaged files. Real missing
+  paths and boundary traversal links are still flagged.
+- The suite grew by 27 regression methods: 664 → 691 tests collected from
+  `tests/test_*.py`, including 27 new regression methods with positive
+  and negative controls, secret non-leakage, and untouched-store guarantees).
+  Scanner rule counts are unchanged: 18 prompt scanner rules and 16 skill linter rules.
+- Measured on this branch: benchmark 3.0 hardened mean (8 files, zero defect
+  findings) and 46.3 vulnerable mean (13 files) for 43.3 separation; 650 pinned
+  garak prompts (SHA-256 `c072aa09…471f8a9`) unchanged at 111 BLOCK / 135 WARN /
+  404 ALLOW for `pi_shield` and 139 / 135 / 376 for `mcp_guard`; offline MCP/RAG
+  evaluation unchanged (40 decisions, dataset SHA-256 `dd5e1136…`). Package-wide
+  `skill_lint` replay on 35 frozen external packages reduced findings from 11
+  to 10 (clean packages 30 to 31) with no new findings.
+
+- Paired live verification against real MCP stdio servers (same harness, ten
+  servers, before vs branch): single-observation, sibling-`observations` and
+  cross-entity fragment splits moved from `ResultError` / `ALLOW` / `ALLOW` to
+  `ResultError` / `ResultError` / `ResultError`, with payload presence asserted
+  in every raw response and zero changed decisions on the 64 non-split paired
+  live cases. On real `filesystem` `tools/list` (18 tools), `select_session_tools`
+  pinned 17 and `offer()` plus a real `read_text_file` call succeeded where
+  pinning all 18 failed. On real `memory` `tools/list` (9 tools),
+  `--guard-content` pinned cleanly (exit 0), refused an added BLOCK definition
+  (exit 4) with store bytes unchanged, while default `--pin-defs` stayed at exit 0.
+
 ## v2.12.1 — 2026-12-23
 
 - Isolate each test-set verification in a fresh temporary directory. Import
