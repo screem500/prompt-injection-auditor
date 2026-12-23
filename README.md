@@ -186,7 +186,7 @@ Run `python -m examples.scoped_mcp` for an [offline example](examples/scoped_mcp
 
 ## Enforce permission before a tool runs
 
-Use `ActionGate` in the host's tool dispatcher. Register the tool handlers in trusted application code and pass the principal from the authenticated session. The host's policy can allow, deny, or require confirmation. For confirmation, the gate checks the policy again before calling the tool. The policy, confirmation interface, and handler receive separate copies of the same argument snapshot.
+Use `ActionGate` in the host's tool dispatcher. Register the tool handlers in trusted application code and pass the principal from the authenticated session. The host's policy can allow, deny, or require confirmation. For confirmation, the gate checks the policy again after confirmation and before calling the tool. The policy, confirmation interface, and handler receive separate copies of the same argument snapshot.
 
 ```python
 import json
@@ -315,6 +315,21 @@ prompt-injection-auditor/
 - `VALIDATION.md` — precision measurement: method, results, limits
 
 Run the full test suite with `python -m unittest discover tests`.
+
+### New in Unreleased — live MCP audit hardening
+
+Hardening from running `v2.12.1` against ten real MCP servers over stdio (664 → 691 tests; scanner rule IDs unchanged at 18, skill linter rules unchanged at 16):
+
+- `guard_call_result` now also scans adjacent JSON array string items and `content` text blocks as one text stream (`text-stream:` findings), closing the sibling-`observations` fragment-split bypass while keeping the sanitized wrapper and `outputSchema` checks unchanged.
+- Opt-in pre-pin review: `review_tool_definitions` (`DefinitionReview`) and `--pin-defs ... --guard-content` (exit 4 on BLOCK before any store write). Default `--pin-defs` behavior stays unchanged.
+- `select_session_tools` (`SessionToolSelection`) filters compatible tools before pinning so one unsupported `outputSchema` does not disable an entire catalog.
+- `tool-call manipulation` matches multi-word tool names (up to three words); `skill_lint` ignores placeholder links like `[Title](URL)` while still flagging missing paths and `../` traversal.
+
+```bash
+python scripts/mcp_guard.py --pin-defs tools.json --store pins.json --server notes --guard-content
+```
+
+أغلق هذا التحديث تجاوز تقسيم التعليمات بين عناصر النصوص في مصفوفات JSON عند فحص نتائج الأدوات، ويضيف خيارات اختيارية لمراجعة محتوى الأدوات قبل تثبيتها (`--guard-content` ورمز الخروج 4) واختيار الأدوات المتوافقة قبل التثبيت (`select_session_tools`) دون تغيير السلوك الافتراضي للتثبيت أو أرقام قواعد الفحص.
 
 ### New in v2.12.1 — file safety and MCP pin integrity
 
