@@ -186,7 +186,7 @@ Run `python -m examples.scoped_mcp` for an [offline example](examples/scoped_mcp
 
 ## Enforce permission before a tool runs
 
-Use `ActionGate` in the host's tool dispatcher. Register the tool handlers in trusted application code and pass the principal from the authenticated session. The host's policy can allow, deny, or require confirmation. For confirmation, the gate checks the policy again after confirmation and before calling the tool. The policy, confirmation interface, and handler receive separate copies of the same argument snapshot.
+Use `ActionGate` in the host's tool dispatcher. Register the tool handlers in trusted application code and pass the principal from the authenticated session. The host's policy can allow, deny, or require confirmation. For confirmation, the gate checks the policy again before calling the tool. The policy, confirmation interface, and handler receive separate copies of the same argument snapshot.
 
 ```python
 import json
