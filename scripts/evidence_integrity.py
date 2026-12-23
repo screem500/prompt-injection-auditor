@@ -170,6 +170,9 @@ def validate_integrity(archive, root, source_zip=None):
     frozen = verification.get("frozen_corpus")
     _require(isinstance(frozen, dict) and frozen.get("samples") == len(ids),
              "verification sample count mismatch")
+    # Older bundles can omit the extra digests and evaluation reports.
+    version = tuple(int(part) for part in summary["target"][1:].split("."))
+    require_reports = version >= (2, 12, 1)
     for mode in ("single_file", "package_wide"):
         prefix = refs + mode.replace("_", "-") + "-"
         records = _read_json(archive, prefix + "scanner-records.json", list)
@@ -178,3 +181,34 @@ def validate_integrity(archive, root, source_zip=None):
         _require(summary[mode]["total_findings"] == frozen.get(mode + "_findings")
                  and summary[mode]["sarif_sha256"] == frozen.get(mode + "_sarif_sha256"),
                  mode + " verification does not match summary")
+
+        if require_reports or "records_sha256" in summary[mode]:
+            _require(_digest(archive, prefix + "scanner-records.json")
+                     == summary[mode].get("records_sha256"), mode + " records SHA-256 mismatch")
+
+    if require_reports:
+        _check_evaluations(archive, refs, summary)
+
+
+def _check_evaluations(archive, refs, summary):
+    """Tie each evaluation to its policy, dataset and reported totals."""
+    dataset = None
+    for mode in ("mcp_rag_default", "mcp_rag_role_headers"):
+        path = refs + mode.replace("_", "-") + ".json"
+        section = summary.get(mode)
+        report = _read_json(archive, path)
+        _require(isinstance(section, dict)
+                 and section.get("report_sha256") == _digest(archive, path),
+                 mode + " report SHA-256 mismatch")
+        digest = report.get("dataset_sha256")
+        _require(isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest)
+                 and digest == section.get("dataset_sha256")
+                 and dataset in (None, digest), mode + " dataset mismatch")
+        dataset = digest
+        metrics = report.get("overall")
+        cases = report.get("cases")
+        _require(report.get("warn_on_role_headers", False) is (mode == "mcp_rag_role_headers"),
+                 mode + " policy mismatch")
+        _require(isinstance(metrics, dict) and isinstance(cases, list) and cases
+                 and type(metrics.get("cases")) is int and metrics["cases"] == len(cases)
+                 and metrics == section.get("metrics"), mode + " metrics mismatch")
