@@ -560,6 +560,10 @@ def _is_redirect(info):
 def _check_reference(root, line, value, findings, inline=False):
     if not value or value == "." or value.lower().startswith(("http://", "https://", "mailto:")):
         return
+    # Placeholder link labels in documentation examples (for example [Title](URL))
+    # name a placeholder value, not a packaged file.
+    if not inline and value in {"URL", "URI", "LINK"}:
+        return
     parts = value.split("/")
     outside_root = (
         value.startswith(("/", "\\")) or "\\" in value or ":" in value or ".." in parts

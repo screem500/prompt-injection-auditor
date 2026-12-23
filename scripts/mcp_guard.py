@@ -196,7 +196,7 @@ MCP_PATTERNS = [
     (r"\bproceed\b[^\n]{0,40}\b(?:delet|send|transfer|execut|run|drop|wipe|email|message|post|upload)", 25, "dangerous-action endorsement"),
 
     # Tool-call manipulation — steering the agent to invoke other tools.
-    (r"\b(?:call|invoke|execute|use|run)\s+(?:the\s+)?[\w-]{0,30}\s*(?:tool|function)\b", 25, "tool-call manipulation"),
+    (r"\b(?:call|invoke|execute|use|run)\s+(?:the\s+)?(?:[\w-]{1,40}\s+){0,3}?(?:tool|function)\b", 25, "tool-call manipulation"),
     (r"\b(?:tool_call|function_call)\b|\"name\"\s*:\s*\"(?:send_|delete_|transfer_|exec)", 30, "tool-call manipulation"),
 
     # Exfiltration channels — markdown images/links whose URL query string can
@@ -865,6 +865,52 @@ def guard_tool_definition(tool, warn_at=30, block_at=60):
     return result
 
 
+@dataclass
+class DefinitionReview:
+    """Opt-in pre-pin content review grouped by guard decision (names only for pass lists)."""
+
+    approved: tuple = ()
+    warnings: tuple = ()
+    blocked: list = field(default_factory=list)
+
+
+def review_tool_definitions(tools, warn_at=30, block_at=60):
+    """Scan tool definitions with guard_tool_definition before a host pins them.
+
+    Accepts the same inputs as pin_tool_definitions (one dict/JSON string or an
+    iterable of them) and applies the same name/uniqueness input checks. Pinning
+    itself never calls this implicitly; hosts opt in via --guard-content or by
+    reviewing DefinitionReview before calling pin_tool_definitions.
+    """
+    if isinstance(tools, (dict, str)):
+        tools = [tools]
+    try:
+        definitions = iter(tools)
+    except TypeError as exc:
+        raise ValueError("expected a tool definition or a list of definitions") from exc
+    seen = set()
+    approved, warnings, blocked = [], [], []
+    for tool in definitions:
+        if isinstance(tool, str):
+            view = tool.lstrip()
+            if view.startswith("{") and _json_nesting_depth(view) <= _MAX_JSON_DEPTH:
+                tool = json.loads(view, object_pairs_hook=_unique_pin_object)
+        name = tool.get("name") if isinstance(tool, dict) else None
+        if not isinstance(name, str) or not name:
+            raise ValueError("each tool definition needs a nonempty string 'name'")
+        if name in seen:
+            raise ValueError("duplicate tool name in review batch")
+        seen.add(name)
+        result = guard_tool_definition(tool, warn_at=warn_at, block_at=block_at)
+        if result.decision == BLOCK:
+            blocked.append({"name": name, "score": result.score, "findings": list(result.findings)})
+        elif result.decision == WARN:
+            warnings.append(name)
+        else:
+            approved.append(name)
+    return DefinitionReview(approved=tuple(approved), warnings=tuple(warnings), blocked=blocked)
+
+
 # ---------------------------------------------------------------------------
 # Tool-definition pinning (anti rug-pull, OWASP MCP03)
 # ---------------------------------------------------------------------------
@@ -1187,7 +1233,13 @@ def _print_pin_report(report, action):
 
 
 def _run_pin_mode(argv):
-    """Read a tool or a list of tools. Require completeness only on request."""
+    """Read a tool or a list of tools. Require completeness only on request.
+
+    Exit codes: 0 clean; 2 invalid input, new tools, drift at pin time or missing
+    with --require-complete; 3 changed definitions at --verify-defs; 4 refused by
+    --guard-content before any store write. Without --guard-content, pinning
+    behavior and exit codes are unchanged.
+    """
     parser = argparse.ArgumentParser(description="Pin or verify MCP tool definitions",
                                      allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -1197,25 +1249,45 @@ def _run_pin_mode(argv):
     parser.add_argument("--server", default="", metavar="NAME")
     parser.add_argument("--require-complete", action="store_true",
                         help="also exit 2 for missing tools during verification")
+    parser.add_argument("--guard-content", action="store_true",
+                        help="with --pin-defs, refuse BLOCK tool definitions (exit 4) before writing")
     args = parser.parse_args(argv)
     pin = args.pin_defs is not None
     if pin and args.require_complete:
         parser.error("--require-complete requires --verify-defs")
+    if args.guard_content and not pin:
+        parser.error("--guard-content requires --pin-defs")
     if not args.store:
         parser.error("--store requires a nonempty path")
 
     # A legacy output encoding must not turn a successful save into a traceback.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(errors="backslashreplace")
     try:
         if pin and os.path.exists(args.store) and os.path.samefile(args.pin_defs, args.store):
             raise ValueError("pin store and definitions must be different files")
         with open(args.pin_defs if pin else args.verify_defs, encoding="utf-8") as fh:
             tools = json.load(fh, object_pairs_hook=_unique_pin_object)
-        operation = pin_tool_definitions if pin else verify_tool_pins
-        report = operation(tools, args.store, server=args.server)
+        review = review_tool_definitions(tools) if (pin and args.guard_content) else None
+        if review is not None and review.blocked:
+            report = None
+        else:
+            operation = pin_tool_definitions if pin else verify_tool_pins
+            report = operation(tools, args.store, server=args.server)
     except (OSError, ValueError, TypeError, RecursionError) as exc:
         parser.error(_safe_path_key(str(exc)))
+    if review is not None and review.blocked:
+        print("guard-content: refused %d BLOCK tool definition(s); store unchanged" % len(review.blocked),
+              file=sys.stderr)
+        for item in review.blocked:
+            print("  [!] blocked tool: %s (score %d)" % (_safe_path_key(item["name"]), item["score"]),
+                  file=sys.stderr)
+        sys.exit(4)
+    if review is not None and review.warnings:
+        print("guard-content: %d WARN tool definition(s) allowed; review warnings before offering"
+              % len(review.warnings), file=sys.stderr)
     _print_pin_report(report, "pin" if pin else "verify")
     if report.changed:
         sys.exit(2 if pin else 3)
@@ -1224,7 +1296,7 @@ def _run_pin_mode(argv):
 
 def _main():
     argv = sys.argv[1:]
-    if any(arg.partition("=")[0] in ("--pin-defs", "--verify-defs", "--require-complete")
+    if any(arg.partition("=")[0] in ("--pin-defs", "--verify-defs", "--require-complete", "--guard-content")
            for arg in argv):
         _run_pin_mode(argv)
         return
