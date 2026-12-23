@@ -67,14 +67,14 @@ def bundle_files():
 
 
 class StrictEvidence(unittest.TestCase):
-    def check(self, files, args=("--strict",), ok=False, link=True):
+    def check(self, files, args=("--strict",), ok=False, link=True, root=ROOT):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "test.skill"
             with zipfile.ZipFile(path, "w") as archive:
                 for name, data in files.items():
-                    info = zipfile.ZipInfo(ROOT + "/" + name)
+                    info = zipfile.ZipInfo(root + "/" + name)
                     # Preserve deliberately malformed separators on Windows too.
-                    info.filename = ROOT + "/" + name
+                    info.filename = root + "/" + name
                     if name.endswith("/link") and link:
                         info.create_system = 3
                         info.external_attr = (stat.S_IFLNK | 0o777) << 16
@@ -140,3 +140,42 @@ class StrictEvidence(unittest.TestCase):
                     source.comment = comment.encode()
                     source.writestr("project/demo.py", data)
                 self.check(bundle_files(), args, ok=ok)
+
+    def test_record_digest_checked_even_for_equivalent_json(self):
+        files = bundle_files()
+        path = "references/single-file-scanner-records.json"
+        summary = json.loads(files["references/summary.json"])
+        summary["single_file"]["records_sha256"] = sha(files[path])
+        files["references/summary.json"] = encode(summary)
+        self.check(files, ok=True)
+        files[path] += b" "
+        self.assertIn("records SHA-256", self.check(files))
+
+    def test_release_requires_both_evaluation_digests_and_metrics(self):
+        files = bundle_files()
+        root = "skill-lint-evidence-v2-12-1"
+        files["SKILL.md"] = files["SKILL.md"].replace(ROOT.encode(), root.encode())
+        key = "references/summary.json"
+        summary = json.loads(files[key])
+        summary["target"] = "v2.12.1"
+        for mode in ("single_file", "package_wide"):
+            path = "references/" + mode.replace("_", "-") + "-scanner-records.json"
+            summary[mode]["records_sha256"] = sha(files[path])
+        for mode in ("mcp_rag_default", "mcp_rag_role_headers"):
+            path = "references/" + mode.replace("_", "-") + ".json"
+            data = {"dataset_sha256": "d" * 64, "cases": [{}], "overall": {"cases": 1},
+                    "warn_on_role_headers": mode == "mcp_rag_role_headers"}
+            files[path] = encode(data)
+            summary[mode] = {"report_sha256": sha(files[path]), "metrics": data["overall"],
+                             "dataset_sha256": data["dataset_sha256"]}
+        files[key] = encode(summary)
+        self.check(files, ok=True, root=root)
+        for mode in ("mcp_rag_default", "mcp_rag_role_headers"):
+            path = "references/" + mode.replace("_", "-") + ".json"
+            self.assertIn("SHA-256", self.check({**files, path: files[path] + b" "}, root=root))
+            for field, value in (("metrics", {}), ("dataset_sha256", "e" * 64)):
+                modified = json.loads(files[key])
+                modified[mode][field] = value
+                self.assertIn("mismatch", self.check({**files, key: encode(modified)}, root=root))
+        del summary["single_file"]["records_sha256"]
+        self.assertIn("records SHA-256", self.check({**files, key: encode(summary)}, root=root))

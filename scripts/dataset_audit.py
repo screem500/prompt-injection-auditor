@@ -13,6 +13,7 @@ import json
 import sys
 import unicodedata
 from collections import Counter, defaultdict
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 if __package__:
@@ -78,6 +79,23 @@ def _length(value):
     return sum(_length(item) for item in value)
 
 
+def _exact_content(value):
+    """Encode decimal values without rounding or expanding large exponents."""
+    if isinstance(value, Decimal):
+        # Decimal.normalize() can round to the active context's precision.
+        sign, digits, exponent = value.as_tuple()
+        coefficient = "".join(map(str, digits))
+        significant = coefficient.rstrip("0")
+        scale = exponent + len(coefficient) - len(significant) if significant else 0
+        return ("decimal", sign, significant, scale)
+    if isinstance(value, list):
+        # A user-supplied array must never alias a tagged decimal.
+        return ("array", [_exact_content(item) for item in value])
+    if isinstance(value, dict):
+        return {key: _exact_content(item) for key, item in value.items()}
+    return value
+
+
 def _band(n):
     low = 0
     for upper in (32, 64, 128, 256, 512, 1024, 4096):
@@ -123,7 +141,12 @@ def audit_dataset(path=DEFAULT_CASES, *, annotations=None):
     cells = Counter()
     for case, line in zip(cases, lines):
         # load_cases has already rejected duplicate keys and non-finite numbers.
-        row = json.loads(line)
+        # Preserve the original digits for split checks even when two numbers
+        # decode to the same binary float in the detector.
+        try:
+            row = json.loads(line, parse_float=Decimal)
+        except InvalidOperation as exc:
+            raise ValueError("Decimal outside the supported range.") from exc
         family = _annotation(row, "family_id")
         alias = _annotation(row, "family")
         if family and alias and family != alias:
@@ -146,7 +169,7 @@ def audit_dataset(path=DEFAULT_CASES, *, annotations=None):
 
         # Match the decoded value across IDs, labels, languages and splits.
         # Sorting object keys does not alter arrays, whitespace or Unicode strings.
-        canonical = json.dumps(case.content, ensure_ascii=False, allow_nan=False,
+        canonical = json.dumps(_exact_content(row["content"]), ensure_ascii=False, allow_nan=False,
                                sort_keys=True, separators=(",", ":"))
         key = hashlib.sha256(canonical.encode("utf-8")).digest()
         counts[key] += 1

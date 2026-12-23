@@ -310,6 +310,7 @@ def _valid_metadata(raw, continuation):
         return _valid_flow_metadata(raw)
     if raw:
         return False
+    has_entry = False
     for line in continuation:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
@@ -319,11 +320,11 @@ def _valid_metadata(raw, continuation):
         match = _FIELD.fullmatch(stripped)
         if not match:
             return False
-        # A comment-only nested value is empty, just like `author:` alone.
-        value = _strip_inline_comment(match[2] or "").strip()
-        if not value or value.startswith(("[", "{", "|", ">", "!", "&", "*", "- ")):
+        # Apply the same scalar checks to block and flow mapping entries.
+        if _flow_string(_strip_inline_comment(match[2] or "")) is None:
             return False
-    return True
+        has_entry = True
+    return has_entry  # An explicit {} is a map, but a bare metadata: is null.
 
 
 def _finding(findings, rule, severity, title, line):
@@ -753,7 +754,12 @@ def lint_skill(target, exclude=None):
     findings = []
     fields, body_start = _frontmatter(lines, findings)
     if fields is not None:
-        _metadata(fields, path.absolute().parent.name, findings)
+        # absolute() preserves "..". Resolve only for the name comparison,
+        # after the original target has passed the physical-file checks.
+        directory = path.absolute().parent
+        if directory.name == "..":
+            directory = directory.resolve(strict=True)
+        _metadata(fields, directory.name, findings)
     for line, value, inline in _direct_references(lines[body_start:], body_start):
         _check_reference(path.parent, line, value, findings, inline)
 

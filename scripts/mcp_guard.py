@@ -44,6 +44,7 @@ Usable as a library or as a CLI:
 No third-party dependencies. Python 3.8+.
 """
 
+import argparse
 import base64
 import hashlib
 import json
@@ -925,17 +926,33 @@ def _pin_key(server, name):
     return f"{server}/{name}" if server else name
 
 
+def _unique_pin_object(pairs):
+    """Do not let JSON's last-key-wins policy discard pins or tool fields."""
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("duplicate JSON key in pin store or tool definition")
+        obj[key] = value
+    return obj
+
+
 def _load_pin_store(store_path):
     path = os.fspath(store_path)
-    if not os.path.exists(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            store = json.load(fh, object_pairs_hook=_unique_pin_object)
+    except FileNotFoundError:
         return {"format": _PIN_FORMAT, "pins": {}}
-    with open(path, encoding="utf-8") as fh:
-        store = json.load(fh)
+    return _validate_pin_store(store, path)
+
+
+def _validate_pin_store(store, path):
+    """Apply the same format and entry checks before reading and writing."""
     if not isinstance(store, dict) or not isinstance(store.get("pins"), dict):
         raise ValueError(
             f"pin store {path} is not a pinning store (missing 'pins' object) — "
             "refusing to reset it silently; move it aside and re-pin if intentional")
-    if store.get("format") != _PIN_FORMAT:
+    if type(store.get("format")) is not int or store["format"] != _PIN_FORMAT:
         raise ValueError(f"pin store {path} has unsupported format {store.get('format')}")
     # v2.7.1 (eleventh review round): validate every ENTRY. A null or
     # malformed pin ("srv/fetch": null) used to read as "no pin" and the
@@ -1028,6 +1045,7 @@ def _save_pin_store(store_path, store):
     """Atomic write (temp file + rename) so a crash mid-write cannot leave
     a half-written store that would force re-pinning."""
     path = os.fspath(store_path)
+    _validate_pin_store(store, path)
     directory = os.path.dirname(path) or "."
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".pins-", suffix=".tmp")
     try:
@@ -1042,41 +1060,46 @@ def _save_pin_store(store_path, store):
         raise
 
 
-def _coerce_tool_list(tools):
+def _prepare_pins(tools, server):
+    """Validate and snapshot the complete batch before opening the store."""
+    if not isinstance(server, str):
+        raise ValueError("server must be a string")
     if isinstance(tools, (dict, str)):
         tools = [tools]
-    coerced = []
-    for tool in tools:
+    try:
+        definitions = iter(tools)
+    except TypeError as exc:
+        raise ValueError("expected a tool definition or a list of definitions") from exc
+    prepared = {}
+    for tool in definitions:
         if isinstance(tool, str):
             view = tool.lstrip()
-            try:
-                if view[:1] in "{[" and _json_nesting_depth(view) <= _MAX_JSON_DEPTH:
-                    tool = json.loads(view)
-            except (ValueError, TypeError, RecursionError):
-                pass
-        if not isinstance(tool, dict) or not tool.get("name"):
-            raise ValueError("each tool definition needs a 'name' field to be pinned")
-        coerced.append(tool)
-    return coerced
+            if view.startswith("{") and _json_nesting_depth(view) <= _MAX_JSON_DEPTH:
+                tool = json.loads(view, object_pairs_hook=_unique_pin_object)
+        name = tool.get("name") if isinstance(tool, dict) else None
+        if not isinstance(name, str) or not name:
+            raise ValueError("each tool definition needs a nonempty string 'name'")
+        if name in prepared:
+            raise ValueError("duplicate tool name in pin batch")
+        prepared[name] = definition_digest(tool)
+    return prepared
 
 
 def pin_tool_definitions(tools, store_path, server=""):
     """Record the current digest of every tool definition in `tools`
     (dicts, JSON strings, or a list of them) into `store_path`, scoped to
-    `server`. Re-pinning an unchanged definition refreshes nothing but
-    pinned_at; the digest that matters is the FIRST one recorded for a
-    key — a changed definition is reported, not silently re-pinned.
-    Returns a PinReport."""
+    `server`. Unchanged entries retain their approval timestamps. If any
+    definition changed, the entire batch remains unsaved and the PinReport
+    lists pending additions in `new` instead of `pinned`."""
+    prepared = _prepare_pins(tools, server)
     report = PinReport(server=server)
     # The lock covers load -> modify -> save so concurrent pin operations
     # serialize instead of last-writer-wins.
     with _pin_store_lock(store_path):
         store = _load_pin_store(store_path)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        for tool in _coerce_tool_list(tools):
-            name = tool["name"]
+        for name, digest in prepared.items():
             key = _pin_key(server, name)
-            digest = definition_digest(tool)
             pin = store["pins"].get(key)
             if pin is None:
                 store["pins"][key] = {"digest": digest, "name": name,
@@ -1093,7 +1116,11 @@ def pin_tool_definitions(tools, store_path, server=""):
                     "name": name, "old_digest": pin.get("digest"),
                     "new_digest": digest, "pinned_at": pin.get("pinned_at"),
                 })
-        _save_pin_store(store_path, store)
+        if report.changed:
+            report.new, report.pinned = report.pinned, []
+        elif report.pinned or (not prepared and not os.path.lexists(store_path)):
+            # An empty first approval can explicitly initialize a new store.
+            _save_pin_store(store_path, store)
     return report
 
 
@@ -1102,14 +1129,13 @@ def verify_tool_pins(tools, store_path, server=""):
     Every entry in `changed` is a rug-pull alert: the server presented a
     different definition than what was approved. Entries in `new` were
     never pinned and need a conscious approval decision."""
+    prepared = _prepare_pins(tools, server)
     store = _load_pin_store(store_path)
     report = PinReport(server=server)
     seen = set()
-    for tool in _coerce_tool_list(tools):
-        name = tool["name"]
+    for name, digest in prepared.items():
         key = _pin_key(server, name)
         seen.add(key)
-        digest = definition_digest(tool)
         pin = store["pins"].get(key)
         # Older callers could pin names containing a slash. The serialized
         # key alone cannot distinguish those names from a scoped pin.
@@ -1161,41 +1187,45 @@ def _print_pin_report(report, action):
 
 
 def _run_pin_mode(argv):
-    """CLI: --pin-defs FILE | --verify-defs FILE, both with --store PATH
-    and optional --server NAME. FILE holds one tool definition (object)
-    or a list of them."""
-    def opt(flag):
-        if flag in argv:
-            idx = argv.index(flag)
-            return argv[idx + 1]
-        return None
+    """Read a tool or a list of tools. Require completeness only on request."""
+    parser = argparse.ArgumentParser(description="Pin or verify MCP tool definitions",
+                                     allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--pin-defs", metavar="FILE")
+    mode.add_argument("--verify-defs", metavar="FILE")
+    parser.add_argument("--store", required=True, metavar="PATH")
+    parser.add_argument("--server", default="", metavar="NAME")
+    parser.add_argument("--require-complete", action="store_true",
+                        help="also exit 2 for missing tools during verification")
+    args = parser.parse_args(argv)
+    pin = args.pin_defs is not None
+    if pin and args.require_complete:
+        parser.error("--require-complete requires --verify-defs")
+    if not args.store:
+        parser.error("--store requires a nonempty path")
 
-    store = opt("--store")
-    if not store:
-        print("pinning mode requires --store <path>")
-        sys.exit(2)
-    server = opt("--server") or ""
-    mode = "pin" if "--pin-defs" in argv else "verify"
-    defs_path = opt("--pin-defs") or opt("--verify-defs")
-    with open(defs_path, encoding="utf-8") as fh:
-        tools = json.load(fh)
-    if mode == "pin":
-        report = pin_tool_definitions(tools, store, server=server)
-        _print_pin_report(report, "pin")
-        # 0 = all pinned/unchanged; 2 = drift detected at pin time
-        sys.exit(2 if report.changed else 0)
-    report = verify_tool_pins(tools, store, server=server)
-    _print_pin_report(report, "verify")
-    # 3 = rug pull; 2 = new unpinned tools needing a decision; 0 = clean
-    sys.exit(3 if report.changed else (2 if report.new else 0))
-
-
-
+    # A legacy output encoding must not turn a successful save into a traceback.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
+    try:
+        if pin and os.path.exists(args.store) and os.path.samefile(args.pin_defs, args.store):
+            raise ValueError("pin store and definitions must be different files")
+        with open(args.pin_defs if pin else args.verify_defs, encoding="utf-8") as fh:
+            tools = json.load(fh, object_pairs_hook=_unique_pin_object)
+        operation = pin_tool_definitions if pin else verify_tool_pins
+        report = operation(tools, args.store, server=args.server)
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
+        parser.error(_safe_path_key(str(exc)))
+    _print_pin_report(report, "pin" if pin else "verify")
+    if report.changed:
+        sys.exit(2 if pin else 3)
+    sys.exit(2 if report.new or (args.require_complete and report.missing) else 0)
 
 
 def _main():
     argv = sys.argv[1:]
-    if "--pin-defs" in argv or "--verify-defs" in argv:
+    if any(arg.partition("=")[0] in ("--pin-defs", "--verify-defs", "--require-complete")
+           for arg in argv):
         _run_pin_mode(argv)
         return
     if argv:

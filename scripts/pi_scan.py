@@ -40,7 +40,8 @@ if __package__:  # Imported as scripts.pi_scan during tests or library use.
         suspicious_unicode_lines,
         terminal_control_lines,
     )
-    from .sarif_report import write_sarif
+    from .report_io import report_writers, safe_console
+    from .sarif_report import build_sarif
 else:  # Direct execution: python scripts/pi_scan.py ...
     from language_rules import (  # type: ignore
         ARABIC_AUTOLOAD_PATTERNS,
@@ -66,7 +67,8 @@ else:  # Direct execution: python scripts/pi_scan.py ...
         suspicious_unicode_lines,
         terminal_control_lines,
     )
-    from sarif_report import write_sarif  # type: ignore
+    from report_io import report_writers, safe_console  # type: ignore
+    from sarif_report import build_sarif  # type: ignore
 
 
 def _supports_color():
@@ -944,6 +946,7 @@ def to_markdown(path, findings, score):
 
 
 def main():
+    safe_console()
     parser = argparse.ArgumentParser(description="Static prompt-injection weakness scanner")
     parser.add_argument("target", help="System prompt or instruction file to scan")
     parser.add_argument("--json", dest="json_path", help="Write JSON report to this path")
@@ -968,21 +971,21 @@ def main():
     score = risk_score(findings)
     print_report(args.target, findings, score)
 
-    if args.json_path:
-        with open(args.json_path, "w", encoding="utf-8") as file_handle:
-            json.dump(to_json(args.target, findings, score), file_handle, indent=2, ensure_ascii=False)
-        print(f"JSON report written to {args.json_path}")
-    if args.md_path:
-        with open(args.md_path, "w", encoding="utf-8") as file_handle:
-            file_handle.write(to_markdown(args.target, findings, score))
-        print(f"Markdown report written to {args.md_path}")
-    if args.sarif_path:
-        try:
-            write_sarif(args.sarif_path, args.target, findings)
-        except (OSError, ValueError) as error:
-            print(f"error: cannot write SARIF report: {error}", file=sys.stderr)
-            sys.exit(2)
-        print(f"SARIF report written to {args.sarif_path}")
+    reports = {"JSON": args.json_path, "Markdown": args.md_path, "SARIF": args.sarif_path}
+    try:
+        with report_writers([args.target], reports) as writers:
+            if "JSON" in writers:
+                json.dump(to_json(args.target, findings, score), writers["JSON"], indent=2, ensure_ascii=False)
+            if "Markdown" in writers:
+                writers["Markdown"].write(to_markdown(args.target, findings, score))
+            if "SARIF" in writers:
+                json.dump(build_sarif(args.target, findings), writers["SARIF"], indent=2, ensure_ascii=False)
+                writers["SARIF"].write("\n")
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        sys.exit(2)
+    for kind in writers:
+        print(f"{kind} report written to {reports[kind]}")
 
     sys.exit(1 if any(finding["severity"] in ("Critical", "High") for finding in findings) else 0)
 
