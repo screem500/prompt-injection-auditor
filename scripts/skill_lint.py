@@ -213,6 +213,9 @@ def _flow_entry(entry):
                 quote = None
         elif quote == "'":
             if char == quote:
+                if index + 1 < len(value) and value[index + 1] == quote:
+                    index += 2
+                    continue
                 quote = None
         elif char in ('"', "'"):
             quote = char
@@ -559,6 +562,10 @@ def _is_redirect(info):
 
 def _check_reference(root, line, value, findings, inline=False):
     if not value or value == "." or value.lower().startswith(("http://", "https://", "mailto:")):
+        return
+    # Placeholder link labels in documentation examples (for example [Title](URL))
+    # name a placeholder value, not a packaged file.
+    if not inline and value in {"URL", "URI", "LINK"}:
         return
     parts = value.split("/")
     outside_root = (
