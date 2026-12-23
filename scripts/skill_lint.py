@@ -213,9 +213,6 @@ def _flow_entry(entry):
                 quote = None
         elif quote == "'":
             if char == quote:
-                if index + 1 < len(value) and value[index + 1] == quote:
-                    index += 2
-                    continue
                 quote = None
         elif char in ('"', "'"):
             quote = char
