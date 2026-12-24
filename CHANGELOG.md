@@ -5,7 +5,16 @@
 - Strict evidence verification now checks the release thresholds (WARN 30,
   BLOCK 60) and each case decision for both MCP/RAG policies. It recomputes
   counts and rates from the cases and checks both the report and summary.
-- 664 → 667 tests.
+- Add optional structured marker warnings for retrieved role elements and
+  unmatched MCP data boundaries. With role headings enabled, four additional
+  suspicious development cases changed from ALLOW to WARN. Both existing
+  false blocks remain. The four policies produced identical scores and
+  decisions in the separate external comparison (see VALIDATION.md).
+  The default detector and release policies are unchanged.
+- Lock and unlock the same byte on Windows, check input aliases under the
+  writer lock and limit retries to replacing the same staged pin store on
+  Windows access or sharing errors. Report both CLI outcomes on contention.
+- 664 → 679 tests.
 
 ## v2.12.1 — 2026-12-23
 

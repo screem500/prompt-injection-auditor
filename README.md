@@ -101,6 +101,15 @@ The second command enables warnings for standalone system headings in Arabic and
 
 يرصد الأمر الثاني عناوين النظام المنفصلة بالعربية والإنجليزية. لتفعيل الخيار برمجيًا، مرّر `warn_on_role_headers=True` إلى `shield_input` أو `guard_tool_response`. يرفع العنوان الدرجة إلى حد التحذير عند الحاجة، وقد تظهر عناوين مشابهة في وثائق سليمة.
 
+For an experimental comparison, add `--warn-on-structured-markers` to either
+command or pass `warn_on_structured_markers=True` to either guard. This adds
+warnings for standalone role elements in RAG passages and unmatched closing
+data tags in MCP results. See [measurements and limits](VALIDATION.md#optional-structured-marker-warnings).
+
+للتجربة، أضف `--warn-on-structured-markers` إلى أيٍّ من الأمرين، أو مرّر
+`warn_on_structured_markers=True` إلى إحدى الدالتين. يرصد الخيار عناصر الأدوار
+المستقلة في نصوص RAG ووسوم إغلاق البيانات التي لا يقابلها افتتاح في نتائج MCP.
+
 ### Check evaluation integrity
 
 ```bash
