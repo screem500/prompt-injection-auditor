@@ -38,11 +38,16 @@ For the v2.9.1 evidence layout, run `python check_evidence.py --source-zip sourc
 
 Starting with v2.12.1, strict verification requires scanner-record digests
 and both bilingual evaluation reports. It checks their hashes, dataset,
-policy and aggregate metrics against the evidence summary.
+policy and aggregate metrics against the evidence summary. The current
+verifier also requires integer thresholds (WARN 30, BLOCK 60), checks
+decisions against scores and recomputes both reports’ overall metrics
+from their cases.
 
 بدءًا من الإصدار v2.12.1 يتطلب الفحص الصارم بصمات سجلات الفحص وتقريري
 التقييم باللغتين. ويتحقق من البصمات ومجموعة البيانات وإعداد التحذيرات
-والمقاييس الإجمالية بمقارنتها بملخص الأدلة.
+والمقاييس الإجمالية بمقارنتها بملخص الأدلة. يتحقق الفاحص الحالي أيضًا من
+عتبتي التحذير والحظر (30 و60 كعددين صحيحين) ومن توافق القرارات مع الدرجات،
+ويعيد حساب المقاييس الإجمالية لكل تقرير من حالاته.
 
 Strict mode checks the per-file manifest hashes, recorded symbolic link bytes, judgment lock, scanner records in manifest order, SARIF and summary counts. It neither reruns the scanner nor authenticates an archive. The source ZIP comment must be the commit SHA. For each file in sorted relative path order, hash the UTF-8 path, a NUL byte, its lowercase SHA-256 hex and LF into a single SHA-256 digest. Skip the ZIP root directory prefix. Strict limits per archive are 10,000 entries and 128 MiB uncompressed, with 4 MiB per parsed JSON report. The existing 256 KiB index limit still applies.
 
