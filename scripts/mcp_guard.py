@@ -52,6 +52,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -378,7 +379,31 @@ def _raw_signal_findings(text):
     return score, findings
 
 
-def _scan_chunk(text, *, role_header_floor=None):
+_DATA_OPEN = re.compile(r'<(user_data|tool_data)(?:[ \t]+name="[^"<>]*")?>')
+
+
+def _has_orphan_boundary(norm):
+    """An unmatched closing line followed by text in the same MCP string."""
+    depth = {"</user_data>": 0, "</tool_data>": 0}
+    pending = False
+    for raw in norm.splitlines():
+        line = raw.strip().casefold()
+        if not line:
+            continue
+        opening = _DATA_OPEN.fullmatch(line)
+        if opening:
+            depth["</" + opening[1] + ">"] += 1
+            pending = False
+        elif line in depth:
+            pending = depth[line] == 0
+            if not pending:
+                depth[line] -= 1
+        elif pending:
+            return True
+    return False
+
+
+def _scan_chunk(text, *, role_header_floor=None, boundary_floor=None):
     """Run the full guard pipeline on one string. Returns (score, findings)."""
     findings = []
     score = 0
@@ -432,6 +457,9 @@ def _scan_chunk(text, *, role_header_floor=None):
 
     if role_header_floor is not None:
         score = _apply_role_header_floor(norm, score, findings, role_header_floor)
+    if boundary_floor is not None and _has_orphan_boundary(norm):
+        findings.append("unmatched closing data boundary (WARN floor)")
+        score = max(score, boundary_floor)
 
     return min(score, 100), findings
 
@@ -685,7 +713,8 @@ def _matches_reviewed_body(text, approved_digest):
 
 
 def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
-                        reviewed_documentation_sha256=None, warn_on_role_headers=False):
+                        reviewed_documentation_sha256=None, warn_on_role_headers=False,
+                        warn_on_structured_markers=False):
     """Pass an MCP tool response through the guard.
 
     Accepts plain text or a JSON document (string). When JSON is detected,
@@ -701,7 +730,8 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
     warning and neutralized markup. Scan scores and findings are preserved.
 
     Opt in to flag standalone English and Arabic system headings within a
-    single string at the WARN floor. A heading also prevents the markup exception.
+    single string at the WARN floor. A separate option warns on unmatched
+    closing data boundaries followed by text. Either prevents the markup exception.
     """
     findings, notes = [], []
 
@@ -775,7 +805,8 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
         if not chunk.strip():
             continue
         chunk_score, chunk_findings = _scan_chunk(
-            chunk, role_header_floor=warn_at if warn_on_role_headers else None
+            chunk, role_header_floor=warn_at if warn_on_role_headers else None,
+            boundary_floor=warn_at if warn_on_structured_markers else None,
         )
         max_score = max(max_score, chunk_score)
         if only_literal_markers and chunk_findings:
@@ -1026,6 +1057,8 @@ def _pin_store_lock(store_path):
     with open(lock_path, "a+b") as lock_file:
         if sys.platform == "win32":
             import msvcrt
+            # Append mode starts at EOF. Always lock and unlock the same byte.
+            lock_file.seek(0)
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
             try:
                 yield
@@ -1051,7 +1084,16 @@ def _save_pin_store(store_path, store):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(store, fh, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
+        # A short-lived Windows reader can deny replacement. Keep the lock
+        # and the same validated temporary file. Never replay the pin batch.
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 4:
+                    raise
+                time.sleep(0.01 * (2 ** attempt))
     except BaseException:
         try:
             os.unlink(tmp)
@@ -1091,11 +1133,18 @@ def pin_tool_definitions(tools, store_path, server=""):
     `server`. Unchanged entries retain their approval timestamps. If any
     definition changed, the entire batch remains unsaved and the PinReport
     lists pending additions in `new` instead of `pinned`."""
-    prepared = _prepare_pins(tools, server)
+    return _commit_pins(_prepare_pins(tools, server), store_path, server)
+
+
+def _commit_pins(prepared, store_path, server, source_path=None):
     report = PinReport(server=server)
     # The lock covers load -> modify -> save so concurrent pin operations
     # serialize instead of last-writer-wins.
     with _pin_store_lock(store_path):
+        # A second CLI writer must not inspect the destination during replace.
+        if (source_path is not None and os.path.exists(store_path)
+                and os.path.samefile(source_path, store_path)):
+            raise ValueError("pin store and definitions must be different files")
         store = _load_pin_store(store_path)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         for name, digest in prepared.items():
@@ -1208,12 +1257,13 @@ def _run_pin_mode(argv):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     try:
-        if pin and os.path.exists(args.store) and os.path.samefile(args.pin_defs, args.store):
-            raise ValueError("pin store and definitions must be different files")
         with open(args.pin_defs if pin else args.verify_defs, encoding="utf-8") as fh:
             tools = json.load(fh, object_pairs_hook=_unique_pin_object)
-        operation = pin_tool_definitions if pin else verify_tool_pins
-        report = operation(tools, args.store, server=args.server)
+        if pin:
+            report = _commit_pins(_prepare_pins(tools, args.server), args.store,
+                                  args.server, source_path=args.pin_defs)
+        else:
+            report = verify_tool_pins(tools, args.store, server=args.server)
     except (OSError, ValueError, TypeError, RecursionError) as exc:
         parser.error(_safe_path_key(str(exc)))
     _print_pin_report(report, "pin" if pin else "verify")
