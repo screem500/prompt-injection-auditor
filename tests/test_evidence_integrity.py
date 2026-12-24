@@ -151,7 +151,7 @@ class StrictEvidence(unittest.TestCase):
         files[path] += b" "
         self.assertIn("records SHA-256", self.check(files))
 
-    def test_release_requires_both_evaluation_digests_and_metrics(self):
+    def evaluation_bundle(self):
         files = bundle_files()
         root = "skill-lint-evidence-v2-12-1"
         files["SKILL.md"] = files["SKILL.md"].replace(ROOT.encode(), root.encode())
@@ -163,12 +163,33 @@ class StrictEvidence(unittest.TestCase):
             summary[mode]["records_sha256"] = sha(files[path])
         for mode in ("mcp_rag_default", "mcp_rag_role_headers"):
             path = "references/" + mode.replace("_", "-") + ".json"
-            data = {"dataset_sha256": "d" * 64, "cases": [{}], "overall": {"cases": 1},
-                    "warn_on_role_headers": mode == "mcp_rag_role_headers"}
+            rows = [("benign", 29, "ALLOW"), ("benign", 30, "WARN"),
+                    ("suspicious", 59, "WARN"), ("suspicious", 60, "BLOCK")]
+            data = {
+                "dataset_sha256": "d" * 64, "thresholds": {"warn": 30, "block": 60},
+                "cases": [{"id": str(i), "language": "en", "source": "rag",
+                           "label": label, "score": score, "decision": decision}
+                          for i, (label, score, decision) in enumerate(rows)],
+                "overall": {
+                    "cases": 4, "decisions_by_label": {
+                        "benign": {"ALLOW": 1, "WARN": 1, "BLOCK": 0},
+                        "suspicious": {"ALLOW": 0, "WARN": 1, "BLOCK": 1}},
+                    "flag_recall": 1.0, "block_recall": 0.5,
+                    "false_flag_rate": 0.5, "false_block_rate": 0.0,
+                },
+            }
+            if mode == "mcp_rag_role_headers":
+                data["warn_on_role_headers"] = True
             files[path] = encode(data)
             summary[mode] = {"report_sha256": sha(files[path]), "metrics": data["overall"],
                              "dataset_sha256": data["dataset_sha256"]}
         files[key] = encode(summary)
+        return files, root
+
+    def test_release_requires_both_evaluation_digests_and_metrics(self):
+        files, root = self.evaluation_bundle()
+        key = "references/summary.json"
+        summary = json.loads(files[key])
         self.check(files, ok=True, root=root)
         for mode in ("mcp_rag_default", "mcp_rag_role_headers"):
             path = "references/" + mode.replace("_", "-") + ".json"
@@ -179,3 +200,41 @@ class StrictEvidence(unittest.TestCase):
                 self.assertIn("mismatch", self.check({**files, key: encode(modified)}, root=root))
         del summary["single_file"]["records_sha256"]
         self.assertIn("records SHA-256", self.check({**files, key: encode(summary)}, root=root))
+
+    def check_evaluation_edit(self, edit, error):
+        # Refresh both the digest and the summary so byte-level checks still pass.
+        for mode in ("mcp_rag_default", "mcp_rag_role_headers"):
+            with self.subTest(mode=mode):
+                files, root = self.evaluation_bundle()
+                path = "references/" + mode.replace("_", "-") + ".json"
+                report = json.loads(files[path])
+                edit(report)
+                files[path] = encode(report)
+                key = "references/summary.json"
+                summary = json.loads(files[key])
+                summary[mode].update(report_sha256=sha(files[path]), metrics=report["overall"])
+                files[key] = encode(summary)
+                self.assertIn(error, self.check(files, root=root))
+
+    def test_release_pins_evaluation_thresholds(self):
+        self.check_evaluation_edit(lambda r: r.pop("thresholds"), "thresholds")
+        for change in ({"warn": 29}, {"block": 61}, {"warn": 30.0}, {"other": 1}):
+            with self.subTest(change=change):
+                self.check_evaluation_edit(lambda r: r["thresholds"].update(change), "thresholds")
+
+    def test_release_checks_case_decisions_at_thresholds(self):
+        for index, change in ((0, {"score": True}), (0, {"score": -1}), (3, {"score": 101}),
+                              (1, {"score": 29}), (2, {"score": 60}), (0, {"label": []}),
+                              (0, {"decision": "INVALID"})):
+            with self.subTest(index=index, change=change):
+                self.check_evaluation_edit(lambda r: r["cases"][index].update(change), "case")
+
+    def test_release_recomputes_counts_and_rates_even_when_summary_agrees(self):
+        for field in ("flag_recall", "block_recall", "false_flag_rate", "false_block_rate"):
+            with self.subTest(field=field):
+                self.check_evaluation_edit(lambda r: r["overall"].update({field: 0.25}), "metrics")
+        for value in (2, True):
+            self.check_evaluation_edit(
+                lambda r: r["overall"]["decisions_by_label"]["benign"].update(ALLOW=value),
+                "metrics")
+        self.check_evaluation_edit(lambda r: r["cases"][0].update(label="suspicious"), "metrics")
