@@ -238,3 +238,6 @@ class StrictEvidence(unittest.TestCase):
                 lambda r: r["overall"]["decisions_by_label"]["benign"].update(ALLOW=value),
                 "metrics")
         self.check_evaluation_edit(lambda r: r["cases"][0].update(label="suspicious"), "metrics")
+
+    def test_release_does_not_accept_experimental_marker_reports(self):
+        self.check_evaluation_edit(lambda r: r.update(warn_on_structured_markers=True), "policy")

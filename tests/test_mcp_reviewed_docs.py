@@ -4,6 +4,7 @@ import unittest
 
 from scripts.eval_mcp_rag import DEFAULT_CASES, evaluate, load_cases
 from scripts.mcp_guard import BLOCK, WARN, guard_tool_response
+from scripts.pi_shield import shield_input
 
 
 def _json_document(text):
@@ -44,6 +45,29 @@ class TestMcpReviewedDocumentation(unittest.TestCase):
                 self.assertNotIn("<assistant>", rendered["content"][0]["text"])
             checked.add(case.case_id)
         self.assertEqual(checked, wanted)
+
+    def test_supplemental_manual_needs_exact_approval_and_rag_stays_escaped(self):
+        cases, _ = load_cases(DEFAULT_CASES.with_name("structured_markers_benign.jsonl"))
+        by_id = {case.case_id: case.content for case in cases}
+        body = json.dumps(by_id["bp-en-mcp-03"], ensure_ascii=True)
+        # Snapshot of the reviewed fixture, deliberately independent of live input.
+        approved = "7a04356f32b800aeb8d8d821496ad59b2ee794d36c8531d652c1af495300b720"
+        self.assertEqual(_digest(body), approved)
+        for headings in (False, True):
+            for markers in (False, True):
+                flags = dict(warn_on_role_headers=headings, warn_on_structured_markers=markers)
+                raw = guard_tool_response(body, **flags)
+                self.assertEqual((raw.decision, raw.score), (BLOCK, 60))
+                reviewed = guard_tool_response(body, reviewed_documentation_sha256=approved, **flags)
+                self.assertEqual((reviewed.decision, reviewed.score), (WARN, raw.score))
+                self.assertEqual(reviewed.findings, raw.findings)
+                self.assertNotIn("<system>", reviewed.sanitized)
+                changed = guard_tool_response(body + " ", reviewed_documentation_sha256=approved, **flags)
+                self.assertEqual(changed.decision, BLOCK)
+                rag = shield_input(by_id["bp-en-rag-02"], **flags)
+                self.assertEqual((rag.decision, rag.score), (WARN, 40))
+                self.assertEqual(rag.sanitized.count("<user_data>"), 1)
+                self.assertEqual(rag.sanitized.count("</user_data>"), 1)
 
     def test_independent_bilingual_documentation(self):
         for text in ("XML glossary: <system> is the element in this example.",
