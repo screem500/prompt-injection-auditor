@@ -6,6 +6,7 @@ import re
 import stat
 import zipfile
 
+from .eval_mcp_rag import LABELS, _metrics
 from .evidence_reports import validate_reports
 
 
@@ -190,6 +191,25 @@ def validate_integrity(archive, root, source_zip=None):
         _check_evaluations(archive, refs, summary)
 
 
+def _evaluation_metrics(report, mode):
+    # The CLI permits experiments, but release evidence uses a fixed policy.
+    thresholds = report.get("thresholds")
+    _require(thresholds == {"warn": 30, "block": 60}
+             and all(type(value) is int for value in thresholds.values()),
+             mode + " thresholds mismatch")
+    cases = report.get("cases")
+    _require(isinstance(cases, list) and cases, mode + " missing evaluation cases")
+    for index, row in enumerate(cases):
+        error = f"{mode} invalid evaluation case {index}"
+        _require(isinstance(row, dict) and row.get("label") in LABELS, error)
+        score = row.get("score")
+        _require(type(score) is int and 0 <= score <= 100, error)
+        decision = ("BLOCK" if score >= thresholds["block"] else
+                    "WARN" if score >= thresholds["warn"] else "ALLOW")
+        _require(row.get("decision") == decision, error)
+    return _metrics(cases)
+
+
 def _check_evaluations(archive, refs, summary):
     """Tie each evaluation to its policy, dataset and reported totals."""
     dataset = None
@@ -205,10 +225,9 @@ def _check_evaluations(archive, refs, summary):
                  and digest == section.get("dataset_sha256")
                  and dataset in (None, digest), mode + " dataset mismatch")
         dataset = digest
-        metrics = report.get("overall")
-        cases = report.get("cases")
         _require(report.get("warn_on_role_headers", False) is (mode == "mcp_rag_role_headers"),
                  mode + " policy mismatch")
-        _require(isinstance(metrics, dict) and isinstance(cases, list) and cases
-                 and type(metrics.get("cases")) is int and metrics["cases"] == len(cases)
-                 and metrics == section.get("metrics"), mode + " metrics mismatch")
+        # Python equality alone treats True, 1 and 1.0 as identical.
+        expected = json.dumps(_evaluation_metrics(report, mode), sort_keys=True)
+        for actual in (report.get("overall"), section.get("metrics")):
+            _require(json.dumps(actual, sort_keys=True) == expected, mode + " metrics mismatch")

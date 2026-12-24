@@ -1,3 +1,3 @@
 """Prompt Injection Auditor. A published tag uses the matching version without its v prefix."""
 
-__version__ = "2.12.1"
+__version__ = "unreleased"
