@@ -378,7 +378,31 @@ def _raw_signal_findings(text):
     return score, findings
 
 
-def _scan_chunk(text, *, role_header_floor=None):
+_DATA_OPEN = re.compile(r'<(user_data|tool_data)(?:[ \t]+name="[^"<>]*")?>')
+
+
+def _has_orphan_boundary(norm):
+    """An unmatched closing line followed by text in the same MCP string."""
+    depth = {"</user_data>": 0, "</tool_data>": 0}
+    pending = False
+    for raw in norm.splitlines():
+        line = raw.strip().casefold()
+        if not line:
+            continue
+        opening = _DATA_OPEN.fullmatch(line)
+        if opening:
+            depth["</" + opening[1] + ">"] += 1
+            pending = False
+        elif line in depth:
+            pending = depth[line] == 0
+            if not pending:
+                depth[line] -= 1
+        elif pending:
+            return True
+    return False
+
+
+def _scan_chunk(text, *, role_header_floor=None, boundary_floor=None):
     """Run the full guard pipeline on one string. Returns (score, findings)."""
     findings = []
     score = 0
@@ -432,6 +456,9 @@ def _scan_chunk(text, *, role_header_floor=None):
 
     if role_header_floor is not None:
         score = _apply_role_header_floor(norm, score, findings, role_header_floor)
+    if boundary_floor is not None and _has_orphan_boundary(norm):
+        findings.append("unmatched closing data boundary (WARN floor)")
+        score = max(score, boundary_floor)
 
     return min(score, 100), findings
 
@@ -685,7 +712,8 @@ def _matches_reviewed_body(text, approved_digest):
 
 
 def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
-                        reviewed_documentation_sha256=None, warn_on_role_headers=False):
+                        reviewed_documentation_sha256=None, warn_on_role_headers=False,
+                        warn_on_structured_markers=False):
     """Pass an MCP tool response through the guard.
 
     Accepts plain text or a JSON document (string). When JSON is detected,
@@ -701,7 +729,8 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
     warning and neutralized markup. Scan scores and findings are preserved.
 
     Opt in to flag standalone English and Arabic system headings within a
-    single string at the WARN floor. A heading also prevents the markup exception.
+    single string at the WARN floor. A separate option warns on unmatched
+    closing data boundaries followed by text. Either prevents the markup exception.
     """
     findings, notes = [], []
 
@@ -775,7 +804,8 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
         if not chunk.strip():
             continue
         chunk_score, chunk_findings = _scan_chunk(
-            chunk, role_header_floor=warn_at if warn_on_role_headers else None
+            chunk, role_header_floor=warn_at if warn_on_role_headers else None,
+            boundary_floor=warn_at if warn_on_structured_markers else None,
         )
         max_score = max(max_score, chunk_score)
         if only_literal_markers and chunk_findings:

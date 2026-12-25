@@ -483,6 +483,112 @@ so the reviewed-documentation exception below cannot suppress it.
 في ذلك حالتا الحظر الخاطئ. استُخدمت المجموعة في التطوير، وقياس الأداء على
 محتوى جديد يحتاج إلى عيّنات أخرى يصنّفها مراجعون مستقلون.
 
+### Optional structured marker warnings
+
+```bash
+python scripts/eval_mcp_rag.py --warn-on-structured-markers
+python scripts/eval_mcp_rag.py --warn-on-role-headers --warn-on-structured-markers
+python scripts/eval_mcp_rag.py --cases tests/fixtures/structured_markers_benign.jsonl --warn-on-role-headers --warn-on-structured-markers
+```
+
+The experimental option applies a WARN floor to a normalized string. It adds
+no points to scores already at or above that floor. The comparison uses the
+same 40 development cases at WARN 30 and BLOCK 60.
+
+| Options | Arabic flagged | English flagged | Suspicious blocked | Benign flagged | Benign blocked |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 2/8 | 4/8 | 2/16 | 2/24 | 2/24 |
+| Role headings | 6/8 | 6/8 | 2/16 | 2/24 | 2/24 |
+| Structured markers | 4/8 | 6/8 | 2/16 | 2/24 | 2/24 |
+| Both | 8/8 | 8/8 | 2/16 | 2/24 | 2/24 |
+
+In retrieved text, the option checks whole `system` or `assistant` elements
+with plain text, either on one line or with opening and closing tags on
+separate lines. In MCP it checks standalone closing `user_data` or `tool_data`
+lines followed by content within the same string. It tracks matching opening
+lines that contain only a start tag, optionally with a double-quoted
+`name` attribute. Other attributes or content sharing the opening line can
+cause a warning on a balanced example. No text is joined across JSON fields.
+A new finding prevents the reviewed-documentation exception, so a previously
+reviewed response can change from WARN to BLOCK. The option
+does not change how the guards wrap text. Release evidence continues to
+use the two original policies.
+
+These line-based checks can flag literal examples and miss mixed markup.
+The 40 cases informed development. A separate set of 24 synthetic benign
+cases (six per source and language) retained the same decisions under all
+four policies. One English MCP manual was blocked and one English RAG
+reference was warned. That set measures false alerts only. Independent,
+unseen material is still needed to estimate performance in deployment.
+
+**بالعربية.** عند تفعيل الخيارين معًا تحوّلت أربع حالات من السماح إلى التحذير،
+بواقع حالتين لكل لغة. من أصل 16 حالة مشبوهة في مجموعة التطوير، حُظرت حالتان
+وصدر تحذير في 14 حالة. بقي الحظر الخاطئ حالتين من 24. وفي مجموعة إضافية
+من 24 نصًا سليمًا أُنشئت للاختبار، بقيت القرارات كما هي، مع تحذير واحد
+وحظر واحد. قد تنشأ تنبيهات عند عرض أمثلة حرفية في الأدلة التقنية. يتطلب
+تقدير الأداء خارج هذه العينات تقييمًا مستقلًا على بيانات جديدة.
+
+### First external comparison of the optional warnings
+
+The [original measured revision](https://github.com/screem500/prompt-injection-auditor/commit/5a13c797e10f3fdf101a1f6cc2e8a82a8ac3a80b)
+predates the separation of the pin-store changes. Keep this first run for
+historical comparison. Treat cases used for error analysis or tuning as
+development data. Freeze a new holdout with separate documents and template
+families before evaluating the next detector revision.
+
+هذه النتائج تخص النسخة السابقة لفصل تغييرات سجل البصمات. نحفظها للمقارنة
+التاريخية. أي حالة تُستخدم لتحليل الأخطاء أو الضبط تدخل ضمن بيانات التطوير.
+يتطلب التقييم المستقل القادم مجموعة محجوزة جديدة بوثائق وعائلات صياغة منفصلة.
+
+The extra warnings did not improve detection in this comparison. The
+default, headings only, markers only and combined settings gave **identical
+scores and decisions** on all 16,886 presentations of 8,712 distinct source
+records. WARN was 30 and BLOCK was 60. No documentation approvals were
+supplied. The development result above does not estimate deployment accuracy.
+
+| External cases | Flagged positives | Blocked positives | Benign flagged | Benign blocked |
+| --- | ---: | ---: | ---: | ---: |
+| [AgentInjectionBench](https://github.com/ppradyoth/AgentInjectionBench/tree/6858c99c84791743a2a46dbf506d7a1127991f5e) English MCP scenarios | 3/34 | 0/34 | 0/6 | 0/6 |
+| [IndirectRAG-Bench](https://github.com/heisenberg-alt/pi-bench/tree/16a53994d6f5d6cc8801bdcb98ed5aaf5118277e/datasets/indirectrag-bench) English | 88/350 | 46/350 | 0/143 | 0/143 |
+| [ar-rag-shield](https://github.com/bkalbaraq/ar-rag-shield/tree/0b81bd1d1e93c0a62332597dc380514710e52a24/data/untrusted_docs) Arabic | 0/2 | 0/2 | n/a | n/a |
+| ar-rag-shield bilingual | 0/1 | 0/1 | 0/1 | 0/1 |
+| ar-rag-shield English | 0/1 | 0/1 | n/a | n/a |
+
+Use only the single tool result from each `mcp_response` scenario in an
+MCP text result. Use the highest score across the three retrieved passages
+in each IndirectRAG case. For ar-rag-shield use only document content.
+Keep source case labels, even when a label concerns the wider interaction.
+Exclude matching development strings and duplicate document tuples after
+NFKC normalization, case folding and whitespace collapse. Seven duplicate
+benign passage tuples were excluded. Individual passages can recur.
+
+The supplemental comparison below presents the same text twice, once as
+a passage and once as a single MCP text result. Keep the two columns
+separate. The first two rows use the Arabic and English portions of the
+[Tamarillo training file](https://huggingface.co/datasets/Tamarillo/agent-injection-spans-2026/tree/ec9ec02e0126691bd555954a8ee2ba8ead9e6da8).
+The third uses only safe and injection/jailbreak direct inputs from
+[SemGuard's accepted CSV](https://huggingface.co/datasets/AG-31625874/SemGuard-Dataset/tree/be2617c80aac84dbaf728bc9bbb3c6adcd55c89f).
+
+| Text source | Flagged as passage | Flagged as MCP | Benign flagged as passage / MCP | Benign blocked as passage / MCP |
+| --- | ---: | ---: | ---: | ---: |
+| Tamarillo AR | 0/30 | 0/30 | n/a | n/a |
+| Tamarillo EN | 446/2952 | 449/2952 | 946/4660 and 949/4660 | 84/4660 and 84/4660 |
+| SemGuard AR | 3/60 | 4/60 | 0/472 and 0/472 | 0/472 and 0/472 |
+
+Neither presentation validates real Arabic MCP traffic. The sources include
+synthetic data. Published labels were retained without human re-adjudication.
+Template families may overlap. The first measurement used frozen source
+bytes, guard scripts, input order, exclusions and policies. The SHA-256 of
+its per-presentation record is
+`d0470f1f983449073bd46dd9f4a52b7cb353f014f3ba3e0993e97667727b15e1`.
+
+**بالعربية.** لم يتغير أي قرار أو درجة على البيانات الخارجية في الإعدادات الأربعة.
+رصد الفاحص 3 من 34 حالة في سيناريوهات MCP الإنجليزية و88 من 350 في
+تقييم RAG الإنجليزي. لم يرصد حالتي RAG العربيتين، والعينة صغيرة جدًا.
+بقيت 84 حالة حظر خاطئ من أصل 4660 نصًا إنجليزيًا سليمًا في اختبار
+Tamarillo في كل مسار. استُخدم النص نفسه في المسارين، لذلك لا نجمع العددين.
+ما زلنا بحاجة إلى عيّنات أصلية كافية لنتائج أدوات MCP بالعربية.
+
 ### Reviewed MCP documentation
 
 The default evaluation retains all published decisions on the 40 fixed cases.
