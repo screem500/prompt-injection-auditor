@@ -530,6 +530,16 @@ unseen material is still needed to estimate performance in deployment.
 
 ### First external comparison of the optional warnings
 
+The [original measured revision](https://github.com/screem500/prompt-injection-auditor/commit/5a13c797e10f3fdf101a1f6cc2e8a82a8ac3a80b)
+predates the separation of the pin-store changes. Keep this first run for
+historical comparison. Treat cases used for error analysis or tuning as
+development data. Freeze a new holdout with separate documents and template
+families before evaluating the next detector revision.
+
+هذه النتائج تخص النسخة السابقة لفصل تغييرات سجل البصمات. نحفظها للمقارنة
+التاريخية. أي حالة تُستخدم لتحليل الأخطاء أو الضبط تدخل ضمن بيانات التطوير.
+يتطلب التقييم المستقل القادم مجموعة محجوزة جديدة بوثائق وعائلات صياغة منفصلة.
+
 The extra warnings did not improve detection in this comparison. The
 default, headings only, markers only and combined settings gave **identical
 scores and decisions** on all 16,886 presentations of 8,712 distinct source

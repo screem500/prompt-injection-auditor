@@ -11,10 +11,7 @@
   false blocks remain. The four policies produced identical scores and
   decisions in the separate external comparison (see VALIDATION.md).
   The default detector and release policies are unchanged.
-- Lock and unlock the same byte on Windows, check input aliases under the
-  writer lock and limit retries to replacing the same staged pin store on
-  Windows access or sharing errors. Report both CLI outcomes on contention.
-- 664 → 679 tests.
+- 664 → 675 tests.
 
 ## v2.12.1 — 2026-12-23
 
