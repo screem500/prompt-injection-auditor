@@ -1698,31 +1698,47 @@ class TestPinStoreHardening(unittest.TestCase):
             self.assertNotIn(b"\xe2\x80\x8b", proc.stdout)
 
     def test_concurrent_pins_both_survive(self):
+        import platform
         import subprocess
         import threading
-        root = Path(__file__).resolve().parent.parent
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        from datetime import datetime, timezone
         from scripts.mcp_guard import pin_tool_definitions
+
+        root = Path(__file__).resolve().parent.parent
         pin_tool_definitions([{"name": "seed"}], self.store, server="seed")
+        ready = threading.Barrier(2, timeout=30)
 
         def pin_server(server):
-            defs = os.path.join(self._tmp.name, f"defs-{server}.json")
-            with open(defs, "w", encoding="utf-8") as fh:
-                json.dump([self.TOOL], fh)
-            subprocess.run(
-                [sys.executable, str(root / "scripts" / "mcp_guard.py"),
-                 "--pin-defs", defs, "--store", self.store,
-                 "--server", server],
-                capture_output=True, cwd=str(root))
+            result = {"server": server, "started": datetime.now(timezone.utc).isoformat(),
+                      "exit": None}
+            clock = time.monotonic()
+            try:
+                defs = os.path.join(self._tmp.name, f"defs-{server}.json")
+                with open(defs, "w", encoding="utf-8") as fh:
+                    json.dump([self.TOOL], fh)
+                ready.wait()
+                proc = subprocess.run(
+                    [sys.executable, str(root / "scripts" / "mcp_guard.py"),
+                     "--pin-defs", defs, "--store", self.store, "--server", server],
+                    capture_output=True, cwd=str(root), timeout=35)
+                result.update(exit=proc.returncode, stderr=proc.stderr[-1024:],
+                              stdout=proc.stdout[-512:])
+            except (OSError, subprocess.TimeoutExpired, threading.BrokenBarrierError) as exc:
+                result.update(error=repr(exc), stderr=(getattr(exc, "stderr", None) or b"")[-1024:])
+            result["seconds"] = time.monotonic() - clock
+            return result
 
-        threads = [threading.Thread(target=pin_server, args=(s,))
-                   for s in ("alpha", "beta")]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(pin_server, ("alpha", "beta")))
+        details = (f"{sys.platform} {platform.release()} Python {sys.version} "
+                   f"fixed inputs, PYTHONHASHSEED={os.environ.get('PYTHONHASHSEED', 'unset')}, "
+                   f"workers={results!r}")
+        self.assertEqual([result["exit"] for result in results], [0, 0], details)
         with open(self.store, encoding="utf-8") as fh:
             keys = sorted(json.load(fh)["pins"].keys())
-        self.assertEqual(keys, ["alpha/fetch", "beta/fetch", "seed/seed"])
+        self.assertEqual(keys, ["alpha/fetch", "beta/fetch", "seed/seed"], details)
 
 
 class TestPinStoreValidation(unittest.TestCase):
