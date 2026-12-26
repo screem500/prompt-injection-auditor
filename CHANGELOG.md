@@ -5,7 +5,10 @@
 - Strict evidence verification now checks the release thresholds (WARN 30,
   BLOCK 60) and each case decision for both MCP/RAG policies. It recomputes
   counts and rates from the cases and checks both the report and summary.
-- 664 → 667 tests.
+- Use a consistent Windows lock byte for MCP pin writes and check input
+  aliases under the writer lock. Bound retries to the staged replacement
+  on Windows errors 5 and 32. Report both concurrent CLI outcomes on failure.
+- 664 → 671 tests.
 
 ## v2.12.1 — 2026-12-23
 
