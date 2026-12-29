@@ -58,6 +58,18 @@ The host pins reviewed definitions before reading the tool list. It saves the ge
 
 **بالعربية.** يشغّل الأمر مثالًا محليًا بلا اتصال. عند عرض الأدوات يحفظ المضيف جيل القائمة، ويتحقق من صلاحيته قبل التنفيذ وبعد موافقة المستخدم، ويرفض الأداة التي تغيّر تعريفها إلى أن تُراجَع.
 
+## Review tool definitions before pinning them
+
+A pin shows that a definition did not change. It does not show that the definition was harmless when it was pinned. Add `--guard-content` to refuse a batch that holds a blocked definition. The command then exits with code 4 and does not open the pin store.
+
+```bash
+python scripts/mcp_guard.py --pin-defs tools.json --store pins.json --server notes --guard-content
+```
+
+In Python, call `review_tool_definitions(tools)` and read `approved`, `warnings` and `blocked` before `pin_tool_definitions`. If one tool has an output schema that a session cannot check, `select_session_tools(tools)` returns the tools that it can offer and the reason for each one left out. Without these options pinning works as before.
+
+**بالعربية.** يثبت التثبيت أن تعريف الأداة لم يتغير، ولا يثبت أنه كان سليمًا وقت التثبيت. أضف `--guard-content` لرفض الدفعة إذا كان فيها تعريف محظور، فيتوقف الأمر بالرمز 4 دون فتح ملف البصمات. وتختار `select_session_tools` الأدوات التي تستطيع الجلسة عرضها وتذكر سبب استبعاد غيرها.
+
 ## Refresh MCP tool pins when the catalog changes
 
 ```python

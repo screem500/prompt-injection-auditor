@@ -7,6 +7,21 @@ were adapted. [CHANGELOG.md](../CHANGELOG.md) has the complete record.
 **بالعربية.** ما أضافه كل إصدار، والأحدث أولًا. كانت هذه الأقسام في README ونُقلت
 كما هي مع تعديل الروابط فقط. السجل الكامل في [CHANGELOG.md](../CHANGELOG.md).
 
+## New in Unreleased — live MCP audit hardening
+
+Hardening from running `v2.12.1` against ten real MCP servers over stdio (scanner rule IDs unchanged at 18, skill linter rules unchanged at 16):
+
+- `guard_call_result` now also scans adjacent JSON array string items and `content` text blocks as one text stream (`text-stream:` findings), closing the sibling-`observations` fragment-split bypass while keeping the sanitized wrapper and `outputSchema` checks unchanged.
+- Opt-in pre-pin review: `review_tool_definitions` (`DefinitionReview`) and `--pin-defs ... --guard-content` (exit 4 on BLOCK before any store write). Default `--pin-defs` behavior stays unchanged.
+- `select_session_tools` (`SessionToolSelection`) filters compatible tools before pinning so one unsupported `outputSchema` does not disable an entire catalog.
+- `tool-call manipulation` matches multi-word tool names (up to three words); `skill_lint` ignores placeholder links like `[Title](URL)` while still flagging missing paths and `../` traversal.
+
+```bash
+python scripts/mcp_guard.py --pin-defs tools.json --store pins.json --server notes --guard-content
+```
+
+أغلق هذا التحديث تجاوز تقسيم التعليمات بين عناصر النصوص في مصفوفات JSON عند فحص نتائج الأدوات، ويضيف خيارات اختيارية لمراجعة محتوى الأدوات قبل تثبيتها (`--guard-content` ورمز الخروج 4) واختيار الأدوات المتوافقة قبل التثبيت (`select_session_tools`) دون تغيير السلوك الافتراضي للتثبيت أو أرقام قواعد الفحص.
+
 ## New in v2.12.1 — file safety and MCP pin integrity
 
 Use distinct report paths outside the input corpus. Move old Markdown

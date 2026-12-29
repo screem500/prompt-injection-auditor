@@ -1,5 +1,6 @@
 """Opt-in, synchronous MCP host boundary for one active authorization context."""
 
+import json
 from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -8,7 +9,7 @@ from time import monotonic_ns
 from typing import Callable, Optional, Tuple
 
 from .action_gate import ActionDenied, ActionGate
-from .mcp_catalog import CatalogError, TOOLS_LIST_CHANGED, ToolCatalog
+from .mcp_catalog import CatalogError, TOOLS_LIST_CHANGED, ToolCatalog, _TOOL_NAME, _preflight_json
 from .mcp_guard import PinReport, definition_digest
 from .mcp_results import ResultError, guard_call_result
 from .mcp_schema import check_schema
@@ -39,6 +40,72 @@ class _Catalog:
     report: PinReport
     expires: int
     reusable: bool
+
+
+@dataclass(frozen=True)
+class SessionToolSelection:
+    """Compatible subset for host pinning and tools excluded with short reasons."""
+
+    tools: Tuple[dict, ...]
+    excluded: Tuple[dict, ...]
+
+
+def _selection_problem(tool):
+    """Return a reason string when one definition would block or fail offer()."""
+    name = tool.get("name")
+    if type(name) is not str or not _TOOL_NAME.fullmatch(name):
+        return "invalid or missing tool name"
+    if type(tool.get("inputSchema")) is not dict:
+        return "inputSchema must be a JSON object"
+    try:
+        encoded = json.dumps(tool, ensure_ascii=False, allow_nan=False)
+        if len(encoded.encode("utf-8")) > 2 * 1024 * 1024:
+            return "definition exceeds single-tool catalog size limit"
+        snapshot = json.loads(encoded)
+        _preflight_json(snapshot, 2 * 1024 * 1024)
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        return "definition is not within bounded JSON catalog limits"
+    if "outputSchema" in snapshot:
+        try:
+            check_schema(snapshot["outputSchema"])
+        except (ValueError, TypeError, RecursionError):
+            return "outputSchema uses keywords outside the guarded result profile"
+    return None
+
+
+def select_session_tools(tools):
+    """Opt-in subset-pinning helper for ToolSession's restricted output profile.
+
+    An unfiltered server catalog can fail ToolSession.offer() entirely when one
+    pinned tool carries an unsupported outputSchema. Pass selection.tools to
+    pin_tool_definitions after reviewing them so offer() presents only verified,
+    result-compatible tools; omitted tools remain listed in report.new and are
+    never offered to the model. The input list is never mutated, and returned
+    tool definitions are detached JSON snapshots.
+    """
+    if isinstance(tools, (str, bytes, dict)):
+        raise ValueError("expected a list of tool definition objects")
+    try:
+        items = list(tools)
+    except TypeError as exc:
+        raise ValueError("expected a list of tool definition objects") from exc
+    selected, excluded, seen_names = [], [], set()
+    for tool in items:
+        if type(tool) is not dict:
+            raise ValueError("each tool definition must be a JSON object")
+        name = tool.get("name")
+        label = name if type(name) is str else ""
+        if type(name) is str and name in seen_names:
+            excluded.append({"name": label, "reason": "duplicate tool name in catalog"})
+            continue
+        if type(name) is str:
+            seen_names.add(name)
+        reason = _selection_problem(tool)
+        if reason is not None:
+            excluded.append({"name": label, "reason": reason})
+            continue
+        selected.append(json.loads(json.dumps(tool, ensure_ascii=False, allow_nan=False)))
+    return SessionToolSelection(tools=tuple(selected), excluded=tuple(excluded))
 
 
 class ToolSession:

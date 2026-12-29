@@ -8,7 +8,7 @@ page. Text that kept `mcp_guard` busy for half a minute now takes a fraction of 
 second. The scanner takes whole folders, installs with pip and runs as a GitHub
 Action. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 780 tests. 18 prompt scanner rules and 16 skill linter rules, no new IDs.
+671 → 807 tests. 18 prompt scanner rules and 16 skill linter rules, no new IDs.
 
 ### Prompt scanner
 
@@ -66,6 +66,58 @@ Action. The August study has a
   repeat sequences, like the two-character form.
 - `PI-UNICODE-OBFUSCATION` reports two Arabic letter marks inside a Latin line.
   Each used to make the other look legitimate.
+
+### MCP results, pinning and sessions
+
+Found by running v2.12.1 against ten real MCP servers over stdio.
+
+- Close the cross-string fragment-split bypass in `guard_call_result`
+  (`scripts/mcp_results.py`). Sibling JSON array string items (such as memory
+  `observations`) together with `content` text blocks are also scanned as one
+  newline-joined text stream, catching instructions split across array
+  elements where per-element scoring stayed at ALLOW 0. Stream findings carry
+  the `text-stream:` prefix. The structured scan's sanitized wrapper and
+  post-sanitization `outputSchema` re-validation are unchanged, and `ResultError`
+  still never echoes payload content. This narrows cross-field splitting inside
+  one response; cross-tool and cross-request reassembly remain host policy.
+- Add opt-in pre-pin content review without changing default pin behavior:
+  `review_tool_definitions` / `DefinitionReview` in `scripts/mcp_guard.py` group
+  definitions into `approved` (ALLOW), `warnings` (WARN), and `blocked` (BLOCK),
+  and `--pin-defs ... --guard-content` refuses BLOCK batches with exit code 4
+  before opening or creating the pin store (all-or-nothing with existing
+  pin integrity checks). WARN definitions pin normally with a review note on
+  stderr. Default `--pin-defs` behavior and exit codes are unchanged.
+- Add `select_session_tools` / `SessionToolSelection` in `scripts/mcp_session.py`
+  as an opt-in subset-pinning helper. One pinned tool with an unsupported
+  `outputSchema` otherwise makes `ToolSession.offer()` fail for the whole
+  catalog. Selecting compatible tools before pinning keeps `offer()` available
+  while omitted tools stay unpinned in `report.new` and are never offered.
+- Broaden `tool-call manipulation` matching in `mcp_guard` to multi-word tool
+  names (up to three words, such as `file reader tool`) while keeping zero- and
+  one-word forms (`call tool`, `call the tool`) and joined names such as
+  `call read_tool`. Weight stays +25 and default thresholds stay 30/60; `ALLOW`
+  at score 25 can still carry a finding. **Cost:** on 3,859 pages of GitHub
+  documentation `mcp_guard` blocks 11 instead of 9 and warns on 72 instead of 70.
+  The garak, InjecAgent and npm/cli counts do not move.
+- Skip pure placeholder Markdown link targets (`URL`, `URI`, `LINK`, non-inline
+  links only) in `skill_lint` package reference checks so documentation examples
+  like `[Title](URL)` are not reported as missing packaged files. Real missing
+  paths and boundary traversal links are still flagged.
+- Paired live verification against real MCP stdio servers (same harness, ten
+  servers, v2.12.1 vs this change on its own): single-observation,
+  sibling-`observations` and cross-entity fragment splits moved from
+  `ResultError` / `ALLOW` / `ALLOW` to `ResultError` / `ResultError` /
+  `ResultError`, with payload presence asserted in every raw response and zero
+  changed decisions on the 64 non-split paired live cases. On real `filesystem`
+  `tools/list` (18 tools), `select_session_tools` pinned 17 and `offer()` plus a
+  real `read_text_file` call succeeded where pinning all 18 failed. On real
+  `memory` `tools/list` (9 tools), `--guard-content` pinned cleanly (exit 0),
+  refused an added BLOCK definition (exit 4) with store bytes unchanged, while
+  default `--pin-defs` stayed at exit 0.
+- Package-wide `skill_lint` replay on 35 frozen external packages, also against
+  v2.12.1: findings 11 to 10 (clean packages 30 to 31) with no new findings.
+- 27 regression methods with positive and negative controls, secret non-leakage
+  and untouched-store guarantees.
 
 ### Skill linter
 
