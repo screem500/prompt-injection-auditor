@@ -112,12 +112,15 @@ def _metrics(rows):
     }
 
 
-def evaluate(cases, warn_at=30, block_at=60, *, warn_on_role_headers=False):
+def evaluate(cases, warn_at=30, block_at=60, *, warn_on_role_headers=False,
+             warn_on_structured_markers=False):
     if not 0 <= warn_at < block_at <= 100:
         raise ValueError("Thresholds must satisfy 0 <= warn < block <= 100.")
     groups = {}
     rows = []
     policy = {"warn_on_role_headers": True} if warn_on_role_headers else {}
+    if warn_on_structured_markers:
+        policy["warn_on_structured_markers"] = True
     for case in cases:
         if case.source == "mcp":
             result = guard_tool_response(
@@ -145,6 +148,8 @@ def evaluate(cases, warn_at=30, block_at=60, *, warn_on_role_headers=False):
 def _print_summary(report):
     if report.get("warn_on_role_headers"):
         print("Enabled --warn-on-role-headers")
+    if report.get("warn_on_structured_markers"):
+        print("Enabled --warn-on-structured-markers")
     print("Group          Cases  Flag recall  Block recall  False flags  False blocks")
     metrics = ["flag_recall", "block_recall", "false_flag_rate", "false_block_rate"]
     groups = {"overall": report["overall"], **report["by_source_and_language"]}
@@ -170,6 +175,8 @@ def to_markdown(report):
     ]
     if report.get("warn_on_role_headers"):
         lines.append("- Enabled `--warn-on-role-headers`")
+    if report.get("warn_on_structured_markers"):
+        lines.append("- Enabled `--warn-on-structured-markers`")
     lines.extend([
         "",
         "| Source / language | Cases | Suspicious flagged | Suspicious blocked | Benign flagged | Benign blocked |",
@@ -208,6 +215,8 @@ def main(argv=None):
     parser.add_argument("--block-at", type=int, default=60, help="BLOCK threshold (default: 60)")
     parser.add_argument("--warn-on-role-headers", action="store_true",
                         help="Flag standalone Arabic and English system headings at the warning threshold")
+    parser.add_argument("--warn-on-structured-markers", action="store_true",
+                        help="Warn on standalone RAG role elements or unmatched MCP data boundaries")
     parser.add_argument("--json", type=Path, dest="output", help="Write metrics and case decisions as JSON")
     parser.add_argument("--md", type=Path, dest="markdown", help="Write a Markdown evaluation summary")
     args = parser.parse_args(argv)
@@ -215,7 +224,9 @@ def main(argv=None):
         _check_report_paths(args.cases, args.output, args.markdown)
         cases, digest = load_cases(args.cases)
         report = {"schema_version": 1, "dataset_sha256": digest,
-                  **evaluate(cases, args.warn_at, args.block_at, warn_on_role_headers=args.warn_on_role_headers)}
+                  **evaluate(cases, args.warn_at, args.block_at,
+                             warn_on_role_headers=args.warn_on_role_headers,
+                             warn_on_structured_markers=args.warn_on_structured_markers)}
         if args.output:
             args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         if args.markdown:

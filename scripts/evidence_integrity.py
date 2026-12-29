@@ -225,7 +225,8 @@ def _check_evaluations(archive, refs, summary):
                  and digest == section.get("dataset_sha256")
                  and dataset in (None, digest), mode + " dataset mismatch")
         dataset = digest
-        _require(report.get("warn_on_role_headers", False) is (mode == "mcp_rag_role_headers"),
+        _require(report.get("warn_on_role_headers", False) is (mode == "mcp_rag_role_headers")
+                 and report.get("warn_on_structured_markers", False) is False,
                  mode + " policy mismatch")
         # Python equality alone treats True, 1 and 1.0 as identical.
         expected = json.dumps(_evaluation_metrics(report, mode), sort_keys=True)

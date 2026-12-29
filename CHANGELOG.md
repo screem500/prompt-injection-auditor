@@ -9,7 +9,7 @@ second. The scanner takes whole folders, installs with pip and runs as a GitHub
 Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attacks
 split over several messages. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 843 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 851 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Prompt scanner
@@ -68,6 +68,12 @@ new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
   repeat sequences, like the two-character form.
 - `PI-UNICODE-OBFUSCATION` reports two Arabic letter marks inside a Latin line.
   Each used to make the other look legitimate.
+- Add optional structured marker warnings for retrieved role elements and
+  unmatched MCP data boundaries. With role headings enabled, four additional
+  suspicious development cases changed from ALLOW to WARN. Both existing
+  false blocks remain. The four policies produced identical scores and
+  decisions in the separate external comparison (see VALIDATION.md).
+  The default detector and release policies are unchanged.
 
 ### Russian, hidden wording and split attacks
 

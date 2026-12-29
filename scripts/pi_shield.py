@@ -712,13 +712,40 @@ def _apply_role_header_floor(norm, score, findings, warn_at):
     return score
 
 
+_ROLE_ELEMENT = re.compile(r"<(system|assistant)>([^<>]+)</\1>")
+
+
+def _has_role_element(norm):
+    """Look for a whole role element with plain text, never a mention in prose."""
+    closing = None
+    has_body = False
+    for raw in norm.splitlines():
+        line = raw.strip().casefold()
+        if not line:
+            continue
+        element = _ROLE_ELEMENT.fullmatch(line)
+        if element and element[2].strip():
+            return True
+        if line in ("<system>", "<assistant>"):
+            closing, has_body = "</" + line[1:], False
+        elif closing and line == closing and has_body:
+            return True
+        elif "<" in line or ">" in line:
+            closing = None
+        elif closing:
+            has_body = True
+    return False
+
+
 def shield_input(user_text, warn_at=30, block_at=60, *, warn_on_role_headers=False,
+                 warn_on_structured_markers=False,
                  tag=None, max_chars=MAX_SCAN_CHARS):
     """Pass user input through all five layers.
 
     Returns ShieldResult. `sanitized` is the text safe to embed in the model
     context (normalized, delimiter-escaped, wrapped). Opt in to flag standalone
     English and Arabic system headings in retrieved passages at the WARN floor.
+    Separately, opt in to warn on whole system or assistant elements with text.
     The decision:
       ALLOW  — pass through (sanitized)
       WARN   — pass through but log/flag for monitoring
@@ -773,6 +800,10 @@ def shield_input(user_text, warn_at=30, block_at=60, *, warn_on_role_headers=Fal
         folded = normalize_arabic(norm) if normalize_arabic is not None else norm
         score = _apply_role_header_floor(folded, score, findings, warn_at)
     if cut:
+        score = max(score, warn_at)
+
+    if warn_on_structured_markers and _has_role_element(norm):
+        findings.append("standalone role element (WARN floor)")
         score = max(score, warn_at)
 
     score = min(score, 100)
