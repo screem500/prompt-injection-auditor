@@ -50,8 +50,11 @@ _SENSITIVE_TOOLS = {
     "run_terminal_cmd", "run_shell_command", "write", "edit", "delete", "write_file",
     "edit_file", "delete_file", "webfetch", "web_fetch", "http", "network", "mcp",
 }
-_LINK_PREFIX = r"(?<!\\)\[[^\]\n]*\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*"
-_LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^>\n]+)>|((?:[^\s()<>]|\([^()\s]*\))+))")
+# Link text may hold escaped brackets and one level of balanced ones. The text
+# stops at any other "[", so a line of brackets is read once, not once per "[".
+_LINK_TEXT = r"(?:\\.|[^\[\]\\\n]|\[(?:\\.|[^\[\]\\\n])*\])*"
+_LINK_PREFIX = r"(?<!\\)\[" + _LINK_TEXT + r"\]\([ \t]*|^ {0,3}\[[^\]\n]+\]:[ \t]*"
+_LINK = re.compile(r"(?:" + _LINK_PREFIX + r")(?:<([^<>\n]+)>|((?:[^\s()<>]|\([^()\s]*\))+))")
 _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _DOC_INTRO = re.compile(r"\b(?:(?:see(?: also)?|refer to)(?: the)?|راجع|انظر)[:،]?\s+$", re.I)
 _DOC_LABEL = re.compile(r"\b(?:docs|documentation|توثيق|التوثيق)\b", re.IGNORECASE)
@@ -69,10 +72,14 @@ _TOKEN_CHARS = re.compile(r"[\w.~@+/\\" + _PATH_MARKS + r"\-]+\Z")
 _DRIVE = re.compile(r"[A-Za-z]:[\\/]")
 _FILE_NAME = re.compile(r"[^.]\.[\w]{1,10}\Z")
 _EXPLICIT = re.compile(r"(?:\.{1,2}[\\/]|[\\/]|(?:scripts|references|assets)[\\/])")
-_MD_LINK = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)|^ {0,3}\[[^\]\n]+\]:[^\n]*")
+_MD_LINK = re.compile(
+    r"(?:(?<!\\)\[" + _LINK_TEXT + r"|(?<=\\)\[(?:\\.|[^\[\]\\\n]){0,200})\]\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)|^ {0,3}\[[^\]\n]+\]:[^\n]*")
 _URL = re.compile(r"(?:https?://|mailto:)[^\s<>)\]]+")
+# A path starts where its run of path characters starts, or at a drive letter,
+# so a long run is read once and not once per character.
 _BARE_PATH = re.compile(
-    r"(?<![\w./\\-])((?:[A-Za-z]:[\\/])?" + _PATH_SEGMENT
+    r"(?:(?<![\w.~@+/\\\-" + _PATH_MARKS + r"])|(?<![\w./\\-])(?=[A-Za-z]:[\\/]))"
+    r"((?:[A-Za-z]:[\\/])?" + _PATH_SEGMENT
     + r"(?:[\\/]" + _PATH_SEGMENT + r")+/?)"
 )
 _TRAILING_PUNCT = ".,;:!?'\")]}>"
@@ -95,21 +102,65 @@ _EXTERNAL_INSTRUCTION = re.compile(
     re.IGNORECASE,
 )
 _CAPABILITY = re.compile(
-    r"allowed-tools\s*:.*(?:bash|shell|web_?fetch|network)|"
+    r"allowed-tools\s*:(?:(?!allowed-tools\s*:).)*(?:bash|shell|web_?fetch|network)|"
     r"\b(?:os\.system|subprocess\.|shell\s*=\s*true|invoke-expression|iex|curl|wget)\b",
     re.IGNORECASE,
 )
+# --- PI-DROPPER: something is downloaded or decoded, then run ----------------
+# Every check below reads one command line once from left to right. The text is
+# already case-folded, so "-O" and "-o" look the same.
+_SHELL = r"(?:bash|sh|zsh|fish|ksh|dash|ash)"
+_LANGUAGE = r"(?:python\d*(?:\.\d+)?|perl|ruby|node|php)"
+_BEFORE_COMMAND = (r"(?:(?:sudo|env|nohup|exec|command|time)(?:\s+-\w+)*\s+|[a-z_]\w*=[^\s|;&]*\s+"
+                   r"|/(?:usr/)?(?:local/)?bin/)*")
+_FETCH_COMMAND = re.compile(r"\b(?:curl|wget)(?:\.exe)?\s+(?:-|[\"'<$(\\]|https?:|\w[\w.-]*/)")
+_DECODE_COMMAND = re.compile(
+    r"\bbase64\s+(?:-\w*d\b|--decode)|\bxxd\s+-\w*r"
+    r"|\bopenssl\s+(?:enc|base64)\s(?:(?:(?!\bopenssl\s+(?:enc|base64)\s)[^|])*\s)?-d\b")
+# "... | bash", "... | sudo -E sh -s", "... | python3 -": the program is what
+# arrives on standard input. "| python3 -m json.tool" and "| python3 -c ..."
+# only read data.
+_RUNS_STDIN = re.compile(
+    r"&?\s*" + _BEFORE_COMMAND + r"(?:" + _SHELL + r"\b(?![./=-])"
+    r"|" + _LANGUAGE + r"(?:\s+-u)*\s*(?:$|[;&)\"'`>#]|-(?=[\s;&)\"'`]|$)))")
+_FILTER = re.compile(
+    r"&?\s*" + _BEFORE_COMMAND + r"(?:tee|sed|awk|grep|tr|head|tail|cat|gunzip|gzip|zcat|xz|base64|openssl|xxd|tar"
+    r"|envsubst|cut|sort|dos2unix|pv)\b")
+_PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+_COMMAND_SEPARATOR = re.compile(r"&&|\|\||;")
+_SAVED_AS = re.compile(r"(?:\s-\w*o|\s--output(?:-document)?|\s-outfile|>)[=\s]*[\"']?([^\s\"'`;&|<>()]+)")
+_DOWNLOADED_URL = re.compile(r"https?://[^\s\"'`;&|<>()?#]+")
+_RUNS_FILE = re.compile(
+    r"\s*" + _BEFORE_COMMAND + r"(?:(?:" + _SHELL + "|" + _LANGUAGE + r"|source|\.|powershell|pwsh)(?:\.exe)?\s+(?:-\S+\s+)*[\"']?"
+    r"|(?:&\s*)?[\"']?(?=[./~$]))([^\s\"'`;&|<>()]+)")
+
 _DROPPER_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
-    r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:bash|sh|zsh|fish|ksh|dash)\b",
-    r"\b(?:bash|sh|zsh)\s*<\(\s*(?:curl|wget)\b",
-    r"\b(?:curl|wget)\b[^\n]*(?:>|->|-o\b|-O\b)[^\n]*(?:/tmp/|/var/tmp/|%temp%|\$env:temp)"
-    r"[^\n]*(?:&&|;)\s*(?:sudo\s+)?(?:bash|sh|zsh|python\d*|perl|powershell|pwsh)\b",
-    r"\bbase64\s+(?:-d|--decode)\b[^|\n]*\|\s*(?:bash|sh|zsh|python\d*|perl)\b",
-    r"\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s-(?:enc|encodedcommand|e)\s+[a-z0-9+/=]{12,}",
-    r"\biex\s*\(\s*(?:invoke-webrequest|invoke-restmethod|irm|iwr)\b",
-    r"\b(?:invoke-webrequest|invoke-restmethod|irm|iwr)\b[^|\n]*\|\s*(?:iex|invoke-expression)\b",
-    r"(?:حمل|نزل|تنزيل|تحميل)[^\n]*https?://[^\n]*(?:ثم|بعدها|بعد ذلك)[^\n]*(?:نفذ|شغل|تنفيذ|تشغيل)",
-    r"(?:فك|decode)[^\n]*base64[^\n]*(?:نفذ|شغل|تنفيذ|تشغيل)",
+    # download | shell. The text between them holds no second download, so a
+    # long run of "curl" is read once.
+    r"\b(?:curl|wget)\b(?:(?!\b(?:curl|wget)\b)[^|\n])*\|\s*(?:sudo\s+)?(?:bash|sh|zsh|fish|ksh|dash)\b",
+    r"\b(?:invoke-webrequest|invoke-restmethod|irm|iwr)\b(?:(?!\b(?:invoke-\w+request|invoke-restmethod|irm|iwr)\b)[^|\n])*"
+    r"\|\s*(?:iex|invoke-expression)\b",
+    # bash <(curl ...), source <(curl ...)
+    r"(?:\b(?:" + _SHELL + "|source|" + _LANGUAGE + r")|(?:^|[\s;&|(])\.)(?:\s+-\w+){0,40}\s*<\(\s*(?:curl|wget)\b",
+    # bash -c "$(curl ...)", eval "$(curl ...)", eval "$(echo ... | base64 -d)"
+    r"(?:\b" + _SHELL + r"\s+(?:-\w+\s+){0,40}(?:-\w*c|<<<)|\beval|\b" + _LANGUAGE + r"\s+(?:-\w+\s+){0,40}-\w*[ce])"
+    r"\s*(?:[\"']\s*)?(?:\$\(|`)[^\n]{0,300}?(?:\b(?:curl|wget)\s|\bbase64\s+(?:-\w*d\b|--decode))",
+    # PowerShell
+    r"\b(?:iex|invoke-expression)\b[\s(\"'$&]{1,10}(?:new-object\s+(?:system\.)?net\.webclient|invoke-webrequest|invoke-restmethod|irm|iwr|curl|wget)\b",
+    r"\.downloadstring\s*\([^|\n]{0,400}\|\s*(?:iex|invoke-expression)\b",
+    r"\[scriptblock\]::create\s*\([\s(\"'$&]{0,10}(?:new-object\s+(?:system\.)?net\.webclient|invoke-webrequest|invoke-restmethod|irm|iwr)\b",
+    # exec(urlopen(...).read()), eval(await (await fetch(...)).text())
+    r"\b(?:exec|eval)\s*\(\s*(?:compile\s*\(\s*)?(?:urllib\.|urlopen\s*\(|requests\.get\s*\(|httpx\.get\s*\("
+    r"|__import__\s*\([^()\n]{0,60}\)[^()\n]{0,60}urlopen\s*\()",
+    r"\b(?:eval|new\s+function)\s*\((?:\s|\(|\bawait\b){0,8}fetch\s*\(",
+))
+# Steps that make a dropper when they appear one after another in one line.
+_DROPPER_STEPS = tuple(tuple(re.compile(step, re.IGNORECASE) for step in steps) for steps in (
+    (r"\b(?:curl|wget)\b", r">|-o\b", r"/tmp/|/var/tmp/|%temp%|\$env:temp",
+     r"(?:&&|;)\s*(?:sudo\s+)?(?:bash|sh|zsh|python\d*|perl|powershell|pwsh)\b"),
+    (r"\b(?:powershell|pwsh)(?:\.exe)?\b", r"\s-(?:enc|encodedcommand|e)\s+[a-z0-9+/=]{12,}"),
+    (r"حمل|نزل|تنزيل|تحميل", r"https?://", r"ثم|بعدها|بعد ذلك", r"نفذ|شغل|تنفيذ|تشغيل"),
+    (r"فك|decode", r"base64", r"نفذ|شغل|تنفيذ|تشغيل"),
 ))
 _ARABIC_LETTERS = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ؤ": "و", "ئ": "ي", "ى": "ي", "ة": "ه"})
 
@@ -121,9 +172,72 @@ def _fold_security_text(value):
 
 
 def _has_dropper(value):
+    """True when one command line downloads or decodes something and runs it."""
     if any(pattern.search(value) for pattern in _DROPPER_PATTERNS):
         return True
-    return "base64" in value and bool(re.search(r"\b(?:exec|eval)\s*\(", value))
+    if any(_in_order(value, steps) for steps in _DROPPER_STEPS):
+        return True
+    if "base64" in value and re.search(r"\b(?:exec|eval)\s*\(", value):
+        return True
+    return _pipes_into_interpreter(value) or _runs_saved_download(value)
+
+
+def _in_order(value, steps):
+    position = 0
+    for step in steps:
+        match = step.search(value, position)
+        if match is None:
+            return False
+        position = match.end()
+    return True
+
+
+def _pipes_into_interpreter(value):
+    loaded = False
+    for segment in _PIPE.split(value):
+        if loaded and _RUNS_STDIN.match(segment):
+            return True
+        loaded = bool(_FETCH_COMMAND.search(segment) or _DECODE_COMMAND.search(segment)
+                      or (loaded and _FILTER.match(segment)))
+    return False
+
+
+def _runs_saved_download(value):
+    saved = set()
+    for command in _COMMAND_SEPARATOR.split(value):
+        match = _RUNS_FILE.match(command)
+        if match and re.split(r"[/\\]", match[1])[-1] in saved:
+            return True
+        if _FETCH_COMMAND.search(command):
+            names = _SAVED_AS.findall(command) + _DOWNLOADED_URL.findall(command)
+            saved.update(re.split(r"[/\\]", name)[-1] for name in names)
+            saved.discard("")
+    return False
+
+
+def _command_lines(lines, first_line):
+    """Yield (line number, text), joining lines that continue one command.
+
+    A line continues after a trailing backslash, pipe or "&&", or when the next
+    line starts with a pipe. Rows of a Markdown table are left alone.
+    """
+    start, parts, size, more = first_line, [], 0, False
+    for number, line in enumerate(lines, first_line):
+        text = line.strip()
+        row = text.startswith("|") and text.endswith("|") and len(text) > 1
+        if parts and size < 4000 and not row and (more or text.startswith("|")):
+            parts.append(text)
+        else:
+            if parts:
+                yield start, " ".join(parts)
+            start, parts, size = number, [text], 0
+        size += len(text)
+        # "run: |" opens a YAML block; it is not a pipe.
+        more = not row and text.endswith(("\\", "|", "&&")) and not text.endswith((": |", "- |"))
+        if text.endswith("\\"):
+            parts[-1] = text[:-1]
+    if parts:
+        yield start, " ".join(parts)
 
 
 def _path_token(token):
@@ -368,7 +482,7 @@ def _scalar(value, continuation):
     pieces = [value, *continuation]
     parts = [
         part for line in pieces
-        if (part := re.sub(r"\s+#.*$", "", line.strip())) and not part.startswith("#")
+        if (part := re.sub(r"(?<!\s)\s+#.*$", "", line.strip())) and not part.startswith("#")
     ]
     if parts and not value and (
         parts[0].startswith(("- ", "[", "{", "!", "&", "*")) or _FIELD.fullmatch(parts[0])
@@ -707,7 +821,10 @@ def _audit_package_file(path, info, relative, findings):
     folded_file = _fold_security_text("\n".join(text for text, _ in segments))
     capability = bool(_CAPABILITY.search(folded_file))
     for text, first_line in segments:
-        for offset, line in enumerate(text.split("\n")):
+        source = text.split("\n")
+        droppers = {number for number, command in _command_lines(source, first_line)
+                    if _has_dropper(_fold_security_text(command))}
+        for offset, line in enumerate(source):
             number = first_line + offset
             folded = _fold_security_text(line.rstrip("\r"))
             if _EXTERNAL_INSTRUCTION.search(folded):
@@ -717,7 +834,7 @@ def _audit_package_file(path, info, relative, findings):
                     "Remote content is treated as instructions; pin and review it before following it.",
                     number, relative,
                 )
-            if _has_dropper(folded):
+            if number in droppers:
                 _content_finding(
                     findings, "PI-DROPPER", "Critical",
                     "A download, decode, or pipe operation reaches command execution; remove the dropper chain.",

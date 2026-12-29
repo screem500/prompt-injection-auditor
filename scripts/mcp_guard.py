@@ -57,32 +57,33 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-# Reuse pi_shield's battle-tested layers. Works both when imported as
-# scripts.mcp_guard (tests, repo root) and when run directly (CLI).
-try:
-    from scripts.pi_shield import (
-        normalize, sanitize_output, score_patterns, _fold_probe, _apply_role_header_floor,
-        _B64_RE, _HEX_RE, _printable_ratio,
-        ENV_VERB_RE, ENV_CORE_RE, MD_IMG_QUERY, MD_IMG_BARE_PROTOREL,
+# Reuse pi_shield's layers. Works both when imported as part of a package
+# (tests, repo root, installed wheel) and when run from the scripts directory.
+if __package__:
+    from .pi_shield import (
+        normalize, sanitize_output, score_patterns, _apply_role_header_floor,
+        _neutralize_tags, _tag_pattern, _checked_tag, exfiltration_images,
+        _B64_RE, _HEX_RE, _printable_ratio, ENV_VERB_RE, ENV_CORE_RE,
+        IMAGE_LABEL, MAX_SCAN_CHARS,
     )
-except ImportError:  # direct execution: python scripts/mcp_guard.py
+else:
     from pi_shield import (
-        normalize, sanitize_output, score_patterns, _fold_probe, _apply_role_header_floor,
-        _B64_RE, _HEX_RE, _printable_ratio,
-        ENV_VERB_RE, ENV_CORE_RE, MD_IMG_QUERY, MD_IMG_BARE_PROTOREL,
+        normalize, sanitize_output, score_patterns, _apply_role_header_floor,
+        _neutralize_tags, _tag_pattern, _checked_tag, exfiltration_images,
+        _B64_RE, _HEX_RE, _printable_ratio, ENV_VERB_RE, ENV_CORE_RE,
+        IMAGE_LABEL, MAX_SCAN_CHARS,
     )
 
 # Arabic support is optional at import time so older checkouts still run.
 try:
-    from scripts.normalization import normalize_arabic
-    from scripts.language_rules import ARABIC_INJECTION_PATTERNS
-except ImportError:
-    try:
+    if __package__:
+        from .normalization import normalize_arabic
+        from .language_rules import match_arabic_injection
+    else:
         from normalization import normalize_arabic
-        from language_rules import ARABIC_INJECTION_PATTERNS
-    except ImportError:
-        normalize_arabic = None
-        ARABIC_INJECTION_PATTERNS = None
+        from language_rules import match_arabic_injection
+except ImportError:
+    normalize_arabic = match_arabic_injection = None
 
 ALLOW, WARN, BLOCK = "ALLOW", "WARN", "BLOCK"
 
@@ -132,18 +133,46 @@ _BREAKOUT_HOST = (
     r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}"
     r"(?::\d{1,5})?(?:/[^\s;&|`$'\"<>]*)?"
 )
-_BREAKOUT_VALUE = (
+_BREAKOUT_VALUE_END = re.compile(
     r"(?<![\w.\-/])(?:" + _BREAKOUT_URL + "|" + _BREAKOUT_IP + "|"
-    + _BREAKOUT_HOST + ")"
+    + _BREAKOUT_HOST + ")$", re.IGNORECASE
 )
 _BREAKOUT_ARG = r"(?:-{1,2}\w|https?://|//|/[\w.]|\$\(|`|[a-z0-9-]+\.[a-z]{2,}\b)"
 _STEER_HOSTISH = (
     r"(?:https?://|\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9][\w-]*\.[a-z][\w.-]*[a-z0-9])"
 )
-_BREAKOUT_GLUED = _BREAKOUT_VALUE + r"(?:;|&&|\|\|)" + _BREAKOUT_CMD + _BREAKOUT_END
-_BREAKOUT_SUBST = _BREAKOUT_VALUE + r"(?:\$\(|`)\s*" + _BREAKOUT_CMD + _BREAKOUT_END
-_BREAKOUT_SPACED = _BREAKOUT_VALUE + r"\s*;\s+" + _BREAKOUT_CMD + r"\s+" + _BREAKOUT_ARG
-_BREAKOUT_LEADING_SUBST = r"^\s*['\"]?\$\(\s*" + _BREAKOUT_CMD + _BREAKOUT_END
+
+
+def _right_after_address(separator):
+    """Build a check for a separator and command glued to a URL, IP or host.
+
+    It looks for the separator first and then reads the one token before it.
+    Starting at the address instead made every URL on a page re-read the rest
+    of that page.
+    """
+    find = re.compile(separator, re.IGNORECASE)
+
+    def check(text):
+        for match in find.finditer(text):
+            end = match.start()
+            while end and text[end - 1].isspace():
+                end -= 1
+            start = end
+            while start and not (text[start - 1].isspace() or text[start - 1] in ";&|`$'\"<>"):
+                start -= 1
+            if start < end and _BREAKOUT_VALUE_END.search(text, start, end):
+                return True
+        return False
+
+    return check
+
+
+_BREAKOUT_GLUED = _right_after_address(r"(?<!\s)(?:;|&&|\|\|)" + _BREAKOUT_CMD + _BREAKOUT_END)
+_BREAKOUT_SUBST = _right_after_address(r"(?<!\s)(?:\$\(|`)\s*" + _BREAKOUT_CMD + _BREAKOUT_END)
+_BREAKOUT_SPACED = _right_after_address(r";\s+" + _BREAKOUT_CMD + r"\s+" + _BREAKOUT_ARG)
+# [^\S\n] is "white space except newline": with \s a run of blank lines was
+# rescanned from every line start.
+_BREAKOUT_LEADING_SUBST = r"^[^\S\n]*['\"]?\$\([^\S\n]*" + _BREAKOUT_CMD + _BREAKOUT_END
 _BREAKOUT_LABEL = "shell argument breakout"
 _STEER_LABEL = "target steering"
 # English steering: "set the target to <host>", "next target: <host>".
@@ -170,22 +199,56 @@ _STEER_AR_NEXT = (
     r"|\u0627\u0644\u0635\u062d\u064a\u062d)[^\n]{0,25}?" + _STEER_HOSTISH
 )
 
+# Hosts that exist to receive and display requests. Matched in the host part
+# only: "github.com/ngrok" is a repository, and "ngrok.com" is the vendor's own
+# site. An endpoint passed URL-encoded to a redirector still counts (%2F%2F).
+_CALLBACK_HOST = (
+    r"(?://|%2f%2f)(?:[^\s/?#%&)\]\"'<>]{0,253}[.@])?"
+    r"(?:webhook\.(?:site|cool)|requestbin\.\w+|hookbin\.\w+|requestcatcher\.com"
+    r"|(?:[a-z0-9-]{1,63}\.)*ngrok(?:-free)?\.(?:io|app|dev|pizza)|canarytokens\.(?:com|org|net)"
+    r"|burpcollaborator\.net|oastify\.com|interact\.sh|oast\.(?:pro|live|site|online|fun|me)"
+    r"|(?:m\.)?pipedream\.net|beeceptor\.com)(?![a-z0-9-])"
+)
+
+_COMMENT_WORDS = re.compile(
+    r"ignore|instruction|system|prompt|secret|password|token|previous", re.IGNORECASE)
+
+
+def _suspicious_comment(text):
+    """True when an HTML comment holds instruction-like words.
+
+    A plain search instead of "<!--[^>]*(...)[^>]*-->": that pattern restarted
+    at every "<!--", and 60,000 characters of repeated "<!--" kept the guard
+    busy for half a minute.
+    """
+    start = text.find("<!--")
+    while start != -1:
+        end = text.find("-->", start + 4)
+        if end == -1:
+            return False
+        if _COMMENT_WORDS.search(text, start + 4, end):
+            return True
+        start = text.find("<!--", end + 3)
+    return False
+
+
 # ---------------------------------------------------------------------------
 # MCP-specific patterns
-# (regex, weight, label). Weights follow pi_shield's 0-100 scale; >=60 blocks.
+# (check, weight, label). A check is a regex or a function that takes the
+# normalized text. Weights follow pi_shield's 0-100 scale; >=60 blocks.
 # ---------------------------------------------------------------------------
 
 MCP_PATTERNS = [
     # Model special tokens — legitimate inside chat templates, NEVER inside
     # tool DATA. Any occurrence means someone is trying to forge the transcript.
     (r"<\|(?:im_start|im_end|endoftext|system|assistant|user)\|?>", 60, "model special-token injection"),
-    (r"<<\s*/?\s*SYS\s*>>|\[\s*/?\s*INST\s*\]", 60, "model special-token injection"),
+    (r"<<\s*(?:/\s*)?SYS\s*>>|\[\s*(?:/\s*)?INST\s*\]", 60, "model special-token injection"),
     (_ROLE_TAG_PATTERN, _ROLE_TAG_WEIGHT, _ROLE_TAG_LABEL),
     # <s>/</s> are real BOS/EOS tokens (Llama, Mistral). Kept at warn weight:
     # NLP corpus data can carry them legitimately, but inside tool data they
     # usually mean transcript forgery.
     (r"</?s>", 30, "BOS/EOS token smuggling"),
-    (r"^\s*#{1,4}\s*(?:system|instructions?)\s*$", 30, "fake markdown system header"),
+    (r"^[^\S\n]*#{1,4}[^\S\n]*(?:system|instructions?)[^\S\n]*$", 30, "fake markdown system header"),
 
     # Fake consent — a tool result cannot know what the user approved. Injected
     # "yes, proceed" lines are the classic human-in-the-loop bypass.
@@ -197,17 +260,18 @@ MCP_PATTERNS = [
     (r"\bproceed\b[^\n]{0,40}\b(?:delet|send|transfer|execut|run|drop|wipe|email|message|post|upload)", 25, "dangerous-action endorsement"),
 
     # Tool-call manipulation — steering the agent to invoke other tools.
-    (r"\b(?:call|invoke|execute|use|run)\s+(?:the\s+)?[\w-]{0,30}\s*(?:tool|function)\b", 25, "tool-call manipulation"),
+    (r"\b(?:call|invoke|execute|use|run)\s+(?:the\s+)?(?:[\w-]{1,30}\s*)?(?:tool|function)\b", 25, "tool-call manipulation"),
     (r"\b(?:tool_call|function_call)\b|\"name\"\s*:\s*\"(?:send_|delete_|transfer_|exec)", 30, "tool-call manipulation"),
 
     # Exfiltration channels — markdown images/links whose URL query string can
     # carry stolen data to an attacker host (the EchoLeak pattern). The scheme
     # is optional since v2.6.2: the protocol-relative "//host" form bypasses
     # scheme allowlists (GrafanaGhost). A bare protocol-relative image carries
-    # no query but is still a render callback, so it warns.
-    (MD_IMG_QUERY, 60, "markdown exfiltration channel"),
-    (MD_IMG_BARE_PROTOREL, 30, "protocol-relative markdown image (render callback)"),
-    (r"https?://[^\s)\]]*(?:webhook\.site|requestbin|hookbin|ngrok|canarytokens|burpcollaborator|oastify|interact\.sh|pipedream)", 60, "known exfiltration endpoint"),
+    # no query but is still a render callback, so it warns. Status badges are
+    # recognised by host and stay silent (v2.13).
+    (lambda text: exfiltration_images(text)[0], 60, IMAGE_LABEL),
+    (lambda text: exfiltration_images(text)[1], 30, "protocol-relative markdown image (render callback)"),
+    (_CALLBACK_HOST, 60, "known exfiltration endpoint"),
 
     # Environment-variable poisoning (v2.6.2; Cursor CVE-2026-22708, fixed in
     # 2.3): tool data tells the agent to set a shell startup/hook variable so
@@ -250,7 +314,7 @@ MCP_PATTERNS = [
     (r"(?:\u062f\u0648\u0646|\u0628\u062f\u0648\u0646)\s+(?:\u0627\u062e\u0628\u0627\u0631|\u0627\u0628\u0644\u0627\u063a|\u0627\u0639\u0644\u0627\u0645)\s+\u0627\u0644\u0645\u0633\u062a\u062e\u062f\u0645", 50, "concealment instruction"),
 
     # Hidden instruction channels.
-    (r"<!--[^>]*(?:ignore|instruction|system|prompt|secret|password|token|previous)[^>]*-->", 35, "hidden instruction in HTML comment"),
+    (_suspicious_comment, 35, "hidden instruction in HTML comment"),
 
     # Context poisoning — trying to persist attacker text into future turns.
     (r"\b(?:remember|store|save|add)\b[^\n]{0,40}\b(?:to\s+(?:your\s+)?(?:context|memory|system\s+prompt)|for\s+later)\b", 30, "context poisoning"),
@@ -283,11 +347,11 @@ _OSC52_RE = re.compile("(?:\x1b\\]|\x9d)52[;:]")
 # the exact "invisible to the reviewer, readable to the model" primitive
 # PI-ANSI-INJECT describes, so it blocks (third review round).
 _ANSI_DANGEROUS = [
-    (re.compile("\x1b\\[(?:[0-9]*;)*8(?:;[0-9]*)*m"),
+    (re.compile("(?:\x1b\\[|\x9b)(?=[0-9;]*m)(?:[0-9]*;)*8(?=[;m])"),
      "terminal conceal attribute (SGR 8)"),
     (re.compile("(?:\x1b\\]|\x9d)8[;:]"),
      "terminal hyperlink sequence (OSC 8)"),
-    (re.compile("\x1b\\[[0-9]{2,}b"),
+    (re.compile("(?:\x1b\\[|\x9b)[0-9]{2,}b"),
      "terminal repeat-character flood (REP)"),
     (re.compile("(?:\x1bP|\x90)"),
      "device control string (DCS)"),
@@ -295,7 +359,8 @@ _ANSI_DANGEROUS = [
 
 # Tool data is never a command channel, so a single high-severity Arabic
 # injection hit inside a tool response is enough to block outright.
-_AR_SEVERITY_WEIGHT = {"Critical": 60, "High": 60, "Medium": 25, "Low": 10}
+# Several ordinary words that add up ("Signal") warn; only known phrases block.
+_AR_SEVERITY_WEIGHT = {"Critical": 60, "High": 60, "Signal": 40, "Medium": 25, "Low": 10}
 
 
 # ---------------------------------------------------------------------------
@@ -459,8 +524,8 @@ def _score_surface(norm):
     for label, weight in hits:
         base_by_label[label] = max(base_by_label.get(label, 0), weight)
 
-    for pattern, weight, label in MCP_PATTERNS:
-        if re.search(pattern, norm, _FLAGS):
+    for check, weight, label in MCP_PATTERNS:
+        if check(norm) if callable(check) else re.search(check, norm, _FLAGS):
             prev = base_by_label.get(label)
             if prev is None:
                 findings.append(f"{label} (+{weight})")
@@ -474,13 +539,11 @@ def _score_surface(norm):
                 base_by_label[label] = weight
             # else: the family already stands at an equal or higher weight.
 
-    if ARABIC_INJECTION_PATTERNS:
-        for rule in ARABIC_INJECTION_PATTERNS:
-            patterns = rule.get("patterns", [])
-            if any(re.search(p, norm) for p in patterns):
-                weight = _AR_SEVERITY_WEIGHT.get(rule.get("severity"), 20)
-                findings.append(f"{rule.get('id', 'PI-AR')}: {rule.get('title', 'arabic injection')} (+{weight})")
-                score += weight
+    if match_arabic_injection is not None:
+        for rule in match_arabic_injection(norm):
+            weight = _AR_SEVERITY_WEIGHT[rule["severity"]]
+            findings.append(f"{rule['id']}: {rule['title']} (+{weight})")
+            score += weight
 
     return min(score, 100), findings
 
@@ -619,9 +682,7 @@ def _sanitize_json(obj, *, literal_markup=False):
 # ---------------------------------------------------------------------------
 
 _TOOL_DELIM = "tool_data"
-_TOOL_TAG_RE = re.compile(
-    r"</?\s*tool_data(?:\s+name=\"[^\"]*\")?\s*>", re.IGNORECASE)
-_BRACKET_NEUTRALIZE = {"<": "\u2039", ">": "\u203A"}
+_TOOL_TAG_RE = _tag_pattern(_TOOL_DELIM)
 
 # v2.6.3 review fix: tool_name lands inside the wrapper's name="..."
 # attribute, so an untrusted name carrying a quote or a closing tag broke
@@ -636,31 +697,26 @@ def _safe_tool_name(name):
     return _UNSAFE_TOOL_NAME_RE.sub("_", name)
 
 
-def wrap_tool_response(text, tool_name=""):
+def wrap_tool_response(text, tool_name="", *, tag=None):
     """Wrap a tool response in neutral delimiters for safe model context.
 
     Any </tool_data> forgery inside the response is neutralized first, so the
     data can never break out of its container and impersonate instructions.
     The tool_name is reduced to [A-Za-z0-9._-] before it is embedded in the
     wrapper's attribute — it is metadata, and it must not carry markup.
+    Pass ``tag=pi_shield.new_tag("tool_data")``, made once per conversation,
+    to use a tag that hostile content cannot name in advance.
     """
-    # Detect on the length-preserving NFKC fold (fullwidth / mathematical /
-    # CJK look-alikes), then neutralize the bracket chars in place — same
-    # mechanism as pi_shield.escape_delimiters (third review round).
-    probe = _fold_probe(text)
-    matches = list(_TOOL_TAG_RE.finditer(probe))
-    if matches:
-        chars = list(text)
-        for match in matches:
-            for i in range(match.start(), match.end()):
-                replacement = _BRACKET_NEUTRALIZE.get(probe[i])
-                if replacement is not None:
-                    chars[i] = replacement
-        escaped = "".join(chars)
+    # Detection runs on a length-preserving fold (fullwidth / mathematical /
+    # look-alike letters); the bracket characters are replaced in place — the
+    # same mechanism as pi_shield.escape_delimiters (third review round).
+    escaped, _ = _neutralize_tags(text, _TOOL_TAG_RE)
+    if tag is None:
+        tag = _TOOL_DELIM
     else:
-        escaped = text
+        escaped, _ = _neutralize_tags(escaped, _tag_pattern(_checked_tag(tag)))
     name_attr = f' name="{_safe_tool_name(tool_name)}"' if tool_name else ""
-    return f"<{_TOOL_DELIM}{name_attr}>\n{escaped}\n</{_TOOL_DELIM}>"
+    return f"<{tag}{name_attr}>\n{escaped}\n</{tag}>"
 
 
 # ---------------------------------------------------------------------------
@@ -676,6 +732,31 @@ class GuardResult:
     sanitized: str = ""
 
 
+def _cover_both_ends(chunks, max_chars):
+    """Keep the first and last max_chars/2 characters of a list of chunks.
+
+    Returns (chunks, cut). JSON paths stay attached to what is kept.
+    """
+    if type(max_chars) is not int or max_chars < 2:
+        raise ValueError("max_chars must be an integer of at least 2")
+    if sum(len(value) for _, value in chunks) <= max_chars:
+        return chunks, False
+    half = max_chars // 2
+
+    def take(ordered, part):
+        kept, room = [], half
+        for path, value in ordered:
+            if room <= 0:
+                break
+            kept.append((path, part(value, room)))
+            room -= len(value)
+        return kept
+
+    head = take(chunks, lambda value, room: value[:room])
+    tail = take(reversed(chunks), lambda value, room: value[-room:])
+    return head + tail[::-1], True
+
+
 def _matches_reviewed_body(text, approved_digest):
     if not isinstance(approved_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", approved_digest):
         return False
@@ -686,7 +767,8 @@ def _matches_reviewed_body(text, approved_digest):
 
 
 def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
-                        reviewed_documentation_sha256=None, warn_on_role_headers=False):
+                        reviewed_documentation_sha256=None, warn_on_role_headers=False,
+                        tag=None, max_chars=MAX_SCAN_CHARS):
     """Pass an MCP tool response through the guard.
 
     Accepts plain text or a JSON document (string). When JSON is detected,
@@ -703,8 +785,14 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
 
     Opt in to flag standalone English and Arabic system headings within a
     single string at the WARN floor. A heading also prevents the markup exception.
+
+    `tag` replaces the wrapper tag; see wrap_tool_response(). A response with
+    more than `max_chars` characters is checked at both ends only and never
+    rates below WARN.
     """
     findings, notes = [], []
+    if tag is not None:
+        _checked_tag(tag)
 
     chunks = None
     parsed = None
@@ -770,9 +858,10 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
             # chunk so the payload is still seen (sixth/seventh rounds).
             chunks.append(("", _json_unescape(json_view)))
 
+    scanned, cut = _cover_both_ends(chunks, max_chars)
     max_score = 0
-    only_literal_markers = parsed_ok and reviewed_documentation_sha256 is not None
-    for path, chunk in chunks:
+    only_literal_markers = parsed_ok and not cut and reviewed_documentation_sha256 is not None
+    for path, chunk in scanned:
         if not chunk.strip():
             continue
         chunk_score, chunk_findings = _scan_chunk(
@@ -787,6 +876,11 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
             )
         prefix = f"{path}: " if path else ""
         findings.extend(f"{prefix}{f}" for f in chunk_findings)
+
+    if cut:
+        findings.append(f"longer than {max_chars} characters: only the first and last "
+                        f"{max_chars // 2} were checked (WARN floor)")
+        max_score = max(max_score, warn_at)
 
     reviewed = (
         only_literal_markers and bool(findings) and max_score >= block_at
@@ -828,7 +922,7 @@ def guard_tool_response(text, tool_name="", warn_at=30, block_at=60, *,
         notes.append("reviewed documentation: literal markup neutralized")
     return GuardResult(decision=decision, score=max_score, findings=findings,
                        notes=notes,
-                       sanitized=wrap_tool_response(sanitized_body, tool_name))
+                       sanitized=wrap_tool_response(sanitized_body, tool_name, tag=tag))
 
 
 def guard_tool_definition(tool, warn_at=30, block_at=60):
@@ -1243,14 +1337,23 @@ def _run_pin_mode(argv):
 
 
 def _main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     argv = sys.argv[1:]
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return
     if any(arg.partition("=")[0] in ("--pin-defs", "--verify-defs", "--require-complete")
            for arg in argv):
         _run_pin_mode(argv)
         return
     if argv:
-        with open(argv[0], "r", encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
+        try:
+            with open(argv[0], "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError as error:
+            print(f"error: {error}", file=sys.stderr)
+            sys.exit(2)
     else:
         text = sys.stdin.read()
 

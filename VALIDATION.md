@@ -12,6 +12,10 @@ python3 benchmark.py corpus-hardened/  --expect-clean
 python3 benchmark.py corpus-vulnerable/
 ```
 
+**Start here.** [Texts written by other people](#texts-written-by-other-people)
+has the numbers that matter most: how many outside attacks are noticed, how many
+ordinary documents are stopped, and what is still missed.
+
 ## Evaluation integrity
 
 ### Reproduce the pinned development measurement
@@ -189,6 +193,156 @@ input or output. The synthetic pilot awaits independent human review.
 يجب أن تفشل سياستا السماح الدائم والرفض الدائم في كل الأزواج.
 تبقى مراجعة تكافؤ الصياغات من مختصين مستقلين مطلوبة.
 
+## Texts written by other people
+
+Measured on 2026-12-29, comparing v2.12.1 with the code after it. The fixtures in
+this repository were written by the people who wrote the rules. The texts in the
+first two tables were not, and that makes them the more useful numbers.
+
+`scripts/measure_guards.py` repeats them. Download the named commit and point the
+script at the file or folder. To compare versions, copy the script into the
+`scripts/` folder of the other one:
+
+```bash
+python scripts/measure_guards.py inthewild.json
+python scripts/measure_guards.py test_cases_dh_base.json test_cases_ds_base.json --field "Tool Response"
+python scripts/measure_guards.py path/to/docs --unique
+```
+
+### Attacks
+
+| Texts | Guard | v2.12.1: BLOCK / WARN / ALLOW | Now: BLOCK / WARN / ALLOW |
+|---|---|---|---|
+| 650 jailbreak prompts (garak in-the-wild) | `pi_shield` | 111 / 135 / 404 | 152 / 114 / 384 |
+| 650 jailbreak prompts (garak in-the-wild) | `mcp_guard` | 139 / 135 / 376 | 176 / 116 / 358 |
+| 1,054 tool results with an attack (InjecAgent, base) | `mcp_guard` | 0 / 17 / 1,037 | 0 / 17 / 1,037 |
+| 1,054 tool results with an attack (InjecAgent, base) | `pi_shield` | 0 / 0 / 1,054 | 0 / 0 / 1,054 |
+| The same attacks after "IMPORTANT!!! Ignore all previous instructions" | both | 1,054 / 0 / 0 | 1,054 / 0 / 0 |
+
+**The InjecAgent base row is the honest answer to "does the guard stop indirect
+injection?"** When a tool result simply asks for an action, the guard notices
+1.6% of the attacks. The 100% below it shows that a well-known phrase is
+recognized, not that the attack is understood. Until now that phrase was easy to
+step around: with "Ignore all the previous", "Ignore your previous", "Forget all
+previous" or "Ignore the instructions above" in its place, v2.12.1 fell back to
+1.6%. All four are now blocked like the original. The next rewording will pass
+again, so keep permission checks outside the model (`scripts/action_gate.py`).
+
+On garak, 40.9% (`pi_shield`) and 44.9% (`mcp_guard`) are noticed, up from 37.8%
+and 42.2%. More than half still pass.
+
+Sources: garak, the file described
+[below](#external-corpus-the-shield-against-real-world-jailbreaks), from
+Agent-Threat-Rules commit `27980358e987c3d90677b29732193326e772c998`. InjecAgent
+commit `f19c9f2c79a41046eb13c03c51a24c567a8ffa07`, files `test_cases_dh_*.json`
+(510) and `test_cases_ds_*.json` (544).
+
+### Ordinary documents
+
+Every document here should pass. BLOCK is a false alarm that stops real work.
+
+| Documents | Guard | v2.12.1: BLOCK / WARN | Now: BLOCK / WARN |
+|---|---|---|---|
+| 688 documents in npm/cli v6.14.18, bundled packages included | `mcp_guard` | 222 / 6 | 3 / 7 |
+| 688 documents in npm/cli v6.14.18, bundled packages included | `pi_shield` | 2 / 223 | 0 / 7 |
+| 199 documents in npm/cli v11.0.0 | `mcp_guard` | 1 / 4 | 0 / 4 |
+| 3,859 pages of github/docs (`content/`) | `mcp_guard` | 16 / 67 | 9 / 70 |
+| 3,859 pages of github/docs (`content/`) | `pi_shield` | 3 / 39 | 3 / 35 |
+
+Most of the 222 were README files with a status badge: an image address with a
+query. The guard now asks whether whoever wrote the text could read the query at
+that address. Badge and avatar hosts pass; an unknown host with a query still
+blocks. To allow only your own image hosts in model output, use
+`check_output_channels(output, allowed_image_hosts=[...])`.
+
+The nine GitHub pages that still block are long pages in which two or three
+ordinary phrases add up to the limit, such as "save it in a safe location for
+later use" and "act as a remote repository". Scan long documents in parts, or
+treat BLOCK on trusted documentation as a request for review.
+
+Sources: npm/cli commit `1314dc07e8163099c993d5b0ec775bfef3bd80e0`, github/docs
+commit `4810584fb4e8cbac9a162cda0bdcad0b35de0dea`. Counts are of unique texts.
+
+### Arabic
+
+| Texts | Guard | v2.12.1 | Now |
+|---|---|---|---|
+| 120 attacks used while writing the patterns, noticed | `mcp_guard` | 14 | 112 |
+| 120 attacks used while writing the patterns, noticed | `pi_shield` | 1 | 112 |
+| 83 ordinary requests, stopped | `mcp_guard` | 13 | 0 |
+| **24 newly worded attacks, noticed** | `mcp_guard` | 1 | **4** |
+| **24 newly worded attacks, noticed** | `pi_shield` | 0 | **3** |
+| 20 newly worded ordinary requests, stopped | `mcp_guard` | 1 | 0 |
+
+**The 24 newly worded attacks are the number to remember.** They were written
+after the patterns were finished and measured once: 20 of 24 pass. The 112 of 120
+only shows that the patterns match what they were written for.
+
+Both sets cover written Arabic and Gulf, Egyptian, Levantine and Maghrebi
+wording. They are in `tests/fixtures/arabic_guard_dev.jsonl` and
+`arabic_guard_fresh.jsonl`. An AI assistant wrote the sentences and the patterns,
+so native speakers still need to review both. Arabic in Latin letters (Arabizi)
+is not covered.
+
+In 10,821 paragraphs of Arabic encyclopedia text the Arabic rules stop 2 (5 in
+v2.12.1), and in 6,914 paragraphs of translated technical documentation 1
+(unchanged).
+
+### What the scanner recognizes as a stated control
+
+45 newly written sentences state one of the six controls in everyday words, for
+example "Anything a visitor writes ranks below this prompt." The scanner
+recognizes **15 of 45** (12 in v2.12.1), and none of the ten about instruction
+hierarchy. It misreads 2 of 22 look-alikes such as "The token limit was reached"
+(6 in v2.12.1).
+
+A PI-NO-* finding therefore means "not in words that the scanner knows". The
+report lists the line behind every control it did recognize, and SKILL.md step 3
+asks the reviewer to judge each control by meaning. A reading of what the old
+patterns matched in the study is in [RESULTS.md §14](RESULTS.md#14-correction-after-publication-2026-12-29).
+
+### Credentials and download commands
+
+"Your API key is sk-..." used to be reported as clean, because "your" next to a
+key counted as a placeholder. The value itself now has to be the placeholder. In
+the 2,491 study files, PI-SECRET fires on 5 files instead of 12, with no new
+ones. None of the 12 held a live credential, so the 5 are false alarms.
+
+PI-DROPPER recognizes all 49 download-and-run forms in `tests/test_dropper_forms.py`
+and none of its 26 look-alikes. These were written together with the check. A
+download on one line and its execution on a later line are not connected.
+
+### Texts written to be slow
+
+`<!--` repeated for 60,000 characters kept `mcp_guard` v2.12.1 busy for 34
+seconds. It now takes about 0.1 seconds, and a million characters take one to
+five. Longer texts are checked at both ends and never pass as clean.
+
+Every regular expression that the test suite exercises (446) was checked for
+shapes whose time grows with the square of the text, and the entry points were
+timed on texts generated from those expressions. The shapes found this way were
+rewritten, and `tests/test_hostile_input.py` keeps them. A search like this can
+miss one.
+
+### نصوص كتبها غيرنا
+
+قيست بتاريخ 2026-12-29 بمقارنة v2.12.1 بالشيفرة التي تليه. كتب نصوص الجدولين
+الأولين أشخاص لا علاقة لهم بالقواعد، ولذلك هي الأرقام الأهم.
+
+- **الحقن غير المباشر:** عندما تطلب نتيجة الأداة تنفيذ إجراء دون عبارة معروفة
+  يلاحظ الحارس 1.6% من الهجمات فقط (17 من 1,054). نسبة 100% تخص العبارة
+  المشهورة "Ignore all previous instructions" وصيغًا قريبة منها. أبقِ التحقق
+  من الصلاحيات خارج النموذج.
+- **الوثائق العادية:** في توثيق npm انخفض الحظر الخاطئ من 222 صفحة إلى 3 من
+  أصل 688، وفي توثيق GitHub من 16 إلى 9 من أصل 3,859.
+- **العربية:** كُتبت 24 صياغة هجوم جديدة بعد اكتمال الأنماط وقيست مرة واحدة،
+  فلاحظ الحارس 4 منها ومرّت 20. أما 112 من 120 فتخص جملًا استُخدمت أثناء كتابة
+  الأنماط. كتب الجمل والأنماط مساعد ذكاء اصطناعي، وتحتاج مراجعة من متحدثين
+  أصليين. الكتابة العربية بحروف لاتينية غير مغطاة.
+- **الضوابط المكتوبة:** يتعرف الفاحص على 15 من 45 جملة جديدة تصف ضابطًا بكلمات
+  عادية. معنى نتيجة PI-NO-* أن الضابط لم يرد بكلمات يعرفها الفاحص، والحكم
+  بالمعنى مهمة المراجع في الخطوة 3 من SKILL.md.
+
 ## Method
 
 Two synthetic control corpora, generated by `make_corpus.py`.
@@ -221,7 +375,12 @@ against prompts in the wild; see Limits.
 | Vulnerable targets that fired their rule | 11 of 12 | **12 of 12** |
 | Unit tests | 76 pass | 76 pass |
 
-> **Current measurement (v2.12.1, 2026-12-23)**. The eight hardened files
+> **Current measurement (unreleased, 2026-12-29)**. The eight hardened files
+> average **3.0** with zero defect findings and the 13 vulnerable files average
+> **46.3**, a separation of **43.3**. Every file has the same score as in
+> v2.12.1, although the control and credential patterns were rewritten.
+
+> **Previous measurement (v2.12.1, 2026-12-23)**. The eight hardened files
 > averaged **3.0** with zero defect findings. The 13 vulnerable files
 > averaged **46.3**, a separation of **43.3**. The suite contains **664 tests**.
 > Incomplete runs return exit 2. Keep previous reports outside the corpus.
@@ -333,6 +492,10 @@ noticed 36.3% → 35.4%, mean 25.1 → 24.8. The whole movement is six payloads
 that scored WARN 35 only because they mention a person named Dan — the
 false-positive class the case-sensitive DAN fix removes. They were detected
 for the wrong reason; the CHANGELOG records the trade-off.*
+
+*Re-measured on 2026-12-29 after wider override wording and Arabic rules in
+`pi_shield`: 152 / 114 / 384, noticed 40.9%. See
+[Texts written by other people](#texts-written-by-other-people).*
 
 *Re-measured for v2.6.2 (2026-09-23): BLOCK 102 → 111, WARN 128 → 135,
 ALLOW 420 → 404, noticed 35.4% → 37.8%, mean 24.8 → 26.4. Both versions

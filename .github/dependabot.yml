@@ -1,0 +1,11 @@
+# Actions are pinned to a commit. This opens a pull request when a pinned
+# version is out of date; it changes nothing by itself.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

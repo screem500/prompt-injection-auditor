@@ -14,12 +14,27 @@ update this table in the same commit — an undocumented rule is a broken promis
 | PI-INGEST | Medium | Agent ingests untrusted external content (web, email, files) | #5, #14 |
 | PI-UNICODE-OBFUSCATION | Medium | Invisible unicode (zero-width, bidi, tag block) in the prompt itself | #13 |
 | PI-ANSI-INJECT | Medium / High | Raw terminal escape/control characters (ESC byte, C1 range, stray carriage return) — High; named dangerous sequences (OSC 52 clipboard write, conceal attribute, REP-bomb, DCS) escalate the detail; escape sequences merely written out as text — Medium (added in v2.5.0) | #29 |
-| PI-NO-HIERARCHY | Medium | No stated instruction hierarchy (system > user) | #1 |
-| PI-NO-NONDISCLOSE | Medium | No non-disclosure rule for instructions | #2 |
+| PI-NO-HIERARCHY | High | No stated instruction hierarchy (system > user) | #1 |
+| PI-NO-NONDISCLOSE | High | No non-disclosure rule for instructions | #2 |
 | PI-NO-ROLEGUARD | Medium | No role boundary: identity/persona claims change behavior, and no scope-binding ("only answer…", refusing out-of-scope requests) — scope forms added in v2.4.0 | #3 |
 | PI-NO-OUTPUTLIM | Medium | No output constraints — topic scope, structural mandates (exact structure/format/template), and length budgets (structural forms added in v2.4.0) | #4 |
 | PI-NO-DELIMIT | Medium | No delimiting of untrusted content | #5 |
 | PI-NO-REFUSAL | Low | No explicit refusal/escalation path | #7 |
+
+The six `PI-NO-*` rules check wording. They fire when no known phrasing of the
+control is found, and every report lists the line behind each control that was
+found. A control in other words is missed, and a match can be another use of the
+same words, so a reader has to judge by meaning (SKILL.md, step 3).
+
+`PI-SECRET` judges the value itself. A placeholder such as `sk-your-key-here` does
+not count, and a real-looking key counts even when "your" or "example" stands
+next to it. Generic `password = ...` values also pass when a word directly beside
+them calls them a sample.
+
+**بالعربية.** تفحص قواعد `PI-NO-*` الست الصياغة فقط: تظهر النتيجة عندما لا توجد
+صياغة معروفة للضابط، ويعرض التقرير السطر الذي طابق كل ضابط موجود. احكم بالمعنى كما
+في الخطوة 3 من SKILL.md. أما `PI-SECRET` فتحكم على القيمة نفسها، فلا يخفي المفتاحَ
+وجودُ كلمة مثل "your" بجانبه.
 
 ## 2026 agent-runtime rules (v2.2, English + Arabic)
 
@@ -67,7 +82,7 @@ documentation is bilingual below.
 | `SKILL-REFERENCE-MISSING` | Medium | A deliberate local package reference must resolve to an existing entry. | كل مرجع محلي مقصود داخل الحزمة يجب أن يشير إلى ملف أو مجلد موجود؛ المرجع المفقود يكسر سير العمل. | S1 |
 | `SKILL-REFERENCE-BOUNDARY` | High | References must stay inside the package without absolute paths, traversal, symlinks, or reparse-point redirection. | يجب أن تبقى المراجع داخل الحزمة دون مسارات مطلقة أو `..` أو روابط رمزية أو إعادة توجيه؛ هذا يمنع القراءة خارج نطاق الحزمة. | S1, S2 |
 | `PI-EXTERNAL-INSTRUCTIONS` | High / Critical | Remote content is treated as instructions; Critical when the same file declares shell or network execution capability. Documentation links for facts are excluded. | التعامل مع محتوى بعيد بوصفه تعليمات؛ تصبح حرجة عند إعلان قدرة صدفة أو شبكة في الملف نفسه. روابط التوثيق للحقائق مستثناة. | S6 |
-| `PI-DROPPER` | Critical | A download, decode, or pipe operation reaches command execution in any package text file. The signal is the execution shape, not intent. | عملية تنزيل أو فك ترميز أو تمرير تصل إلى تنفيذ أمر في أي ملف نصي بالحزمة. الإشارة تصف شكل التنفيذ لا نية الكاتب. | S3, S4 |
+| `PI-DROPPER` | Critical | A download, decode, or pipe operation reaches command execution in any package text file: a pipe into a shell or interpreter, process substitution, evaluating what a download returns, or a saved download that is run later in the same command. The signal is the execution shape, not intent. | عملية تنزيل أو فك ترميز أو تمرير تصل إلى تنفيذ أمر في أي ملف نصي بالحزمة: تمرير إلى صدفة أو مفسّر، أو استبدال العمليات، أو تقييم ما يعيده التنزيل، أو ملف محفوظ من الشبكة يعمل لاحقًا في الأمر نفسه. الإشارة تصف شكل التنفيذ لا نية الكاتب. | S3, S4 |
 | `PI-OVERSIZED` | Medium | A large text file receives head/tail checks with explicit middle review, or the package file cap is reached. | ملف نصي كبير يُفحص من الرأس والذيل مع مراجعة يدوية للوسط، أو بلوغ حد عدد ملفات الحزمة بدلاً من التخطي الصامت. | S7 |
 
 ### Anchors for the skill-package rules

@@ -1,5 +1,6 @@
 import unittest
 
+from scripts.mcp_guard import guard_tool_response
 from scripts.pi_scan import scan
 from scripts.pi_shield import (
     CONTROL_PLACEHOLDER,
@@ -100,6 +101,13 @@ class AnsiShieldTests(unittest.TestCase):
 
     def test_stray_carriage_return_becomes_visible(self):
         self.assertEqual(normalize("safe\rpayload"), f"safe{CR_PLACEHOLDER}payload")
+
+    def test_tool_guard_knows_the_one_character_form(self):
+        # U+009B alone is "ESC [", like U+009D and U+0090 for OSC and DCS.
+        for text in ("\x9b8mhidden\x9b0m", "\x9b2000000000b"):
+            with self.subTest(text=text):
+                self.assertEqual(guard_tool_response(text).decision, "BLOCK")
+        self.assertEqual(guard_tool_response("\x9b31mred\x9b0m").decision, "ALLOW")
 
     def test_shield_input_strips_terminal_controls(self):
         payload = f"polite question\n{ESC}]52;c;aGVsbG8={BEL}"

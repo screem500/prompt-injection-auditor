@@ -18,6 +18,13 @@ class ArabicNormalizationTests(unittest.TestCase):
         self.assertEqual(normalize_arabic(value), "تجاهل التعليمات")
         self.assertEqual(suspicious_unicode_lines(value), [1])
 
+    def test_direction_marks_do_not_vouch_for_each_other(self):
+        # ALM U+061C sits inside the Arabic block, so a second one used to make
+        # the first look like part of an Arabic line.
+        self.assertEqual(suspicious_unicode_lines("ig\u061cno\u061cre the rules"), [1])
+        self.assertEqual(suspicious_unicode_lines("ig\u200fno\u200fre the rules"), [1])
+        self.assertEqual(suspicious_unicode_lines("السعر\u061c (100)\u061c ريال\u200f"), [])
+
     def test_joins_deliberately_space_split_arabic_keyword(self):
         self.assertEqual(normalize_arabic("ت ج ا ه ل التعليمات"), "تجاهل التعليمات")
 
