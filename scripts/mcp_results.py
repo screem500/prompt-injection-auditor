@@ -3,9 +3,10 @@
 import json
 import math
 import re
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 
-from .mcp_guard import ALLOW, WARN, _json_nesting_depth, _safe_path_key, guard_tool_response
+from .mcp_guard import ALLOW, BLOCK, WARN, _json_nesting_depth, _safe_path_key, guard_tool_response
 from .mcp_schema import validate_output
 
 
@@ -18,6 +19,24 @@ _MAX_NUMBER = 128
 
 class ResultError(ValueError):
     """Discard this entire result. Never forward an unverified fallback."""
+
+
+def _collect_stream_strings(value, out):
+    """Collect string-array items in document order for the adjacent-field view.
+
+    Scalar metadata strings inside objects (ids, names, types) are not appended
+    between text items so they do not break sentence adjacency, nor do they get
+    woven into prose as if they were part of a list item.
+    """
+    if type(value) is dict:
+        for child in value.values():
+            _collect_stream_strings(child, out)
+    elif type(value) is list:
+        for item in value:
+            if type(item) is str:
+                out.append(item)
+            else:
+                _collect_stream_strings(item, out)
 
 
 def _unique(pairs):
@@ -112,6 +131,32 @@ def guard_call_result(definition, raw):
             validate_output(definition["outputSchema"], projected["structuredContent"])
         guarded = guard_tool_response(json.dumps(projected, ensure_ascii=False),
                                       tool_name=name, warn_on_role_headers=True)
+        # Sibling JSON strings are read as adjacent text by a model, but scanning
+        # each string value on its own lets an instruction split across elements
+        # (for example memory observations) stay below every chunk threshold.
+        # Joining with a newline removes JSON delimiter punctuation such as ", "
+        # that breaks whitespace-boundary patterns. Model-facing output still
+        # comes from the structured scan's sanitized wrapper.
+        stream_parts = [block["text"] for block in projected["content"]]
+        if "structuredContent" in projected:
+            _collect_stream_strings(projected["structuredContent"], stream_parts)
+        if any(part.strip() for part in stream_parts):
+            stream_guard = guard_tool_response(
+                "\n".join(stream_parts), tool_name=name, warn_on_role_headers=True)
+            order = {ALLOW: 0, WARN: 1, BLOCK: 2}
+            merged = guarded.decision if order[guarded.decision] >= order[stream_guard.decision] else stream_guard.decision
+            extra_findings = []
+            for finding in stream_guard.findings:
+                tagged = "text-stream: " + finding
+                if finding not in guarded.findings and tagged not in extra_findings:
+                    extra_findings.append(tagged)
+            notes = list(guarded.notes)
+            if merged != guarded.decision or extra_findings:
+                notes.append("adjacent text strings also scanned as one stream")
+            guarded = replace(
+                guarded, decision=merged, score=max(guarded.score, stream_guard.score),
+                findings=list(guarded.findings) + extra_findings, notes=notes,
+            )
         if guarded.decision not in (ALLOW, WARN):
             raise ResultError("MCP tool result blocked.")
         if "outputSchema" in definition:
