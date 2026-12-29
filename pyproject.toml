@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 name = "prompt-injection-auditor"
 # scripts/__init__.py says "unreleased" between releases; see RELEASING.md step 6.
 version = "2.13.0.dev0"
-description = "Find prompt-injection weaknesses in system prompts and agent skills, and guard user input and MCP tool output, in English, Arabic and Russian"
+description = "Find prompt-injection weaknesses in system prompts and agent skills, guard user input and MCP tool output, and explain shell commands before an agent runs them, in English, Arabic and Russian"
 readme = "README.md"
 requires-python = ">=3.8"
 authors = [{ name = "screem500" }]
@@ -36,7 +36,11 @@ pi-scan = "prompt_injection_auditor.pi_scan:main"
 pi-shield = "prompt_injection_auditor.pi_shield:_main"
 mcp-guard = "prompt_injection_auditor.mcp_guard:_main"
 skill-lint = "prompt_injection_auditor.skill_lint:main"
+pi-command = "prompt_injection_auditor.command_check:main"
 
 [tool.setuptools]
 packages = ["prompt_injection_auditor"]
 package-dir = { prompt_injection_auditor = "scripts" }
+
+[tool.setuptools.package-data]
+prompt_injection_auditor = ["command_rules.json"]

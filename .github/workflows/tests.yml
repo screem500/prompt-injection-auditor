@@ -173,6 +173,9 @@ jobs:
           echo "The meeting is on Monday." | venv/bin/pi-shield
           echo "The meeting is on Monday." | venv/bin/mcp-guard
           venv/bin/skill-lint "$GITHUB_WORKSPACE/SKILL.md"
+          venv/bin/pi-command --system linux "git status"
+          # The open rules have to be installed too.
+          venv/bin/pi-command --system windows --json --fail-on never "vssadmin delete shadows /all" | grep -q SigmaHQ
 
       - name: Run the action from this checkout
         uses: ./

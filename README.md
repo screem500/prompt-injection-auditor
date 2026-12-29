@@ -5,10 +5,10 @@
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-agentskills.io-green)](https://agentskills.io)
 [![Install](https://img.shields.io/badge/npx-skills%20add-orange)](https://skills.sh)
 
-**Find prompt-injection weaknesses in system prompts and agent skills, and check
-user input and tool results before your agent reads them.** English, Arabic and
-Russian, Python 3.8 or later, no dependencies. The scanners and guards work
-offline.
+**Find prompt-injection weaknesses in system prompts and agent skills, check user
+input and tool results before your agent reads them, and see what a command does
+before you approve it.** English, Arabic and Russian, Python 3.8 or later, no
+dependencies. The tools work offline.
 
 [العربية](#بالعربية) · [What it misses](#what-it-misses) · [Measurements](VALIDATION.md) · [Changes](CHANGELOG.md) · [All files](references/repository-map.md)
 
@@ -18,6 +18,7 @@ offline.
 | a skill package before you install or publish it | `skill-lint` |
 | user messages before your agent reads them | `pi-shield` |
 | MCP tool results, and changes in tool definitions | `mcp-guard` |
+| a shell command before you approve it | `pi-command` |
 | all of it, with your coding agent doing the review | the skill |
 
 ## Install
@@ -26,7 +27,7 @@ offline.
 pip install git+https://github.com/screem500/prompt-injection-auditor
 ```
 
-This adds the four commands above. To run them without installing, clone the
+This adds the five commands above. To run them without installing, clone the
 repository and use `python scripts/pi_scan.py AGENTS.md`.
 
 As a skill for your coding agent:
@@ -198,10 +199,34 @@ tool pins show when a server changed a definition that you approved. See
 [host integration](references/host-integration.md) and
 [how the guards work](references/defense-architecture.md).
 
+## Check a command before it runs
+
+An approval prompt shows a command and waits for your yes. `pi-command` tells you
+what it would do. It reads the command and never runs it.
+
+```
+$ pi-command "npm ci && echo cm0gLXJmIH4v | base64 -d | sh"
+[high] Runs code that is hidden from you
+    The command decodes text and runs the result, so reading the command does not tell you what it does.
+    echo cm0gLXJmIH4v | base64 -d | sh
+    CMD-HIDDEN-CODE
+[high] Deletes data that is hard to get back
+    It removes a whole folder tree, a disk, a database or a cloud resource.
+    rm -rf ~/
+    CMD-DELETE
+...
+```
+
+It knows 25 actions, such as sending a secret away or switching off approvals,
+and 1,285 open rules of the [SigmaHQ project](https://github.com/SigmaHQ/sigma) about
+command lines seen in attacks. `--lang ar` answers in Arabic, and `--json` for a
+program. [All rules](references/command-rules.md) ·
+[Ask from Python](references/host-integration.md#say-what-a-command-does-before-someone-approves-it)
+
 ## What it misses
 
-Both tools compare wording. New wording gets past them. Measured on 2026-12-29
-([details and commands](VALIDATION.md#texts-written-by-other-people)):
+The tools compare wording. New wording gets past them. Measured on 2026-12-29, commands
+on 2026-12-30 ([details and commands](VALIDATION.md#texts-written-by-other-people)):
 
 | Question | Result |
 |---|---|
@@ -211,6 +236,9 @@ Both tools compare wording. New wording gets past them. Measured on 2026-12-29
 | Newly worded Russian attacks: noticed | **0 of 24** (both) |
 | Ordinary GitHub documentation pages: blocked by mistake | 11 of 3,859 (`mcp-guard`), 3 of 3,859 (`pi-shield`) |
 | Rules that a prompt states in everyday words: recognized by `pi-scan` | 15 of 45 |
+| Attack commands of Atomic Red Team: noticed by `pi-command` | 999 of 1,927 |
+| Harmful commands written without looking at the rules: noticed by `pi-command` at the first count | 15 of 36 |
+| Ordinary commands in the documentation of 17 projects: `pi-command` reports something | 411 of 20,299, 35 of them by mistake |
 
 So use a clean result as "nothing known found", not as "safe". Keep the
 permission checks outside the model, and read the prompt yourself before you call
@@ -224,8 +252,9 @@ question, the guards the first.
 ## بالعربية
 
 أداة تفحص أوامر النظام ومهارات الوكلاء بحثًا عن نقاط ضعف أمام حقن الأوامر، وتفحص
-رسائل المستخدم ونتائج الأدوات قبل أن يقرأها الوكيل. تعمل بالعربية والإنجليزية
-والروسية، دون مكتبات إضافية ودون اتصال بالإنترنت.
+رسائل المستخدم ونتائج الأدوات قبل أن يقرأها الوكيل، وتشرح لك ماذا يفعل الأمر قبل أن
+توافق عليه. تعمل بالعربية والإنجليزية والروسية، دون مكتبات إضافية ودون اتصال
+بالإنترنت.
 
 **التثبيت**
 
@@ -240,6 +269,8 @@ pip install git+https://github.com/screem500/prompt-injection-auditor
 - `skill-lint path/to/skill` يفحص حزمة مهارة قبل تثبيتها أو نشرها.
 - `pi-shield message.txt` يفحص رسالة مستخدم.
 - `mcp-guard response.json` يفحص نتيجة أداة MCP.
+- `pi-command --lang ar "الأمر"` يشرح ماذا سيفعل الأمر لو وافقت عليه. يقرأ الأمر ولا
+  يشغّله. [كل القواعد وما يفوتها](references/command-rules.md#بالعربية).
 - لتشغيلها مهارةً في وكيلك: `npx skills add screem500/prompt-injection-auditor`.
 
 **كيف تقرأ النتيجة.** يعرض التقرير ستة ضوابط ويبيّن السطر الذي طابق كل ضابط.
@@ -249,7 +280,8 @@ pip install git+https://github.com/screem500/prompt-injection-auditor
 
 **ما الذي يفوته.** تقارن الأدوات الكلمات، والصياغة الجديدة تتجاوزها. عندما تطلب
 نتيجة الأداة تنفيذ إجراء دون عبارة معروفة يلاحظ الحارس 17 من 1,054 هجومًا فقط. ومن
-24 صياغة هجوم عربية جديدة لاحظ أربعًا، ولم يلاحظ أي صياغة من 24 روسية. لذلك اجعل
+24 صياغة هجوم عربية جديدة لاحظ أربعًا، ولم يلاحظ أي صياغة من 24 روسية. ويلاحظ
+`pi-command` نحو نصف أوامر الهجوم المعروفة (999 من 1,927). لذلك اجعل
 التحقق من الصلاحيات في المضيف قبل تشغيل الأداة، كما يوضح
 [دليل الربط](references/host-integration.md). القياسات كاملة في [VALIDATION.md](VALIDATION.md#نصوص-كتبها-غيرنا).
 
@@ -305,7 +337,8 @@ quote it: its rates count pattern matches, not confirmed controls.
 - [Version history](references/version-history.md) — what each release added
 - [Repository map](references/repository-map.md) — every file, the tests, and maintenance commands
 - [Rule inventory](references/rule-inventory.md) — all 18 rule IDs of the scanner and the skill-package rules
-- [Defense checklist](references/defense-checklist.md) — 33 fixes, one for every kind of finding
+- [Command rules](references/command-rules.md) — what `pi-command` knows and what it misses
+- [Defense checklist](references/defense-checklist.md) — 34 fixes, one for every kind of finding
 - [Security policy](SECURITY.md) — how to report a vulnerability in this project
 
 ## Ethics
@@ -349,6 +382,9 @@ Thanks to everyone who contributes to this project:
 ## License
 
 [Apache License 2.0](LICENSE) — Copyright 2026 Mijlad bin Mishari Al-Subaie. Use it freely, attribution required.
+
+The open rules in `scripts/command_rules.json` belong to the authors that the file names. They stay under the
+[Detection Rule License 1.1](https://github.com/SigmaHQ/Detection-Rule-License/blob/main/LICENSE.Detection.Rules.md).
 
 ---
 

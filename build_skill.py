@@ -28,8 +28,8 @@ SCRIPTS = (
     "mcp_results", "mcp_schema", "mcp_session", "multi_turn", "normalization", "pi_scan",
     "pi_shield", "report_io", "rule_help", "russian_rules", "sarif_report", "scan_targets", "skill_lint",
 )
-# These describe the repository, not the audit.
-LEFT_OUT = {"repository-map.md", "version-history.md"}
+# These describe the repository, or pi-command, which is not part of the audit.
+LEFT_OUT = {"command-rules.md", "repository-map.md", "version-history.md"}
 
 
 def package_files(root=ROOT):

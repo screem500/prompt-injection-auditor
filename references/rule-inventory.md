@@ -4,6 +4,9 @@ Complete index of the scanner's rule IDs: 18 rules, each mapped to its
 severity behavior and its defense-checklist item. When a rule ID changes,
 update this table in the same commit — an undocumented rule is a broken promise.
 
+`pi-command` has a list of its own, with IDs that begin with `CMD-`:
+[command-rules.md](command-rules.md).
+
 ## Prompt-level rules (v1.x and later — later additions are noted per row)
 
 | ID | Severity | What it detects | Checklist |

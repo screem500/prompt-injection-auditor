@@ -7,9 +7,10 @@ word no longer slips an override past the guards. README badges no longer block 
 page. Text that kept `mcp_guard` busy for half a minute now takes a fraction of a
 second. The scanner takes whole folders, installs with pip and runs as a GitHub
 Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attacks
-split over several messages. The August study has a
+split over several messages. The new `pi-command` says what a shell command would do
+before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 843 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 898 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Prompt scanner
@@ -92,6 +93,27 @@ taken over.
   leaves the text of the messages out unless you ask for it. **Limit:** one more
   sentence between the parts gets past it.
 
+### What a command does
+
+- New: `pi-command` (`scripts/command_check.py`) reads a shell command for Linux,
+  macOS or Windows and says in English or Arabic what it would do. It never runs the
+  command. A host can call `check_command()` and show the text next to its own question.
+- 25 actions such as `CMD-LEAK` (sends a secret away), `CMD-DELETE` and `CMD-LINK` (a
+  harmless name that leads to a sensitive file), each with commands that must match and
+  commands that must not (`scripts/command_actions.py`).
+- 1,285 open rules of [SigmaHQ](https://github.com/SigmaHQ/sigma) about command lines that
+  were seen in attacks. They stay under the Detection Rule License 1.1, and every finding
+  names their authors. `import_command_rules.py` left out 196 rules that also match ordinary
+  commands and 266 that need more than a command. Thanks to everybody who wrote them.
+- The command is taken apart first (`scripts/command_parts.py`): behind `sudo`, `ssh` or
+  `docker exec`, inside `sh -c` and `python3 -c`, in base64, in variables, and in scripts
+  that the command writes and then runs. The tests hold 163 forms of the same command.
+- `scripts/measure_commands.py` counts the findings on any documents or lists of commands.
+- **Limit:** of 1,927 attack commands of Atomic Red Team it notices 999, and of 36 harmful
+  commands that were written without looking at the rules 15 at the first count. In 20,299
+  commands from the documentation of 17 projects it reported 411, and 35 of those were
+  wrong. [Details](VALIDATION.md#commands).
+
 ### MCP results, pinning and sessions
 
 Found by running v2.12.1 against ten real MCP servers over stdio.
@@ -155,14 +177,14 @@ Found by running v2.12.1 against ten real MCP servers over stdio.
 
 ### Installing
 
-- `pip install` works and adds the commands `pi-scan`, `pi-shield`, `mcp-guard`
-  and `skill-lint`. No runtime dependencies. All four explain themselves with
-  `--help` and answer a missing file with a message instead of a traceback.
+- `pip install` works and adds the commands `pi-scan`, `pi-shield`, `mcp-guard`,
+  `skill-lint` and `pi-command`. No runtime dependencies. All five explain themselves
+  with `--help`. A missing file is answered with a message instead of a traceback.
 - `action.yml` runs the scanner as a GitHub Action, and `.pre-commit-hooks.yaml`
   as a pre-commit hook.
 - `build_skill.py` builds the skill as a package of 34 files. Installing the whole
   repository as a skill also copies the tests, the study data and the release
-  tools.
+  tools. `pi-command` is not part of the package, because the audit does not use it.
 - All workflow actions are pinned to a commit. Dependabot proposes updates once a
   month.
 
@@ -200,7 +222,9 @@ Found by running v2.12.1 against ten real MCP servers over stdio.
 ثلاثة. تغيّر نص الحكم للدرجات الأقل من 15 من "HARDENED" إلى "LOW STATIC RISK" دون
 تغيير الدرجات. أضاف 0xFrPr دعم الروسية وقراءة سبعة أشكال من الكلمات المخفية وكشف
 الهجوم المقسوم على عدة رسائل، مع حد واضح: من 24 هجومًا روسيًا كُتبت بعد اكتمال
-الأنماط لا يلاحظ الحارسان شيئًا. أُضيف تصحيح مؤرخ لدراسة أغسطس في القسم 14 من
+الأنماط لا يلاحظ الحارسان شيئًا. الأمر الجديد `pi-command` يشرح بالعربية ماذا يفعل
+أمر Linux أو macOS أو Windows قبل أن توافق عليه، ولا يشغّله. يعتمد على 25 فعلًا كتبها
+المشروع و1,285 قاعدة مفتوحة من SigmaHQ، ويلاحظ نحو نصف أوامر الهجوم المعروفة. أُضيف تصحيح مؤرخ لدراسة أغسطس في القسم 14 من
 RESULTS.md. نُقلت أقسام "New in" كما هي إلى `references/version-history.md`. درجات
 ملفات القياس لم تتغير.
 

@@ -82,6 +82,10 @@ ALLOWLIST = {
         "single-backslash Windows-path regression tests (fifth review round); "
         "they name no real machine or person"
     ),
+    ("scripts/command_rules.json", "private-path"): (
+        "detection rules of the SigmaHQ project name Windows folders that "
+        "attackers use, such as the Public folder; they name no person"
+    ),
     ("manifest-test.jsonl", "credential"): (
         "sealed study manifest (metadata only); 'sk-coordination-strategies' "
         "is a source path in the corpus, not a key"

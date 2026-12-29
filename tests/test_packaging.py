@@ -34,7 +34,7 @@ class PyprojectTests(unittest.TestCase):
 
     def test_commands_point_at_functions_that_exist(self):
         commands = re.findall(r'^([\w-]+) = "prompt_injection_auditor\.(\w+):(\w+)"', read("pyproject.toml"), re.MULTILINE)
-        self.assertEqual([name for name, _, _ in commands], ["pi-scan", "pi-shield", "mcp-guard", "skill-lint"])
+        self.assertEqual([name for name, _, _ in commands], ["pi-scan", "pi-shield", "mcp-guard", "skill-lint", "pi-command"])
         for _, module, function in commands:
             self.assertRegex(read(f"scripts/{module}.py"), rf"(?m)^def {function}\(")
 
@@ -49,6 +49,11 @@ class PyprojectTests(unittest.TestCase):
                     self.assertEqual(result.returncode, expected, result.stderr)
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertTrue(result.stdout.strip() or result.stderr.strip())
+
+    def test_data_files_are_installed(self):
+        # The open rules for commands are the only file that is no module.
+        others = [path.name for path in (ROOT / "scripts").iterdir() if path.is_file() and path.suffix != ".py"]
+        self.assertEqual(others, re.findall(r'"([^"]+)"', re.search(r"^prompt_injection_auditor = \[(.+)\]", read("pyproject.toml"), re.MULTILINE).group(1)))
 
     def test_modules_import_each_other_without_the_repository(self):
         # Installed, the package is not called "scripts".

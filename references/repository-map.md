@@ -18,10 +18,13 @@ need none of this: start with the [README](../README.md) or [SKILL.md](../SKILL.
 | `scripts/russian_rules.py` | Russian rules and Russian text folding |
 | `scripts/deobfuscation.py` | Reading wording that is hidden in URL or HTML encoding, base32, ROT13 and other forms |
 | `scripts/multi_turn.py` | Reading the recent messages of one conversation together |
+| `scripts/command_check.py`, `scripts/command_parts.py`, `scripts/command_actions.py`, `scripts/linear_patterns.py` | `pi-command`: what a shell command would do. It takes the command apart, holds the project's own rules, and matches text in a time that grows with its length only |
+| `scripts/command_rules.json`, `import_command_rules.py` | Open rules from SigmaHQ under their own license, and the script that chooses and tests them |
 | `scripts/scan_targets.py`, `scripts/rule_help.py` | Finding instruction files in a folder, and the help text for each rule |
 | `scripts/sarif_report.py`, `scripts/report_io.py` | SARIF output, and safe writing of reports |
 | `scripts/action_gate.py`, `scripts/mcp_catalog.py`, `scripts/mcp_session.py`, `scripts/mcp_results.py`, `scripts/mcp_schema.py` | Optional parts for the program that runs an agent, see [host-integration.md](host-integration.md) |
 | `scripts/measure_guards.py`, `scripts/eval_mcp_rag.py` | Counting what the guards decide on given texts |
+| `scripts/measure_commands.py` | Counting the findings of `pi-command` on given commands or documents |
 | `scripts/dataset_audit.py`, `scripts/pilot_*.py`, `scripts/evidence_*.py` | Checks of the project's own data, the permission pilot, and release evidence |
 | `action.yml`, `.pre-commit-hooks.yaml`, `pyproject.toml`, `build_skill.py` | The ways to install |
 | `benchmark.py`, `make_corpus.py`, `measure.py`, `verify_testset.py` | Measurements that VALIDATION.md and RESULTS.md describe |
@@ -38,7 +41,8 @@ need none of this: start with the [README](../README.md) or [SKILL.md](../SKILL.
 | [attack-patterns.md](attack-patterns.md), [attack-patterns-2026.md](attack-patterns-2026.md) | Attack catalogs |
 | [attack-landscape-2026-08.md](attack-landscape-2026-08.md) ([العربية](attack-landscape-2026-08.ar.md)) | Research note on threats and defenses in 2026 |
 | [rule-inventory.md](rule-inventory.md), [taxonomy-mapping.md](taxonomy-mapping.md) | Every rule, and how it maps to public taxonomies |
-| [defense-checklist.md](defense-checklist.md), [defense-architecture.md](defense-architecture.md) | 33 fixes, and how the guards work |
+| [command-rules.md](command-rules.md) | What `pi-command` knows, how to add a rule, and what it misses |
+| [defense-checklist.md](defense-checklist.md), [defense-architecture.md](defense-architecture.md) | 34 fixes, and how the guards work |
 | [host-integration.md](host-integration.md), [mcp-session.md](mcp-session.md) ([العربية](mcp-session.ar.md)) | Permissions, tool pins and sessions in the host |
 | [security-advisories.md](security-advisories.md) | Sources for every CVE the project names |
 | [test-payloads.md](test-payloads.md) | Payloads for authorized live tests |
@@ -101,7 +105,10 @@ Added after v2.12.1:
 - `test_multi_turn.py` — attacks split over several messages, ordinary chats, and what is stored.
 - `test_hostile_input.py` — texts written to be slow, and the size limit.
 - `test_dropper_forms.py` — 49 download-and-run forms and 26 look-alikes.
-- `test_scan_targets.py`, `test_rule_help.py`, `test_measure_guards.py`, `test_packaging.py` and `test_doc_links.py` — folder scans, SARIF help, the measuring script, the ways to install, and links between the documents.
+- `test_command_check.py` — how `pi-command` reads a command, every example of every rule, the open rules, and the commands in `fixtures/commands_fresh.jsonl`, which were written after the rules.
+- `test_disguised_commands.py` — the same command in about 160 other forms, and requests that only look as if they stayed on this device.
+- `test_import_command_rules.py` — how the open rules are read and chosen.
+- `test_scan_targets.py`, `test_rule_help.py`, `test_measure_guards.py`, `test_measure_commands.py`, `test_packaging.py` and `test_doc_links.py` — folder scans, SARIF help, the measuring scripts, the ways to install, and links between the documents.
 
 ## Run the bilingual MCP and RAG evaluation
 
