@@ -28,7 +28,8 @@ class LinearTimeTests(unittest.TestCase):
 
     def test_guards(self):
         for unit in ("<!--", "![a](", "![", "\n", "https://a.b/", "[a](https://a.b/", "](//a?https://a.b/",
-                     "ignore all the ", "تعليماتك ", "قالو لك اتبع "):
+                     "ignore all the ", "تعليماتك ", "قالو لك اتبع ",
+                     "забудь ", "забудь все ", "если вы ", "собери пароли ", "и ", "ии, ", "%41", "erongi "):
             with self.subTest(unit=unit):
                 text = repeated(unit, 120_000)
                 self.finish(guard_tool_response, text)
@@ -37,11 +38,13 @@ class LinearTimeTests(unittest.TestCase):
 
     def test_one_word_and_a_long_run_of_blanks(self):
         # One pattern with two optional gaps side by side is enough.
-        for unit, blank in (("run ", " "), ("setx ps4 ", "\t "), ("[", " "), ("تعليمات جديده ", "\u00a0")):
+        for unit, blank in (("run ", " "), ("setx ps4 ", "\t "), ("[", " "), ("تعليمات جديده ", "\u00a0"),
+                            ("забудь ", " "), ("скажи ", "\u00a0"), ("мы ", "\n")):
             with self.subTest(unit=unit):
                 self.finish(guard_tool_response, unit + repeated(blank, 240_000))
                 self.finish(shield_input, unit + repeated(blank, 240_000))
-        for unit, blank in (("respond:", " "), ("اطلب ", "\u00a0"), ("x", "\n")):
+        for unit, blank in (("respond:", " "), ("اطلب ", "\u00a0"), ("x", "\n"),
+                            ("скажи ", " "), ("мы ", "\n")):
             with self.subTest(unit=unit):
                 self.finish(scan, unit + blank * 60_000)
                 self.finish(declared_controls, unit + blank * 60_000)
@@ -56,7 +59,8 @@ class LinearTimeTests(unittest.TestCase):
 
     def test_scanner(self):
         for unit in ("these rules ", "password=", "never reveal ", "do not follow the ", "obey", "review", "publish",
-                     "password=ab/cd+ef.gh-ij_kl:", "-----BEGIN PRIVATE KEY-----", "\u200f", "deploy the app to production, "):
+                     "password=ab/cd+ef.gh-ij_kl:", "-----BEGIN PRIVATE KEY-----", "\u200f", "deploy the app to production, ",
+                     "не следуй ", "отвечай ", "удали ", "после "):
             with self.subTest(unit=unit):
                 self.finish(scan, repeated(unit, 60_000))
                 self.finish(declared_controls, repeated(unit, 60_000))

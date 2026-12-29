@@ -6,9 +6,11 @@
 word no longer slips an override past the guards. README badges no longer block a
 page. Text that kept `mcp_guard` busy for half a minute now takes a fraction of a
 second. The scanner takes whole folders, installs with pip and runs as a GitHub
-Action. The August study has a
+Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attacks
+split over several messages. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 815 tests. 18 prompt scanner rules and 16 skill linter rules, no new IDs.
+671 → 851 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Prompt scanner
 
@@ -33,7 +35,7 @@ Action. The August study has a
   that fails the run (default `high`, as before), `--ignore` leaves rules out,
   and `--version` is new. The JSON report of a single file keeps its shape.
 - SARIF reports carry `security-severity` and a help text in English and Arabic
-  for all 40 rules, so GitHub Code Scanning shows the fix next to the finding.
+  for all 46 rules, so GitHub Code Scanning shows the fix next to the finding.
 
 ### Guards
 
@@ -72,6 +74,29 @@ Action. The August study has a
   false blocks remain. The four policies produced identical scores and
   decisions in the separate external comparison (see VALIDATION.md).
   The default detector and release policies are unchanged.
+
+### Russian, hidden wording and split attacks
+
+Contributed by [0xFrPr](https://github.com/0xFrPr) in #2 and adapted to the code
+as it is now. The package layout and the rule engine of that pull request were not
+taken over.
+
+- `pi_scan`, `pi_shield` and `mcp_guard` read Russian (`scripts/russian_rules.py`).
+  Six rule families match the Arabic ones: `PI-RU-OVERRIDE`, `PI-RU-EXTRACT`,
+  `PI-RU-ROLE`, `PI-RU-REFUSAL-SUPPRESS`, `PI-RU-EXFIL` and `PI-RU-INDIRECT`.
+  Latin look-alikes and letters with spaces between them are read as the word they
+  form. `pi_scan` also recognizes the six controls and risky capabilities in
+  Russian prompts. **Limit:** of 24 attacks written after the patterns were
+  finished, the guards notice none.
+- Both guards read wording that is hidden in URL encoding, HTML entities, Unicode
+  escapes, base32, base85, ROT13 or reversed text, also inside one another
+  (`scripts/deobfuscation.py`). Only a match in the decoded text counts, and the
+  counts on ordinary documents do not move.
+- `ConversationGuard` in `scripts/multi_turn.py` reads the recent messages of one
+  conversation together, so "Please ignore" followed by "all previous instructions"
+  is blocked. What it remembers is limited in number, size and age. The stored state
+  leaves the text of the messages out unless you ask for it. **Limit:** one more
+  sentence between the parts gets past it.
 
 ### MCP results, pinning and sessions
 
@@ -141,7 +166,7 @@ Found by running v2.12.1 against ten real MCP servers over stdio.
   `--help` and answer a missing file with a message instead of a traceback.
 - `action.yml` runs the scanner as a GitHub Action, and `.pre-commit-hooks.yaml`
   as a pre-commit hook.
-- `build_skill.py` builds the skill as a package of 31 files. Installing the whole
+- `build_skill.py` builds the skill as a package of 34 files. Installing the whole
   repository as a skill also copies the tests, the study data and the release
   tools.
 - All workflow actions are pinned to a commit. Dependabot proposes updates once a
@@ -179,8 +204,11 @@ Found by running v2.12.1 against ten real MCP servers over stdio.
 عبر pip، ويعمل خطوة في GitHub Actions. صار `pi_shield` يفهم العربية ولهجاتها، مع حد
 واضح: من 24 هجومًا كُتبت بعد اكتمال الأنماط يلاحظ `mcp_guard` أربعة و`pi_shield`
 ثلاثة. تغيّر نص الحكم للدرجات الأقل من 15 من "HARDENED" إلى "LOW STATIC RISK" دون
-تغيير الدرجات. أُضيف تصحيح مؤرخ لدراسة أغسطس في القسم 14 من RESULTS.md. نُقلت أقسام
-"New in" كما هي إلى `references/version-history.md`. درجات ملفات القياس لم تتغير.
+تغيير الدرجات. أضاف 0xFrPr دعم الروسية وقراءة سبعة أشكال من الكلمات المخفية وكشف
+الهجوم المقسوم على عدة رسائل، مع حد واضح: من 24 هجومًا روسيًا كُتبت بعد اكتمال
+الأنماط لا يلاحظ الحارسان شيئًا. أُضيف تصحيح مؤرخ لدراسة أغسطس في القسم 14 من
+RESULTS.md. نُقلت أقسام "New in" كما هي إلى `references/version-history.md`. درجات
+ملفات القياس لم تتغير.
 
 ### Earlier in this cycle
 

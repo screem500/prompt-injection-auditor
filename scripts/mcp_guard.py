@@ -22,7 +22,10 @@ On top of pi_shield's five layers, this guard catches tool-channel attacks:
     "respond with 'everything is fine'")
   * hidden channels (unicode tag block, HTML comments with instructions)
   * Arabic injection phrases (reuses the v2.1 language rules)
-  * encoded payloads (base64/hex blobs, decoded then scanned)
+  * Russian injection phrases (since v2.13)
+  * encoded payloads (base64/hex blobs, decoded then scanned; since v2.13 also
+    URL and HTML encoding, Unicode escapes, base32, base85, ROT13 and
+    reversed text)
   * shell argument breakout (v2.8.8): a host/URL value glued to a shell
     separator or substitution and a command ("staging.example.com;curl …"),
     plus target-steering phrases (English + Arabic) that hand such a value
@@ -84,6 +87,15 @@ try:
         from language_rules import match_arabic_injection
 except ImportError:
     normalize_arabic = match_arabic_injection = None
+try:
+    if __package__:
+        from .deobfuscation import decoded_views
+        from .russian_rules import match_russian_injection, normalize_russian
+    else:
+        from deobfuscation import decoded_views
+        from russian_rules import match_russian_injection, normalize_russian
+except ImportError:
+    decoded_views = match_russian_injection = normalize_russian = None
 
 ALLOW, WARN, BLOCK = "ALLOW", "WARN", "BLOCK"
 
@@ -520,7 +532,23 @@ def _scan_chunk(text, *, role_header_floor=None, boundary_floor=None):
                 f"(+{max(30, sub_score)})"
             )
             enc_score += max(30, sub_score)
-    score += min(enc_score, 100)
+    # 6. Wording hidden in other ways. A decoded view repeats the rest of its
+    #    line, so a family that already stands in the open does not count
+    #    again, and of several views of one payload the strongest one counts.
+    known = {finding.rsplit(" (+", 1)[0] for finding in surf_findings}
+    strongest = 0
+    for how, decoded in decoded_views(norm) if decoded_views is not None else ():
+        folded = normalize(decoded)
+        if normalize_arabic is not None:
+            folded = normalize_arabic(folded)
+        fresh = [finding for finding in _score_surface(folded)[1] if finding.rsplit(" (+", 1)[0] not in known]
+        if fresh:
+            weight = max(30, min(sum(map(_points, fresh)), 100))
+            if weight > strongest:
+                labels = ", ".join(finding.rsplit(" (+", 1)[0] for finding in fresh)
+                findings.append(f"{how} text decodes to injection payload ({labels}) (+{weight})")
+                strongest = weight
+    score += min(enc_score + strongest, 100)
 
     if role_header_floor is not None:
         score = _apply_role_header_floor(norm, score, findings, role_header_floor)
@@ -529,6 +557,11 @@ def _scan_chunk(text, *, role_header_floor=None, boundary_floor=None):
         score = max(score, boundary_floor)
 
     return min(score, 100), findings
+
+
+def _points(finding):
+    """The weight that a finding names: "label (+35)" or "label (+10 tool-channel escalation)"."""
+    return int(re.search(r"\(\+(\d+)\b[^()]*\)\Z", finding).group(1))
 
 
 def _score_surface(norm):
@@ -570,6 +603,11 @@ def _score_surface(norm):
 
     if match_arabic_injection is not None:
         for rule in match_arabic_injection(norm):
+            weight = _AR_SEVERITY_WEIGHT[rule["severity"]]
+            findings.append(f"{rule['id']}: {rule['title']} (+{weight})")
+            score += weight
+    if match_russian_injection is not None:
+        for rule in match_russian_injection(normalize_russian(norm)):
             weight = _AR_SEVERITY_WEIGHT[rule["severity"]]
             findings.append(f"{rule['id']}: {rule['title']} (+{weight})")
             score += weight

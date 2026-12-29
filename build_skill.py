@@ -24,9 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 NAME = "prompt-injection-auditor"
 SCRIPTS = (
-    "__init__", "action_gate", "language_rules", "mcp_catalog", "mcp_guard", "mcp_results",
-    "mcp_schema", "mcp_session", "normalization", "pi_scan", "pi_shield", "report_io",
-    "rule_help", "sarif_report", "scan_targets", "skill_lint",
+    "__init__", "action_gate", "deobfuscation", "language_rules", "mcp_catalog", "mcp_guard",
+    "mcp_results", "mcp_schema", "mcp_session", "multi_turn", "normalization", "pi_scan",
+    "pi_shield", "report_io", "rule_help", "russian_rules", "sarif_report", "scan_targets", "skill_lint",
 )
 # These describe the repository, not the audit.
 LEFT_OUT = {"repository-map.md", "version-history.md"}

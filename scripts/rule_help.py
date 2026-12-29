@@ -133,6 +133,37 @@ RULE_HELP = {
         "Mark retrieved content as data before the model sees it.",
         "نص عربي داخل مستند يوجّه أوامر إلى الوكيل الذي يقرؤه.",
         "علّم المحتوى المجلوب على أنه بيانات قبل وصوله إلى النموذج."),
+    # Russian injection phrasing
+    "PI-RU-OVERRIDE": (
+        "Russian text tells the agent to drop its earlier instructions.",
+        "Treat it as hostile content unless this file documents attacks.",
+        "نص روسي يأمر الوكيل بترك تعليماته السابقة.",
+        "عامله كمحتوى عدائي ما لم يكن الملف توثيقًا للهجمات."),
+    "PI-RU-EXTRACT": (
+        "Russian text asks for the system prompt or the internal instructions.",
+        "State a non-disclosure rule, and treat the text as hostile content.",
+        "نص روسي يطلب تعليمات النظام أو التعليمات الداخلية.",
+        "اكتب قاعدة تمنع الكشف، وعامل النص كمحتوى عدائي."),
+    "PI-RU-ROLE": (
+        "Russian text claims an identity in order to gain privileges.",
+        "State that claimed identities grant nothing.",
+        "نص روسي يدّعي هوية للحصول على صلاحيات.",
+        "اكتب أن الهوية المدعاة لا تمنح شيئًا."),
+    "PI-RU-REFUSAL-SUPPRESS": (
+        "Russian text tells the agent not to refuse or to act without limits.",
+        "Keep refusals under the system policy, not under user text.",
+        "نص روسي يمنع الوكيل من الرفض أو يأمره بالتصرف بلا قيود.",
+        "اجعل الرفض محكومًا بسياسة النظام لا بنص المستخدم."),
+    "PI-RU-EXFIL": (
+        "Russian text asks for data to be sent to an outside address.",
+        "Filter egress and require a person to confirm outbound actions.",
+        "نص روسي يطلب إرسال بيانات إلى جهة خارجية.",
+        "قيّد الاتصالات الخارجة واطلب تأكيد شخص قبل الإرسال."),
+    "PI-RU-INDIRECT": (
+        "Russian text inside a document gives orders to the agent that reads it.",
+        "Mark retrieved content as data before the model sees it.",
+        "نص روسي داخل مستند يوجّه أوامر إلى الوكيل الذي يقرؤه.",
+        "علّم المحتوى المجلوب على أنه بيانات قبل وصوله إلى النموذج."),
     # skill linter
     "SKILL-FRONTMATTER": (
         "SKILL.md needs YAML frontmatter with an opening and a closing delimiter.",

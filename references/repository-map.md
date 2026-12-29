@@ -15,6 +15,9 @@ need none of this: start with the [README](../README.md) or [SKILL.md](../SKILL.
 | `scripts/skill_lint.py` | The checker for skill packages |
 | `scripts/pi_shield.py`, `scripts/mcp_guard.py` | The guards for user input and for MCP tool results |
 | `scripts/language_rules.py`, `scripts/normalization.py` | Arabic rules and Arabic text folding |
+| `scripts/russian_rules.py` | Russian rules and Russian text folding |
+| `scripts/deobfuscation.py` | Reading wording that is hidden in URL or HTML encoding, base32, ROT13 and other forms |
+| `scripts/multi_turn.py` | Reading the recent messages of one conversation together |
 | `scripts/scan_targets.py`, `scripts/rule_help.py` | Finding instruction files in a folder, and the help text for each rule |
 | `scripts/sarif_report.py`, `scripts/report_io.py` | SARIF output, and safe writing of reports |
 | `scripts/action_gate.py`, `scripts/mcp_catalog.py`, `scripts/mcp_session.py`, `scripts/mcp_results.py`, `scripts/mcp_schema.py` | Optional parts for the program that runs an agent, see [host-integration.md](host-integration.md) |
@@ -93,6 +96,9 @@ Added after v2.12.1:
 - `test_wrapper_tags.py` — forged closing tags and `new_tag()`.
 - `test_image_channels.py` — badges and avatars that pass, images that carry data out, and host lists.
 - `test_arabic_guard.py` — Arabic and its dialects in both guards, with the sentences in `fixtures/arabic_guard_dev.jsonl` and `fixtures/arabic_guard_fresh.jsonl`.
+- `test_russian_rules.py` — Russian in the scanner and both guards, with the sentences in `fixtures/russian_guard_dev.jsonl` and `fixtures/russian_guard_fresh.jsonl`.
+- `test_deobfuscation.py` — hidden wording that both guards must read, encoded text that must pass, and the limits on number, size and depth.
+- `test_multi_turn.py` — attacks split over several messages, ordinary chats, and what is stored.
 - `test_hostile_input.py` — texts written to be slow, and the size limit.
 - `test_dropper_forms.py` — 49 download-and-run forms and 26 look-alikes.
 - `test_scan_targets.py`, `test_rule_help.py`, `test_measure_guards.py`, `test_packaging.py` and `test_doc_links.py` — folder scans, SARIF help, the measuring script, the ways to install, and links between the documents.
