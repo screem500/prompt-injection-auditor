@@ -8,6 +8,7 @@ from check_rule_docs import skill_rule_ids
 from scripts.language_rules import ARABIC_INJECTION_PATTERNS
 from scripts.pi_scan import scan
 from scripts.rule_help import RULE_HELP, describe
+from scripts.russian_rules import RUSSIAN_INJECTION_PATTERNS
 from scripts.sarif_report import build_sarif, build_sarif_run
 
 from pathlib import Path
@@ -24,7 +25,8 @@ class CoverageTests(unittest.TestCase):
         scanner = set(re.findall(r'["\'](PI-[A-Z0-9-]+)["\']', (ROOT / "scripts" / "pi_scan.py").read_text(encoding="utf-8")))
         linter = skill_rule_ids((ROOT / "scripts" / "skill_lint.py").read_text(encoding="utf-8"))
         arabic = {rule["id"] for rule in ARABIC_INJECTION_PATTERNS}
-        self.assertEqual(set(RULE_HELP), scanner | linter | arabic)
+        russian = {rule["id"] for rule in RUSSIAN_INJECTION_PATTERNS}
+        self.assertEqual(set(RULE_HELP), scanner | linter | arabic | russian)
 
     def test_each_entry_is_bilingual(self):
         for rule_id, entry in RULE_HELP.items():

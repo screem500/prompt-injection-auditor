@@ -157,9 +157,9 @@ Severity guide:
 All scripts run with Python 3.8 or later and need no other packages.
 
 ### scripts/
-- `pi_scan.py` — the scanner of step 2, in English and Arabic. Keep reports outside the scanned folder and use one destination per format.
+- `pi_scan.py` — the scanner of step 2, in English, Arabic and Russian. Keep reports outside the scanned folder and use one destination per format.
 - `skill_lint.py` — checks skill metadata, tool grants, local references and package text (`PI-EXTERNAL-INSTRUCTIONS`, `PI-DROPPER`, `PI-OVERSIZED`). Nothing is executed or unpacked.
-- `pi_shield.py` — checks user input before the model reads it and model output before it is shown. Use it when the user wants to protect an agent, not only audit it.
+- `pi_shield.py` — checks user input before the model reads it and model output before it is shown. Use it when the user wants to protect an agent, not only audit it. For a chat, `multi_turn.py` also reads the recent messages together.
 - `mcp_guard.py` — checks MCP tool results and tool definitions. `--pin-defs` records approved definitions, and `--verify-defs` reports every later change. A pin shows that a definition did not change, not that it is harmless: add `--guard-content` to refuse a batch with a blocked definition (exit code 4). Add `--require-complete` when a missing tool must stop automation.
 - `action_gate.py`, `mcp_catalog.py` and `mcp_session.py` — optional parts for the program that runs the agent. They decide by permission, not by wording. `select_session_tools` picks the tools that a session can offer. Follow `references/host-integration.md` and [the session guide](references/mcp-session.md).
 

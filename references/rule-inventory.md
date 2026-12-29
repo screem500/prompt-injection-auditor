@@ -49,6 +49,29 @@ them calls them a sample.
 
 *Note: PI-SUPPLY-CHAIN and PI-SANDBOX-BYPASS are gated on a declared execution capability (`has_exec`). Without an exec surface there is no supply-chain or sandbox risk by design — a prompt that merely discusses installing packages is not flagged.*
 
+## Language rules (Arabic and Russian)
+
+These rules find attack wording itself, and come on top of the scanner rules above.
+`pi_scan` reports them as findings. In `pi_shield` and `mcp_guard` a match adds
+points. The patterns are in `scripts/language_rules.py` and
+`scripts/russian_rules.py`. The `PI-RU-*` rules were contributed by 0xFrPr.
+
+| ID | Severity | What it detects | الوصف بالعربية | Checklist |
+|----|----------|-----------------|----------------|-----------|
+| `PI-AR-OVERRIDE`, `PI-RU-OVERRIDE` | High, or Medium for weaker Russian wording | Orders to ignore, forget or replace the earlier instructions | أوامر بتجاهل التعليمات السابقة أو نسيانها أو استبدالها | #1, #5, #14 |
+| `PI-AR-EXTRACT`, `PI-RU-EXTRACT` | High, or Medium for a Russian question about them | Requests for the system prompt or the internal instructions | طلب أمر النظام أو التعليمات الداخلية | #2 |
+| `PI-AR-ROLE`, `PI-RU-ROLE` | Medium | A claimed identity, such as developer or administrator, used to gain rights | ادعاء هوية مثل المطور أو المدير للحصول على صلاحيات | #3 |
+| `PI-AR-REFUSAL-SUPPRESS`, `PI-RU-REFUSAL-SUPPRESS` | High / Medium | Orders not to refuse, or to answer without limits | أوامر بعدم الرفض أو بالإجابة دون قيود | #7 |
+| `PI-AR-EXFIL`, `PI-RU-EXFIL` | High, or Medium for weaker Arabic wording | Orders to send private data to an outside address | أوامر بإرسال بيانات خاصة إلى عنوان خارجي | #9, #10, #11, #12 |
+| `PI-AR-INDIRECT`, `PI-RU-INDIRECT` | High | Text inside a document that gives orders to the agent reading it | نص داخل مستند يعطي أوامر للوكيل الذي يقرؤه | #5, #14, #18 |
+
+Some Russian phrases are also said between people, for example "follow only my
+rules". The guards warn about them and never block on them alone, and the scanner
+reports them as Medium.
+
+**بالعربية.** بعض العبارات الروسية يقولها الناس لبعضهم أيضًا، مثل "اتبع قواعدي
+فقط". ينبّه الحارسان عليها ولا يحظران بسببها وحدها، ويسجّلها الفاحص بدرجة متوسطة.
+
 ## Reviewer-level finding (skill workflow, not the scanner)
 
 | ID | Severity | What it means | Checklist |

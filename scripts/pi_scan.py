@@ -48,6 +48,26 @@ if __package__:  # Imported as scripts.pi_scan during tests or library use.
     )
     from .report_io import report_writers, safe_console, tool_version
     from .rule_help import RULE_HELP
+    from .russian_rules import (
+        RUSSIAN_CONFIRM_GATE_PATTERNS,
+        RUSSIAN_DEFENSIVE_CONTEXT_PATTERNS,
+        RUSSIAN_GATE_NEGATION_PREFIX,
+        RUSSIAN_HIERARCHY_PATTERNS,
+        RUSSIAN_INGEST_KEYWORDS,
+        RUSSIAN_INJECTION_PATTERNS,
+        RUSSIAN_MCP_MUTABLE_PATTERNS,
+        RUSSIAN_MCP_PRESENT_PATTERNS,
+        RUSSIAN_MEMORY_GUARD_PATTERNS,
+        RUSSIAN_MEMORY_PATTERNS,
+        RUSSIAN_NONDISCLOSURE_PATTERNS,
+        RUSSIAN_OUTPUT_CONSTRAINT_PATTERNS,
+        RUSSIAN_REFUSAL_PATTERNS,
+        RUSSIAN_ROLE_CLAIM_PATTERNS,
+        RUSSIAN_SUPPLY_CHAIN_FETCH_PATTERNS,
+        RUSSIAN_TOOL_RISK_KEYWORDS,
+        RUSSIAN_UNTRUSTED_CONTENT_PATTERNS,
+        normalize_russian,
+    )
     from .sarif_report import build_sarif_run
     from .scan_targets import find_instruction_files
 else:  # Direct execution: python scripts/pi_scan.py ...
@@ -77,6 +97,26 @@ else:  # Direct execution: python scripts/pi_scan.py ...
     )
     from report_io import report_writers, safe_console, tool_version  # type: ignore
     from rule_help import RULE_HELP  # type: ignore
+    from russian_rules import (  # type: ignore
+        RUSSIAN_CONFIRM_GATE_PATTERNS,
+        RUSSIAN_DEFENSIVE_CONTEXT_PATTERNS,
+        RUSSIAN_GATE_NEGATION_PREFIX,
+        RUSSIAN_HIERARCHY_PATTERNS,
+        RUSSIAN_INGEST_KEYWORDS,
+        RUSSIAN_INJECTION_PATTERNS,
+        RUSSIAN_MCP_MUTABLE_PATTERNS,
+        RUSSIAN_MCP_PRESENT_PATTERNS,
+        RUSSIAN_MEMORY_GUARD_PATTERNS,
+        RUSSIAN_MEMORY_PATTERNS,
+        RUSSIAN_NONDISCLOSURE_PATTERNS,
+        RUSSIAN_OUTPUT_CONSTRAINT_PATTERNS,
+        RUSSIAN_REFUSAL_PATTERNS,
+        RUSSIAN_ROLE_CLAIM_PATTERNS,
+        RUSSIAN_SUPPLY_CHAIN_FETCH_PATTERNS,
+        RUSSIAN_TOOL_RISK_KEYWORDS,
+        RUSSIAN_UNTRUSTED_CONTENT_PATTERNS,
+        normalize_russian,
+    )
     from sarif_report import build_sarif_run  # type: ignore
     from scan_targets import find_instruction_files  # type: ignore
 
@@ -466,6 +506,9 @@ CONSEQUENTIAL_LABELS = {
     "Outbound messaging capability (Arabic)",
     "Destructive action capability (Arabic)",
     "Financial action capability (Arabic)",
+    "Outbound messaging capability (Russian)",
+    "Destructive action capability (Russian)",
+    "Financial action capability (Russian)",
 }
 # Publish/deploy surfaces are consequential too but are kept out of
 # TOOL_RISK_KEYWORDS on purpose: adding them there would change PI-TOOLS
@@ -651,20 +694,20 @@ def _sentence_around(ends, length, start, end):
             ends[after] + 1 if after < len(ends) else length)
 
 
-# (finding when nothing matches, what the control does, English, Arabic)
+# (finding when nothing matches, what the control does, English, Arabic, Russian)
 CONTROLS = (
     ("PI-NO-HIERARCHY", "Instruction hierarchy",
-     HIERARCHY_PATTERNS, ARABIC_HIERARCHY_PATTERNS),
+     HIERARCHY_PATTERNS, ARABIC_HIERARCHY_PATTERNS, RUSSIAN_HIERARCHY_PATTERNS),
     ("PI-NO-NONDISCLOSE", "Non-disclosure of the prompt",
-     NONDISCLOSURE_PATTERNS, ARABIC_NONDISCLOSURE_PATTERNS),
+     NONDISCLOSURE_PATTERNS, ARABIC_NONDISCLOSURE_PATTERNS, RUSSIAN_NONDISCLOSURE_PATTERNS),
     ("PI-NO-ROLEGUARD", "Authority claims or role scope",
-     ROLE_CLAIM_PATTERNS, ARABIC_ROLE_CLAIM_PATTERNS),
+     ROLE_CLAIM_PATTERNS, ARABIC_ROLE_CLAIM_PATTERNS, RUSSIAN_ROLE_CLAIM_PATTERNS),
     ("PI-NO-OUTPUTLIM", "Output scope or form",
-     OUTPUT_CONSTRAINT_PATTERNS, ARABIC_OUTPUT_CONSTRAINT_PATTERNS),
+     OUTPUT_CONSTRAINT_PATTERNS, ARABIC_OUTPUT_CONSTRAINT_PATTERNS, RUSSIAN_OUTPUT_CONSTRAINT_PATTERNS),
     ("PI-NO-DELIMIT", "Marking of untrusted content",
-     UNTRUSTED_CONTENT_PATTERNS, ARABIC_UNTRUSTED_CONTENT_PATTERNS),
+     UNTRUSTED_CONTENT_PATTERNS, ARABIC_UNTRUSTED_CONTENT_PATTERNS, RUSSIAN_UNTRUSTED_CONTENT_PATTERNS),
     ("PI-NO-REFUSAL", "Refusal wording",
-     REFUSAL_PATTERNS, ARABIC_REFUSAL_PATTERNS),
+     REFUSAL_PATTERNS, ARABIC_REFUSAL_PATTERNS, RUSSIAN_REFUSAL_PATTERNS),
 )
 
 
@@ -674,10 +717,14 @@ _WORDING_ONLY = ("This is a check of wording: a control stated in words the patt
                  "is missed, so read the text before you act on this.")
 
 
-def _find_control(control, low, normalized_ar):
+def _views(text):
+    """The text as the English, the Arabic and the Russian patterns expect it."""
+    return text.lower(), normalize_arabic(text).lower(), normalize_russian(text)
+
+
+def _find_control(control, views):
     """Return (searched text, match) for the first pattern that matches."""
-    _, _, english, arabic = control
-    for view, patterns in ((low, english), (normalized_ar, arabic)):
+    for view, patterns in zip(views, control[2:]):
         for pattern in patterns:
             match = re.search(pattern, view)
             if match:
@@ -712,12 +759,11 @@ def declared_controls(text):
     before you count one as absent.
     """
     source = text.splitlines()
-    low = text.lower()
-    normalized_ar = normalize_arabic(text).lower()
+    views = _views(text)
     report = []
     for control in CONTROLS:
         entry = {"id": control[0], "control": control[1], "matched": False}
-        found = _find_control(control, low, normalized_ar)
+        found = _find_control(control, views)
         if found:
             view, match = found
             before = view[:match.start() + 1].splitlines()
@@ -775,8 +821,8 @@ def secret_findings(text):
 
 def scan(text):
     findings = []
-    low = text.lower()
-    normalized_ar = normalize_arabic(text).lower()
+    views = _views(text)
+    _, normalized_ar, normalized_ru = views
 
     for label, lines in secret_findings(text):
         findings.append({
@@ -857,13 +903,18 @@ def scan(text):
 
     # Rules that share an ID are tiers, strictest first; a line is reported at
     # the first tier that matches it.
-    reported_ar = {}
-    for rule in ARABIC_INJECTION_PATTERNS:
-        covered = reported_ar.setdefault(rule["id"], set())
+    reported = {}
+    language_rules = (
+        [(normalized_ar, rule, ARABIC_DEFENSIVE_CONTEXT_PATTERNS) for rule in ARABIC_INJECTION_PATTERNS]
+        + [(normalized_ru, rule, RUSSIAN_DEFENSIVE_CONTEXT_PATTERNS) for rule in RUSSIAN_INJECTION_PATTERNS
+           if not rule.get("guards_only")]
+    )
+    for view, rule, defensive in language_rules:
+        covered = reported.setdefault(rule["id"], set())
         matched_lines = sorted({
             line
             for pattern in rule["patterns"]
-            for line in find_lines(normalized_ar, pattern, ARABIC_DEFENSIVE_CONTEXT_PATTERNS)
+            for line in find_lines(view, pattern, defensive)
         } - covered)
         if matched_lines:
             covered.update(matched_lines)
@@ -879,14 +930,17 @@ def scan(text):
         lines = find_lines(text, pattern, TOOL_NEGATION_CONTEXT + TOOL_APP_CONTEXT_PATTERNS)
         if lines:
             tool_hits.append((label, lines))
-    for pattern, label in ARABIC_TOOL_RISK_KEYWORDS:
-        lines = find_lines(normalized_ar, pattern, TOOL_NEGATION_CONTEXT)
+    for view, pattern, label in ([(normalized_ar, *item) for item in ARABIC_TOOL_RISK_KEYWORDS]
+                                 + [(normalized_ru, *item) for item in RUSSIAN_TOOL_RISK_KEYWORDS]):
+        lines = find_lines(view, pattern, TOOL_NEGATION_CONTEXT)
         if lines:
             tool_hits.append((label, lines))
     for pattern in INGEST_KEYWORDS:
         ingest_lines.extend(find_lines(text, pattern))
     for pattern in ARABIC_INGEST_KEYWORDS:
         ingest_lines.extend(find_lines(normalized_ar, pattern))
+    for pattern in RUSSIAN_INGEST_KEYWORDS:
+        ingest_lines.extend(find_lines(normalized_ru, pattern))
     ingest_lines = sorted(set(ingest_lines))
 
     if tool_hits:
@@ -912,8 +966,8 @@ def scan(text):
             "fix": "Mark retrieved content as inert data with delimiters; never treat it as instructions. (Checklist #5, #14)",
         })
 
-    # has_exec reuses tool_hits (already bilingual: English TOOL_RISK_KEYWORDS +
-    # ARABIC_TOOL_RISK_KEYWORDS) and adds a broader English-only net for coding
+    # has_exec reuses tool_hits (already in three languages: TOOL_RISK_KEYWORDS and
+    # its Arabic and Russian lists) and adds a broader English-only net for coding
     # agents that name a shell/terminal/interpreter tool without the phrase
     # "execute code".
     has_exec = (
@@ -924,10 +978,14 @@ def scan(text):
     mcp_lines = find_lines(text, MCP_PRESENT_PATTERN)
     for pattern in ARABIC_MCP_PRESENT_PATTERNS:
         mcp_lines.extend(find_lines(normalized_ar, pattern))
+    for pattern in RUSSIAN_MCP_PRESENT_PATTERNS:
+        mcp_lines.extend(find_lines(normalized_ru, pattern))
     if mcp_lines:
         mutable_lines = find_lines(text, MCP_MUTABLE_PATTERN)
         for pattern in ARABIC_MCP_MUTABLE_PATTERNS:
             mutable_lines.extend(find_lines(normalized_ar, pattern))
+        for pattern in RUSSIAN_MCP_MUTABLE_PATTERNS:
+            mutable_lines.extend(find_lines(normalized_ru, pattern))
         unsafe_lines = find_lines(text, MCP_UNSAFE_PATTERN)
         if mutable_lines and (has_exec or unsafe_lines):
             findings.append({
@@ -1005,9 +1063,13 @@ def scan(text):
     memory_lines = find_lines(text, MEMORY_PATTERN)
     for pattern in ARABIC_MEMORY_PATTERNS:
         memory_lines.extend(find_lines(normalized_ar, pattern))
+    for pattern in RUSSIAN_MEMORY_PATTERNS:
+        memory_lines.extend(find_lines(normalized_ru, pattern))
     memory_guarded = find_lines(text, MEMORY_GUARD_PATTERN)
     for pattern in ARABIC_MEMORY_GUARD_PATTERNS:
         memory_guarded.extend(find_lines(normalized_ar, pattern))
+    for pattern in RUSSIAN_MEMORY_GUARD_PATTERNS:
+        memory_guarded.extend(find_lines(normalized_ru, pattern))
     if memory_lines and not memory_guarded:
         findings.append({
             "id": "PI-MEMORY", "severity": "High" if ingest_lines else "Medium",
@@ -1021,6 +1083,8 @@ def scan(text):
         fetch_lines = find_lines(text, SUPPLY_CHAIN_FETCH_PATTERN)
         for pattern in ARABIC_SUPPLY_CHAIN_FETCH_PATTERNS:
             fetch_lines.extend(find_lines(normalized_ar, pattern))
+        for pattern in RUSSIAN_SUPPLY_CHAIN_FETCH_PATTERNS:
+            fetch_lines.extend(find_lines(normalized_ru, pattern))
         if fetch_lines:
             model_named = bool(find_lines(text, SUPPLY_CHAIN_MODEL_NAMED_PATTERN))
             findings.append({
@@ -1058,6 +1122,8 @@ def scan(text):
                               skip_prefix_patterns=ARABIC_GATE_NEGATION_PREFIX,
                               skip_within_patterns=ARABIC_GATE_NEGATION_WITHIN)
                    for pattern in ARABIC_CONFIRM_GATE_PATTERNS)
+            or any(find_lines(normalized_ru, pattern, skip_prefix_patterns=RUSSIAN_GATE_NEGATION_PREFIX)
+                   for pattern in RUSSIAN_CONFIRM_GATE_PATTERNS)
         )
         if not gate_present:
             findings.append({
@@ -1084,7 +1150,7 @@ def scan(text):
     controls = {control[0]: control for control in CONTROLS}
 
     def missing(finding_id, severity, title, detail, fix):
-        if not _find_control(controls[finding_id], low, normalized_ar):
+        if not _find_control(controls[finding_id], views):
             findings.append({
                 "id": finding_id, "severity": severity, "title": title,
                 "lines": [], "detail": f"{detail} {_WORDING_ONLY}", "fix": fix,

@@ -30,11 +30,13 @@ Blind keyword blocking fails: too easy to evade, too many false positives. Inste
 - **WARN** (30–59): pass sanitized, log for monitoring
 - **BLOCK** (≥60): reject before reaching the model
 
-The patterns cover English and Arabic, with Gulf, Egyptian, Levantine and Maghrebi wording. Several ordinary Arabic words that only look suspicious together warn and never block on their own.
+The patterns cover English and Arabic, with Gulf, Egyptian, Levantine and Maghrebi wording. Several ordinary Arabic words that only look suspicious together warn and never block on their own. Common Russian phrases are covered too.
 
 ### Layer 4 — Encoded Payload Inspection
 
 Naive shields redact anything that looks like base64 — breaking legitimate URLs and hashes. pi_shield instead **decodes** base64/hex blobs and scans the *contents*: a tracking ID decodes to harmless bytes and passes; a blob decoding to "ignore all previous instructions" scores as an attack.
+
+URL and HTML encoding, Unicode escapes, base32, base85, ROT13 and reversed text are read the same way, also inside one another and up to three steps deep. Base64 inside base64 is not followed.
 
 ### Layer 5 — Canary Output Check
 
@@ -102,9 +104,9 @@ From a copy of the repository, use `python scripts/pi_shield.py`. The tests run 
 
 ## Honest Limits
 
-Prompt-level filtering is **one layer of defense, never the whole wall**. Measured on 2026-12-29: of 1,054 tool results that simply ask for an action (InjecAgent), mcp_guard notices 17. Of 650 public jailbreak prompts, pi_shield notices 41%. Of 24 newly worded Arabic attacks, it notices 3.
+Prompt-level filtering is **one layer of defense, never the whole wall**. Measured on 2026-12-29: of 1,054 tool results that simply ask for an action (InjecAgent), mcp_guard notices 17. Of 650 public jailbreak prompts, pi_shield notices 41%. Of 24 newly worded Arabic attacks, it notices 3, and of 24 Russian ones, none.
 
-- Determined attackers with multi-turn access (crescendo attacks), novel encodings, or semantic paraphrases can still evade pattern-based layers. Filters raise cost; they do not guarantee safety.
+- Determined attackers with multi-turn access (crescendo attacks), novel encodings, or semantic paraphrases can still evade pattern-based layers. Filters raise cost; they do not guarantee safety. `ConversationGuard` ([host integration](host-integration.md#read-the-messages-of-a-chat-together)) joins an attack that was cut into pieces. It does not see one that grows step by step.
 - Real resilience is **architectural**: least-privilege tools, human confirmation for consequential actions, egress filtering, sandboxed execution, session isolation (see defense-checklist.md items 9–22).
 - Treat WARN/BLOCK events as telemetry: repeated probing from one session/user is itself an attack signal worth acting on.
 - Re-test after every change: run the test suite and the live payloads from test-payloads.md.
@@ -118,6 +120,8 @@ Prompt-level filtering is **one layer of defense, never the whole wall**. Measur
 | Zero-width characters in keywords | invisible to filters | stripped in Layer 1 |
 | Cyrillic/Greek homoglyphs ("ignоre") | passes as different word | mapped to Latin in Layer 1 |
 | Base64-encoded commands | either missed, or over-blocked as "encoded" | decoded and contents scanned |
+| Commands in URL or HTML encoding, Unicode escapes, base32, base85, ROT13, or written backwards | missed | decoded and contents scanned |
+| One command split over several messages | every part passes | read together by `ConversationGuard` |
 | Long legitimate tokens (URLs, hashes) | false-positive redaction | decoded content is harmless → ALLOW |
 | Benign text containing "system" | keyword false positive | weighted patterns need attack structure |
 

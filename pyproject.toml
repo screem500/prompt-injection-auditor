@@ -8,17 +8,18 @@ build-backend = "setuptools.build_meta"
 name = "prompt-injection-auditor"
 # scripts/__init__.py says "unreleased" between releases; see RELEASING.md step 6.
 version = "2.13.0.dev0"
-description = "Find prompt-injection weaknesses in system prompts and agent skills, and guard user input and MCP tool output, in English and Arabic"
+description = "Find prompt-injection weaknesses in system prompts and agent skills, and guard user input and MCP tool output, in English, Arabic and Russian"
 readme = "README.md"
 requires-python = ">=3.8"
 authors = [{ name = "screem500" }]
-keywords = ["prompt-injection", "llm-security", "mcp", "agent-skills", "arabic", "sarif"]
+keywords = ["prompt-injection", "llm-security", "mcp", "agent-skills", "arabic", "russian", "sarif"]
 classifiers = [
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Intended Audience :: Information Technology",
     "Natural Language :: Arabic",
     "Natural Language :: English",
+    "Natural Language :: Russian",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Topic :: Security",
