@@ -1,0 +1,51 @@
+name: Prompt Injection Auditor
+description: Scan agent instruction files (SKILL.md, AGENTS.md, CLAUDE.md, system prompts) for prompt-injection weaknesses
+author: screem500
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  path:
+    description: Files or folders to scan, one per line
+    default: "."
+  fail-on:
+    description: "Lowest severity that fails the step: critical, high, medium, low or never"
+    default: critical
+  ignore:
+    description: Rule IDs to leave out, separated by commas; * is a wildcard
+    default: ""
+  sarif-file:
+    description: Also write a SARIF report to this path, for github/codeql-action/upload-sarif
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - id: python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+        # Leave the Python that the rest of the job uses alone.
+        update-environment: false
+
+    - name: Scan
+      shell: bash
+      # Inputs travel through the environment. Written into the script they
+      # would be shell code.
+      env:
+        PIA_PYTHON: ${{ steps.python.outputs.python-path }}
+        PIA_HOME: ${{ github.action_path }}
+        PIA_PATHS: ${{ inputs.path }}
+        PIA_FAIL_ON: ${{ inputs.fail-on }}
+        PIA_IGNORE: ${{ inputs.ignore }}
+        PIA_SARIF: ${{ inputs.sarif-file }}
+      run: |
+        options=(--fail-on "$PIA_FAIL_ON")
+        if [ -n "$PIA_IGNORE" ]; then options+=(--ignore "$PIA_IGNORE"); fi
+        if [ -n "$PIA_SARIF" ]; then options+=(--sarif "$PIA_SARIF"); fi
+        targets=()
+        while IFS= read -r line; do
+          if [ -n "$line" ]; then targets+=("$line"); fi
+        done <<< "$PIA_PATHS"
+        "$PIA_PYTHON" "$PIA_HOME/scripts/pi_scan.py" "${options[@]}" -- "${targets[@]}"

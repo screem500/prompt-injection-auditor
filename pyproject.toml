@@ -1,0 +1,41 @@
+# No runtime dependencies. The package is the scripts/ folder under an import
+# name of its own, so every file stays where the documentation says it is.
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prompt-injection-auditor"
+# scripts/__init__.py says "unreleased" between releases; see RELEASING.md step 6.
+version = "2.13.0.dev0"
+description = "Find prompt-injection weaknesses in system prompts and agent skills, and guard user input and MCP tool output, in English and Arabic"
+readme = "README.md"
+requires-python = ">=3.8"
+authors = [{ name = "screem500" }]
+keywords = ["prompt-injection", "llm-security", "mcp", "agent-skills", "arabic", "sarif"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Natural Language :: Arabic",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/screem500/prompt-injection-auditor"
+Changelog = "https://github.com/screem500/prompt-injection-auditor/blob/main/CHANGELOG.md"
+Issues = "https://github.com/screem500/prompt-injection-auditor/issues"
+
+[project.scripts]
+pi-scan = "prompt_injection_auditor.pi_scan:main"
+pi-shield = "prompt_injection_auditor.pi_shield:_main"
+mcp-guard = "prompt_injection_auditor.mcp_guard:_main"
+skill-lint = "prompt_injection_auditor.skill_lint:main"
+
+[tool.setuptools]
+packages = ["prompt_injection_auditor"]
+package-dir = { prompt_injection_auditor = "scripts" }

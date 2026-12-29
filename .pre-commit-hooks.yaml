@@ -1,0 +1,6 @@
+- id: pi-scan
+  name: Prompt-injection scan of agent instruction files
+  description: Reports leaked keys, risky capabilities and missing defenses in SKILL.md, AGENTS.md, CLAUDE.md and similar files
+  entry: pi-scan
+  language: python
+  files: (?i)(^|/)(skill|agents|agent|claude|gemini|copilot-instructions)\.md$|(^|/)\.(cursorrules|windsurfrules|clinerules)$|\.(mdc|agent\.md|prompt\.md|instructions\.md)$
