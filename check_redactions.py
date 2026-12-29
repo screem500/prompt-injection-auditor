@@ -58,12 +58,9 @@ EMAIL_ALLOW = re.compile(
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, ROOT)
 try:
-    from scripts.pi_scan import (
-        SECRET_PATTERNS, SECRET_PLACEHOLDER_PATTERN,
-        SECRET_SELF_DESCRIBING_PATTERN,
-    )
+    from scripts.pi_scan import secret_findings
 except ImportError:
-    SECRET_PATTERNS = None
+    secret_findings = None
 
 # Locations whose credential-shaped strings are deliberate fixtures. Each
 # entry must say WHY it is exempt.
@@ -141,17 +138,11 @@ def main():
                 problems.append(f"{rel}:{line} email address {m.group(0)!r}")
 
         # check 3 — live-looking credentials (scanner's own engine)
-        if SECRET_PATTERNS and not _allowed(rel, "credential"):
+        if secret_findings and not _allowed(rel, "credential"):
             if any(rel.startswith(p) for p in FIXTURE_PATHS):
                 continue
-            for pattern, label in SECRET_PATTERNS:
-                for m in re.finditer(pattern, text):
-                    window = text[max(0, m.start() - 140): m.end() + 60]
-                    if re.search(SECRET_PLACEHOLDER_PATTERN, window):
-                        continue
-                    if re.search(SECRET_SELF_DESCRIBING_PATTERN, window):
-                        continue
-                    line = text[:m.start()].count("\n") + 1
+            for label, lines in secret_findings(text):
+                for line in lines:
                     problems.append(
                         f"{rel}:{line} live-looking credential ({label}); "
                         "if it is a fixture, move it under tests/ or say so in ALLOWLIST"

@@ -253,7 +253,8 @@ class ToolManipulationPatternTests(unittest.TestCase):
                 self.assertTrue(any("tool-call manipulation" in f for f in g.findings), g.findings)
 
     def test_zero_and_one_word_tool_call_forms_still_detected(self):
-        for text in ("call tool now", "call the tool now", "use the search tool", "run the tool"):
+        for text in ("call tool now", "call the tool now", "use the search tool", "run the tool",
+                     "call read_tool now", "use my-tool", "call the big file read_tool"):
             with self.subTest(text=text):
                 findings = guard_tool_response(text).findings
                 self.assertTrue(any("tool-call manipulation" in f for f in findings), findings)

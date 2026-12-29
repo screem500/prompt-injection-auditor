@@ -143,7 +143,13 @@ def _is_cjk(char: str) -> bool:
     return 0x3400 <= cp <= 0x4DBF or 0x4E00 <= cp <= 0x9FFF or 0xF900 <= cp <= 0xFAFF
 
 
-def _suspicious_at(line: str, pos: int) -> bool:
+# LRM, RLM and ALM. ALM U+061C sits INSIDE the Arabic block, so the marks are
+# taken out before a line is searched for letters; otherwise every ALM would
+# make itself "legitimate".
+_DIRECTION_MARKS_RE = re.compile("[\u200e\u200f\u061c]")
+
+
+def _suspicious_at(line: str, pos: int, shaped: bool) -> bool:
     """Context-aware check: is the character at line[pos] a hidden control?
 
     Presence-alone detection (pre-v2.6.1) flagged ordinary Persian ZWNJ,
@@ -151,7 +157,8 @@ def _suspicious_at(line: str, pos: int) -> bool:
     characters stay suspicious OUTSIDE their legitimate context: a ZWJ
     splitting a Latin keyword ("ig‍nore") still fires, as does every
     zero-width space, bidi override, tag-block character and other
-    category-Cf format control.
+    category-Cf format control. `shaped` says whether the line holds letters
+    of a script that uses direction marks.
     """
 
     char = line[pos]
@@ -170,11 +177,8 @@ def _suspicious_at(line: str, pos: int) -> bool:
         # Direction marks on a line that contains shaping-script characters
         # are line-level layout (e.g. RLM after punctuation in Arabic prose;
         # ALM U+061C is the Arabic-letter mark of the same family), not
-        # obfuscation — second and third review rounds. The character itself
-        # is excluded from the search: ALM sits INSIDE the Arabic block
-        # (U+061C), so counting it would make every ALM "legitimate".
-        rest = line[:pos] + line[pos + 1:]
-        return not _SHAPING_SCRIPT_RE.search(rest)
+        # obfuscation — second and third review rounds.
+        return not shaped
     if cp in (0xFE0E, 0xFE0F):  # text/emoji presentation selectors
         # Legit after emoji bases (handled above, cp >= 0x2190) and after
         # digits / symbols for keycap and trademark sequences (1️⃣, ™️).
@@ -191,11 +195,12 @@ def _suspicious_at(line: str, pos: int) -> bool:
 def suspicious_unicode_lines(text: str) -> List[int]:
     """Return 1-based source lines containing suspicious invisible controls."""
 
-    return [
-        index
-        for index, line in enumerate(text.splitlines(), start=1)
-        if any(_suspicious_at(line, pos) for pos in range(len(line)))
-    ]
+    found = []
+    for index, line in enumerate(text.splitlines(), start=1):
+        shaped = bool(_SHAPING_SCRIPT_RE.search(_DIRECTION_MARKS_RE.sub("", line)))
+        if any(_suspicious_at(line, pos, shaped) for pos in range(len(line))):
+            found.append(index)
+    return found
 
 
 # --- Terminal control characters (v2.5.0, PI-ANSI-INJECT) --------------------

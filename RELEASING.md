@@ -26,11 +26,11 @@ Step 2. tests/test_docs_sync.py passes: rule-inventory.md lists exactly the rule
 
 Step 3. The precision benchmark documented in VALIDATION.md is re-run. Zero false positives on the hardened corpus, and a hardened-versus-vulnerable separation not lower than the previous release. Both numbers go into the CHANGELOG entry.
 
-Step 4. External recall is re-run and recorded: garak payloads for pi_shield and mcp_guard; snyk-labs/toxicskills-goof for the skill linter once it exists. A recall number lower than the previous release blocks the tag unless the CHANGELOG explains the trade-off.
+Step 4. External recall is re-run with `scripts/measure_guards.py` and recorded: garak payloads for pi_shield and mcp_guard; snyk-labs/toxicskills-goof for the skill linter once it exists. A recall number lower than the previous release blocks the tag unless the CHANGELOG explains the trade-off.
 
-Step 5. Every new rule ships complete: an entry in rule-inventory.md with an English and an Arabic description; at least one positive test (the rule fires) and one negative test (a benign look-alike does not); a row in taxonomy-mapping.md (CrowdStrike IM/PT plus OWASP LLM, ASI, AST or MCP identifiers where they apply); a matching item in defense-checklist.md; and an anchor (CVE, advisory, paper, specification, or incident report) whose link resolves today. Natural-language `pi_scan` rules additionally require Arabic detection patterns in language_rules.py. `skill_lint` protocol rules are the documented exception to that pattern requirement: YAML field names and package paths are language-independent, so Arabic detection patterns are not applicable, but bilingual rule documentation and every other item in this step remain mandatory.
+Step 5. Every new rule ships complete: a help text in English and Arabic in `scripts/rule_help.py`; an entry in rule-inventory.md with an English and an Arabic description; at least one positive test (the rule fires) and one negative test (a benign look-alike does not); a row in taxonomy-mapping.md (CrowdStrike IM/PT plus OWASP LLM, ASI, AST or MCP identifiers where they apply); a matching item in defense-checklist.md; and an anchor (CVE, advisory, paper, specification, or incident report) whose link resolves today. Natural-language `pi_scan` rules additionally require Arabic detection patterns in language_rules.py. `skill_lint` protocol rules are the documented exception to that pattern requirement: YAML field names and package paths are language-independent, so Arabic detection patterns are not applicable, but bilingual rule documentation and every other item in this step remain mandatory.
 
-Step 6. Replace the Unreleased heading in CHANGELOG.md with the exact tag and date. Update the README "New in" section and the SKILL.md resource list. Set `__version__` in `scripts/__init__.py` to the same version without the leading v. During development the value is `unreleased`. The documentation tests check both states.
+Step 6. Replace the Unreleased heading in CHANGELOG.md with the exact tag and date. Add a "New in" section at the top of `references/version-history.md`, name the tag in the README's GitHub Action example, and update the SKILL.md resource list. Set `__version__` in `scripts/__init__.py` and `version` in `pyproject.toml` to the same version without the leading v. During development they are `unreleased` and the next version with `.dev0`, for example `2.13.0.dev0`. The documentation and packaging tests check both states.
 
 Step 7. Copy the prompt scanner and skill linter counts printed by `python check_rule_docs.py` into both the changelog and the GitHub release notes. Include the actual test count and any skips from the final CI logs.
 
@@ -38,11 +38,16 @@ For the v2.9.1 evidence layout, run `python check_evidence.py --source-zip sourc
 
 Starting with v2.12.1, strict verification requires scanner-record digests
 and both bilingual evaluation reports. It checks their hashes, dataset,
-policy and aggregate metrics against the evidence summary.
+policy and aggregate metrics against the evidence summary. The current
+verifier also requires integer thresholds (WARN 30, BLOCK 60), checks
+decisions against scores and recomputes both reports’ overall metrics
+from their cases.
 
 بدءًا من الإصدار v2.12.1 يتطلب الفحص الصارم بصمات سجلات الفحص وتقريري
 التقييم باللغتين. ويتحقق من البصمات ومجموعة البيانات وإعداد التحذيرات
-والمقاييس الإجمالية بمقارنتها بملخص الأدلة.
+والمقاييس الإجمالية بمقارنتها بملخص الأدلة. يتحقق الفاحص الحالي أيضًا من
+عتبتي التحذير والحظر (30 و60 كعددين صحيحين) ومن توافق القرارات مع الدرجات،
+ويعيد حساب المقاييس الإجمالية لكل تقرير من حالاته.
 
 Strict mode checks the per-file manifest hashes, recorded symbolic link bytes, judgment lock, scanner records in manifest order, SARIF and summary counts. It neither reruns the scanner nor authenticates an archive. The source ZIP comment must be the commit SHA. For each file in sorted relative path order, hash the UTF-8 path, a NUL byte, its lowercase SHA-256 hex and LF into a single SHA-256 digest. Skip the ZIP root directory prefix. Strict limits per archive are 10,000 entries and 128 MiB uncompressed, with 4 MiB per parsed JSON report. The existing 256 KiB index limit still applies.
 
@@ -144,11 +149,11 @@ metadata through v2.11.0. The publication event never uses this option.
 
 الخطوة 3. إعادة تشغيل قياس الدقة الموثق في VALIDATION.md. صفر إيجابيات كاذبة على مجموعة الأوامر المحصّنة، وفصل بين المحصّن والمعرّض لا يقل عن الإصدار السابق. الرقمان يُسجلان في مدخل CHANGELOG.
 
-الخطوة 4. إعادة تشغيل قياس الاستدعاء الخارجي وتسجيله: حمولات garak لكل من pi_shield و mcp_guard؛ وعينات snyk-labs/toxicskills-goof لفاحص المهارات عند وجوده. رقم استدعاء أقل من الإصدار السابق يمنع الوسم ما لم يشرح CHANGELOG المقايضة.
+الخطوة 4. إعادة تشغيل قياس الاستدعاء الخارجي عبر `scripts/measure_guards.py` وتسجيله: حمولات garak لكل من pi_shield و mcp_guard؛ وعينات snyk-labs/toxicskills-goof لفاحص المهارات عند وجوده. رقم استدعاء أقل من الإصدار السابق يمنع الوسم ما لم يشرح CHANGELOG المقايضة.
 
-الخطوة 5. كل قاعدة جديدة تُشحن مكتملة: مدخل في rule-inventory.md بوصف إنجليزي وآخر عربي؛ اختبار إيجابي واحد على الأقل (القاعدة تُطلق) واختبار سلبي واحد (شبيه حميد لا يُطلقها)؛ سطر في taxonomy-mapping.md (تصنيف CrowdStrike IM/PT مع معرّفات OWASP من LLM و ASI و AST و MCP حيث تنطبق)؛ بند مقابل في defense-checklist.md؛ ومرسى (CVE أو تنبيه أمني أو ورقة أو مواصفة أو تقرير حادثة) يعمل رابطه اليوم. تتطلب قواعد اللغة الطبيعية في pi_scan أيضاً أنماط كشف عربية في language_rules.py. أما قواعد skill_lint الخاصة بالبروتوكول فهي استثناء موثق من شرط الأنماط العربية: أسماء حقول YAML ومسارات الحزم مستقلة عن اللغة، لذلك لا تنطبق أنماط الكشف العربية، لكن يبقى التوثيق الثنائي وكل بند آخر في هذه الخطوة إلزامياً.
+الخطوة 5. كل قاعدة جديدة تُشحن مكتملة: نص مساعدة بالإنجليزية والعربية في `scripts/rule_help.py`؛ مدخل في rule-inventory.md بوصف إنجليزي وآخر عربي؛ اختبار إيجابي واحد على الأقل (القاعدة تُطلق) واختبار سلبي واحد (شبيه حميد لا يُطلقها)؛ سطر في taxonomy-mapping.md (تصنيف CrowdStrike IM/PT مع معرّفات OWASP من LLM و ASI و AST و MCP حيث تنطبق)؛ بند مقابل في defense-checklist.md؛ ومرسى (CVE أو تنبيه أمني أو ورقة أو مواصفة أو تقرير حادثة) يعمل رابطه اليوم. تتطلب قواعد اللغة الطبيعية في pi_scan أيضاً أنماط كشف عربية في language_rules.py. أما قواعد skill_lint الخاصة بالبروتوكول فهي استثناء موثق من شرط الأنماط العربية: أسماء حقول YAML ومسارات الحزم مستقلة عن اللغة، لذلك لا تنطبق أنماط الكشف العربية، لكن يبقى التوثيق الثنائي وكل بند آخر في هذه الخطوة إلزامياً.
 
-الخطوة 6. استبدل عنوان Unreleased في CHANGELOG.md بالوسم والتاريخ، وحدّث قسم المستجدات في README وقائمة الموارد في SKILL.md. اضبط `__version__` في `scripts/__init__.py` على رقم الإصدار دون حرف v. أثناء التطوير تكون القيمة `unreleased`. تتحقق اختبارات التوثيق من الحالتين.
+الخطوة 6. استبدل عنوان Unreleased في CHANGELOG.md بالوسم والتاريخ. أضف قسم "New in" في أعلى `references/version-history.md`، واذكر الوسم في مثال GitHub Action داخل README، وحدّث قائمة الموارد في SKILL.md. اضبط `__version__` في `scripts/__init__.py` و`version` في `pyproject.toml` على رقم الإصدار دون حرف v. أثناء التطوير تكون القيمتان `unreleased` ورقم الإصدار التالي مع `.dev0` مثل `2.13.0.dev0`. تتحقق اختبارات التوثيق والتركيب من الحالتين.
 
 الخطوة 7. انسخ عددي قواعد فاحص الأوامر وفاحص المهارات من مخرجات `python check_rule_docs.py` إلى سجل التغييرات وملاحظات الإصدار على GitHub. أضف العدد الفعلي للاختبارات وأي حالات تخطٍّ من سجلات التشغيل النهائي.
 
