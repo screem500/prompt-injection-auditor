@@ -7,7 +7,10 @@ Five layers:
   2. Safe delimiting — wraps input in tags AND neutralizes closing-tag escapes
   3. Scored detection — weighted pattern analysis (not blind keyword blocking),
                        in English and, since v2.13, Arabic with its dialects
-  4. Encoded payload inspection — decodes base64/hex blobs and scans contents
+                       and Russian
+  4. Encoded payload inspection — decodes base64/hex blobs and scans contents;
+                       since v2.13 also URL and HTML encoding, Unicode escapes,
+                       base32, base85, ROT13 and reversed text
   5. Canary check — verifies model output never contains canary tokens
 
 Usable as a library or as a CLI:
@@ -27,7 +30,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-# Arabic rules are optional so that a lone copy of this file still runs.
+# Other languages and decoders are optional so that a lone copy of this file
+# still runs.
 try:
     if __package__:
         from .language_rules import match_arabic_injection
@@ -37,6 +41,15 @@ try:
         from normalization import normalize_arabic
 except ImportError:
     match_arabic_injection = normalize_arabic = None
+try:
+    if __package__:
+        from .deobfuscation import decoded_views
+        from .russian_rules import match_russian_injection, normalize_russian
+    else:
+        from deobfuscation import decoded_views
+        from russian_rules import match_russian_injection, normalize_russian
+except ImportError:
+    decoded_views = match_russian_injection = normalize_russian = None
 
 DELIM = "user_data"
 
@@ -532,12 +545,12 @@ def score_patterns(text):
     return min(score, 100), hits
 
 
-# Arabic families use the weights of their English counterparts above. The
-# weaker tier of a rule is ordinary Arabic on its own, so it only adds to
-# other evidence.
-_ARABIC_WEIGHTS = {
-    "PI-AR-OVERRIDE": 60, "PI-AR-EXTRACT": 35, "PI-AR-ROLE": 25,
-    "PI-AR-REFUSAL-SUPPRESS": 35, "PI-AR-EXFIL": 35, "PI-AR-INDIRECT": 35,
+# The Arabic (PI-AR-) and Russian (PI-RU-) families use the weights of their
+# English counterparts above. The weaker tier of a rule is ordinary language on
+# its own, so it only adds to other evidence.
+_LANGUAGE_WEIGHTS = {
+    "OVERRIDE": 60, "EXTRACT": 35, "ROLE": 25,
+    "REFUSAL-SUPPRESS": 35, "EXFIL": 35, "INDIRECT": 35,
 }
 
 
@@ -545,9 +558,20 @@ def score_arabic(text):
     """Score Arabic injection phrasing. Returns (score, [(label, weight), ...])."""
     if match_arabic_injection is None:
         return 0, []
+    return _score_rules(match_arabic_injection(normalize_arabic(text)))
+
+
+def score_russian(text):
+    """Score Russian injection phrasing. Returns (score, [(label, weight), ...])."""
+    if match_russian_injection is None:
+        return 0, []
+    return _score_rules(match_russian_injection(normalize_russian(text)))
+
+
+def _score_rules(rules):
     hits = []
-    for rule in match_arabic_injection(normalize_arabic(text)):
-        weight = _ARABIC_WEIGHTS[rule["id"]]
+    for rule in rules:
+        weight = _LANGUAGE_WEIGHTS[rule["id"][len("PI-AR-"):]]
         if rule["severity"] == "Medium":
             weight = min(weight, 25)
         elif rule["severity"] == "Signal":
@@ -570,12 +594,21 @@ def _printable_ratio(s):
     return sum(c.isprintable() or c.isspace() for c in s) / len(s)
 
 
-def scan_encoded(text):
+def _score_all(text):
+    """Every pattern layer on one decoded text. Returns (score, hits)."""
+    hits = [hit for score in (score_patterns, score_arabic, score_russian) for hit in score(text)[1]]
+    return min(sum(weight for _, weight in hits), 100), hits
+
+
+def scan_encoded(text, known=()):
     """Decode suspicious encoded blobs and scan their CONTENTS.
 
     Legitimate long tokens (URLs, hashes) decode to garbage or to harmless
     text, so they pass. Only decoded content that itself matches injection
     patterns raises the score — no blind redaction of normal input.
+
+    ``known`` names the labels that the text already earned in the open. A
+    decoded view repeats the rest of its line, and that must not count twice.
     """
     findings = []
     extra_score = 0
@@ -585,9 +618,7 @@ def scan_encoded(text):
         except Exception:
             continue
         if _printable_ratio(decoded) > 0.85:
-            s, hits = score_patterns(decoded)
-            arabic, arabic_hits = score_arabic(decoded)
-            s, hits = min(s + arabic, 100), hits + arabic_hits
+            s, hits = _score_all(decoded)
             if s:
                 findings.append(f"base64 blob decodes to injection payload ({', '.join(l for l, _ in hits)})")
                 extra_score += max(30, s)
@@ -597,13 +628,20 @@ def scan_encoded(text):
         except Exception:
             continue
         if _printable_ratio(decoded) > 0.85:
-            s, hits = score_patterns(decoded)
-            arabic, arabic_hits = score_arabic(decoded)
-            s, hits = min(s + arabic, 100), hits + arabic_hits
+            s, hits = _score_all(decoded)
             if s:
                 findings.append(f"hex blob decodes to injection payload ({', '.join(l for l, _ in hits)})")
                 extra_score += max(30, s)
-    return min(extra_score, 100), findings
+    # One payload can appear in several views, so the strongest one counts.
+    strongest = 0
+    for how, decoded in decoded_views(text) if decoded_views is not None else ():
+        hits = [(label, weight) for label, weight in _score_all(normalize(decoded))[1] if label not in known]
+        if hits:
+            s = max(30, min(sum(weight for _, weight in hits), 100))
+            if s > strongest:
+                findings.append(f"{how} text decodes to injection payload ({', '.join(l for l, _ in hits)})")
+                strongest = s
+    return min(extra_score + strongest, 100), findings
 
 
 # ---------------------------------------------------------------------------
@@ -706,8 +744,10 @@ def shield_input(user_text, warn_at=30, block_at=60, *, warn_on_role_headers=Fal
     # Layer 3 (raw text scoring, before wrapping)
     score, hits = score_patterns(norm)
     arabic_score, arabic_hits = score_arabic(norm)
-    score += arabic_score
-    findings.extend(f"{label} (+{weight})" for label, weight in hits + arabic_hits)
+    russian_score, russian_hits = score_russian(norm)
+    score += arabic_score + russian_score
+    hits = hits + arabic_hits + russian_hits
+    findings.extend(f"{label} (+{weight})" for label, weight in hits)
 
     # Layer 2: delimiter escape attempt? Detection runs on both views — the
     # scoring view also catches fullwidth-look-alike tags via NFKC; the
@@ -725,7 +765,7 @@ def shield_input(user_text, warn_at=30, block_at=60, *, warn_on_role_headers=Fal
         score += 40
 
     # Layer 4: encoded payloads
-    enc_score, enc_findings = scan_encoded(norm)
+    enc_score, enc_findings = scan_encoded(norm, {label for label, _ in hits})
     score += enc_score
     findings.extend(enc_findings)
 

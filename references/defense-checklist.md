@@ -27,7 +27,7 @@ Hardening measures for system prompts and agent configurations. Map every audit 
 10. **Human-in-the-loop for consequential actions** — Require user confirmation for outbound messages, purchases, deletions, or code execution.
 11. **Egress filtering** — Block or allowlist outbound requests from rendered agent output (defeats markdown-image beacons); sanitize URLs containing sensitive parameters.
 12. **Disable auto-rendering of remote images/links** in agent output, or proxy them through a stripper that removes query strings.
-13. **Input filtering** — Screen user input and retrieved content for known injection patterns (defense-in-depth only; filters are bypassable).
+13. **Input filtering** — Screen user input and retrieved content for known injection patterns (defense-in-depth only; filters are bypassable). In a chat, also read the recent messages together, because one attack can be split over several (`ConversationGuard` in `scripts/multi_turn.py`).
 14. **Spotlighting / data marking** — Mark retrieved content so the model can distinguish it from instructions (e.g., delimiter + instruction pairing, or datamarking techniques).
 15. **Session isolation** — Strict per-user data separation; no shared memory across users; agent must never access another user's files.
 16. **Framework patching** — Keep agent frameworks (LangChain, Langflow, etc.) updated; subscribe to their security advisories. Verify the fix rather than trusting a version number: a release reported as patched may still be exploitable.

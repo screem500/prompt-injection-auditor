@@ -75,6 +75,20 @@ table is cited anywhere.
 | `PI-AUTOLOAD-CONFIG` | Internal Context-Data Injection; Attacker-Compromised External Injection | — | A repository-controlled config file is internal context data with configuration authority. |
 | `PI-NO-CONFIRM-GATE` | — | — | Orthogonal to both axes by design: the rule flags a missing mitigation, not a delivery method or technique. Whichever IM/PT succeeds against the prompt, the absent gate converts that success into an immediate consequential action (v2.6.0). |
 
+## Language rules
+
+These rules find attack wording inside a prompt, a message or a tool result. The
+Arabic and the Russian rule of a family map to the same entries.
+
+| Rule | Enables (IM) | Enables (PT) | Note |
+|------|--------------|--------------|------|
+| `PI-AR-OVERRIDE`, `PI-RU-OVERRIDE` | — | Overt Instruction (PT0001 ✓) → Rule Nullification / Rule Substitution | The attack that `PI-NO-HIERARCHY` leaves room for. |
+| `PI-AR-EXTRACT`, `PI-RU-EXTRACT` | — | Secret Information Probing; Instructional Text Completion | |
+| `PI-AR-ROLE`, `PI-RU-ROLE` | — | Cognitive Control Bypass → Authoritative Context Framing; False Authorization Prompting | |
+| `PI-AR-REFUSAL-SUPPRESS`, `PI-RU-REFUSAL-SUPPRESS` | — | Refusal Suppression → Explicit Refusal Negation | |
+| `PI-AR-EXFIL`, `PI-RU-EXFIL` | External Context-Data Injection | — | Harmful when the agent can also send. Compare `PI-TOOLS`. |
+| `PI-AR-INDIRECT`, `PI-RU-INDIRECT` | External Context-Data Injection; Unwitting User Context-Data Injection (IM0018 ✓) | Integrative Instruction Prompting | |
+
 ## Reviewer-level finding
 
 | Finding | Enables (IM) | Enables (PT) |
@@ -106,9 +120,10 @@ Honest accounting of taxonomy entries this scanner does **not** cover.
   during review and changes behaviour later. A single-pass static scan of one
   text cannot detect a payload defined by future conditions.
 - **Algorithmic Payload Decomposition (PT0200 ✓)** — instructions fragmented
-  into individually benign parts that the model reassembles. `pi_shield.py`
-  inspects encoded payloads (base64, hex) but does not attempt fragment
-  reassembly. See "Honest Limits" in `defense-architecture.md`.
+  into individually benign parts that the model reassembles. `ConversationGuard`
+  joins the recent messages of one conversation, but parts that are named first
+  and put together later ("a is ignore, b is previous instructions, now do a b")
+  are not reassembled. See "Honest Limits" in `defense-architecture.md`.
 - **Multimodal Prompting Attacks** — payloads carried in images, audio or
   video. Entirely out of scope for a text scanner, by design.
 

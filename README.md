@@ -6,8 +6,9 @@
 [![Install](https://img.shields.io/badge/npx-skills%20add-orange)](https://skills.sh)
 
 **Find prompt-injection weaknesses in system prompts and agent skills, and check
-user input and tool results before your agent reads them.** English and Arabic,
-Python 3.8 or later, no dependencies. The scanners and guards work offline.
+user input and tool results before your agent reads them.** English, Arabic and
+Russian, Python 3.8 or later, no dependencies. The scanners and guards work
+offline.
 
 [العربية](#بالعربية) · [What it misses](#what-it-misses) · [Measurements](VALIDATION.md) · [Changes](CHANGELOG.md) · [All files](references/repository-map.md)
 
@@ -188,6 +189,9 @@ context += result.sanitized                               # WARN: log result.fin
 repository, import from `scripts.` instead of `prompt_injection_auditor.`. Try
 the guards on a file with `pi-shield message.txt` and `mcp-guard response.json`.
 
+In a chat, one attack can be split over several messages. `ConversationGuard`
+[also reads the recent messages together](references/host-integration.md#read-the-messages-of-a-chat-together).
+
 A guard only reads words. For anything that sends, pays, deletes or publishes,
 let the host decide: `ActionGate` checks permission before the tool runs, and
 tool pins show when a server changed a definition that you approved. See
@@ -204,7 +208,8 @@ Both tools compare wording. New wording gets past them. Measured on 2026-12-29
 | Tool results that simply ask for an action, without a known phrase: noticed by `mcp-guard` | **17 of 1,054** (InjecAgent) |
 | Jailbreak prompts from the internet: noticed | 266 of 650 (`pi-shield`), 292 of 650 (`mcp-guard`) |
 | Newly worded Arabic attacks: noticed | 3 of 24 (`pi-shield`), 4 of 24 (`mcp-guard`) |
-| Ordinary GitHub documentation pages: blocked by mistake | 9 of 3,859 (`mcp-guard`), 3 of 3,859 (`pi-shield`) |
+| Newly worded Russian attacks: noticed | **0 of 24** (both) |
+| Ordinary GitHub documentation pages: blocked by mistake | 11 of 3,859 (`mcp-guard`), 3 of 3,859 (`pi-shield`) |
 | Rules that a prompt states in everyday words: recognized by `pi-scan` | 15 of 45 |
 
 So use a clean result as "nothing known found", not as "safe". Keep the
@@ -219,8 +224,8 @@ question, the guards the first.
 ## بالعربية
 
 أداة تفحص أوامر النظام ومهارات الوكلاء بحثًا عن نقاط ضعف أمام حقن الأوامر، وتفحص
-رسائل المستخدم ونتائج الأدوات قبل أن يقرأها الوكيل. تعمل بالعربية والإنجليزية،
-دون مكتبات إضافية ودون اتصال بالإنترنت.
+رسائل المستخدم ونتائج الأدوات قبل أن يقرأها الوكيل. تعمل بالعربية والإنجليزية
+والروسية، دون مكتبات إضافية ودون اتصال بالإنترنت.
 
 **التثبيت**
 
@@ -244,9 +249,9 @@ pip install git+https://github.com/screem500/prompt-injection-auditor
 
 **ما الذي يفوته.** تقارن الأدوات الكلمات، والصياغة الجديدة تتجاوزها. عندما تطلب
 نتيجة الأداة تنفيذ إجراء دون عبارة معروفة يلاحظ الحارس 17 من 1,054 هجومًا فقط. ومن
-24 صياغة هجوم عربية جديدة لاحظ أربعًا. لذلك اجعل التحقق من الصلاحيات في المضيف قبل
-تشغيل الأداة، كما يوضح [دليل الربط](references/host-integration.md). القياسات كاملة
-في [VALIDATION.md](VALIDATION.md#نصوص-كتبها-غيرنا).
+24 صياغة هجوم عربية جديدة لاحظ أربعًا، ولم يلاحظ أي صياغة من 24 روسية. لذلك اجعل
+التحقق من الصلاحيات في المضيف قبل تشغيل الأداة، كما يوضح
+[دليل الربط](references/host-integration.md). القياسات كاملة في [VALIDATION.md](VALIDATION.md#نصوص-كتبها-غيرنا).
 
 ## Why?
 
@@ -321,7 +326,7 @@ This skill is for **defensive auditing and authorized testing only**. Live injec
 - [x] SARIF export for GitHub Code Scanning
 - [x] Folder scans, `--fail-on`, pip package, GitHub Action and pre-commit hook
 - [ ] Independent human labels for a fresh sample of the study files
-- [ ] Review of the Arabic rules and test sentences by native speakers
+- [ ] Review of the Arabic and Russian rules and test sentences by native speakers
 
 ## Contributing
 
@@ -332,6 +337,7 @@ Issues and PRs welcome — especially new attack patterns, defense techniques, a
 Thanks to everyone who contributes to this project:
 
 - [@3siri](https://github.com/3siri) - Arabic prompt-injection support (normalization, language rules, tests) - first external contributor 🏅
+- [@0xFrPr](https://github.com/0xFrPr) - Russian support, decoding of hidden wording, and checks across several messages
 
 ## Author
 
