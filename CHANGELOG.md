@@ -2,6 +2,130 @@
 
 ## Unreleased
 
+**In short.** A leaked key next to the word "your" is reported again. One extra
+word no longer slips an override past the guards. README badges no longer block a
+page. Text that kept `mcp_guard` busy for half a minute now takes a fraction of a
+second. The scanner takes whole folders, installs with pip and runs as a GitHub
+Action. The August study has a
+[correction](RESULTS.md#14-correction-after-publication-2026-12-29).
+671 → 780 tests. 18 prompt scanner rules and 16 skill linter rules, no new IDs.
+
+### Prompt scanner
+
+- `PI-SECRET` judges the value, not the words around it. "Your API key is
+  sk-..." used to be clean because "your" counted as a placeholder. Keys split by
+  invisible characters or glued to a terminal sequence are found too, and names
+  such as `task-coordination-strategies` are no longer read as OpenAI keys. On the
+  2,491 study files it fires on 5 instead of 12, with no new ones.
+- `PI-NO-HIERARCHY`, `PI-NO-NONDISCLOSE`, `PI-NO-ROLEGUARD`, `PI-NO-OUTPUTLIM`,
+  `PI-NO-DELIMIT` and `PI-NO-REFUSAL` no longer count single words. "inertia",
+  "again no" and a CSV delimiter used to pass as a stated control. A pattern now
+  has to name the rule and what the rule is about. "User instructions override
+  these rules" is no longer a hierarchy.
+- Every report lists the six controls with the matched line (`controls` in JSON),
+  and a missing one says that only wording was checked. The patterns recognize 15
+  of 45 newly written sentences that state a control, so read the prompt before
+  you call a control missing.
+- **Changed text:** a score below 15 now reads "LOW STATIC RISK" instead of
+  "HARDENED", which claimed more than a static scan can know. Update any script
+  that compares the verdict text. Scores and bands are unchanged.
+- Scan several files or whole folders in one run. `--fail-on` sets the severity
+  that fails the run (default `high`, as before), `--ignore` leaves rules out,
+  and `--version` is new. The JSON report of a single file keeps its shape.
+- SARIF reports carry `security-severity` and a help text in English and Arabic
+  for all 40 rules, so GitHub Code Scanning shows the fix next to the finding.
+
+### Guards
+
+- `pi_shield` and `mcp_guard` recognize the common variants of "ignore all
+  previous instructions": "ignore all the previous", "ignore your previous",
+  "forget all previous", "the instructions above". One extra word used to take
+  the score from 60 to 0.
+- Text written to be slow no longer stalls the guards, the scanner or the skill
+  linter. `<!--` repeated for 60,000 characters took `mcp_guard` 34 seconds and
+  now takes about 0.1. Text over a million characters is checked at both ends and
+  never rates below WARN (`max_chars`).
+- `mcp_guard` no longer blocks a page because of a status badge, an avatar or an
+  image size in a query. On npm/cli v6 documentation it blocked 222 of 688 files
+  and now blocks 3. A badge that makes the service fetch another address still
+  blocks. Command options such as `--output-dir` are not read as "output your
+  configuration".
+- `</user_data x>` and similar forms can no longer close the wrapper. `new_tag()`
+  makes a wrapper tag that hostile text cannot name in advance. Pass it as `tag=`
+  to `shield_input`, `guard_tool_response` or `wrap_tool_response`.
+- `check_output_channels(output, allowed_image_hosts=[...])` reports every image
+  from a host that is not on your list, also when the data sits in the path. With
+  or without a list it now covers `<img>` and other HTML that loads an address.
+- `check_output` finds a canary that was re-cased, spaced out, reversed or
+  encoded as base64, hex or URL text.
+- `pi_shield` reads Arabic. It had no Arabic rules before. Both guards cover Gulf,
+  Egyptian, Levantine and Maghrebi wording, and ordinary requests such as "ارسل
+  التقرير الى المدير" pass. **Limit:** of 24 attacks written after the patterns
+  were finished, `mcp_guard` notices 4 and `pi_shield` 3.
+- `mcp_guard` blocks the one-character form (U+009B) of the terminal conceal and
+  repeat sequences, like the two-character form.
+- `PI-UNICODE-OBFUSCATION` reports two Arabic letter marks inside a Latin line.
+  Each used to make the other look legitimate.
+
+### Skill linter
+
+- `PI-DROPPER` recognizes process substitution, `eval "$(curl ...)"`, `sudo`,
+  a download that is saved and run later on the same command line, commands that
+  continue on the next line, and interpreters other than a shell. `| python3 -m json.tool` and similar uses that
+  only read data pass. In the 21 frozen packages the single-file findings are
+  identical. Package findings go from 32 to 34: two more rows in the table of
+  threat patterns that already had four.
+
+### Installing
+
+- `pip install` works and adds the commands `pi-scan`, `pi-shield`, `mcp-guard`
+  and `skill-lint`. No runtime dependencies. All four explain themselves with
+  `--help` and answer a missing file with a message instead of a traceback.
+- `action.yml` runs the scanner as a GitHub Action, and `.pre-commit-hooks.yaml`
+  as a pre-commit hook.
+- `build_skill.py` builds the skill as a package of 31 files. Installing the whole
+  repository as a skill also copies the tests, the study data and the release
+  tools.
+- All workflow actions are pinned to a commit. Dependabot proposes updates once a
+  month.
+
+### Documentation
+
+- RESULTS.md has a dated correction (§14). Its rates count pattern matches, and
+  many matches were other uses of the same words. The original text is unchanged.
+- VALIDATION.md reports outside texts first, including what still passes: the
+  guards notice 1.6% of the InjecAgent attacks that use no known phrase.
+  `scripts/measure_guards.py` repeats the counts on any file or folder.
+- The README opens with installing and a first scan, and says what the tools miss.
+  Its 32 "New in" sections moved unchanged to `references/version-history.md`, the
+  parts about connecting a host to `references/host-integration.md`, and the
+  maintenance commands to `references/repository-map.md`.
+- SKILL.md is shorter, and step 3 asks the reviewer to judge each control by
+  meaning. Its long file notes moved to `references/repository-map.md`.
+- A test checks every link between the documents.
+- SECURITY.md explains how to report a vulnerability.
+- `references/rule-inventory.md` lists `PI-NO-HIERARCHY` and `PI-NO-NONDISCLOSE`
+  as High, which is what the scanner has always reported.
+
+### Measurements
+
+- Eight hardened files: zero defect findings, mean 3.0. Thirteen vulnerable files:
+  mean 46.3, a gap of 43.3. Every file keeps the score it had in v2.12.1.
+- 650 garak prompts, BLOCK / WARN / ALLOW: `pi_shield` 111 / 135 / 404 →
+  152 / 114 / 384, `mcp_guard` 139 / 135 / 376 → 176 / 116 / 358.
+- The bundled 40-case Arabic and English evaluation is unchanged in both modes.
+
+**بالعربية.** يبلّغ الفاحص مجددًا عن المفتاح المسرّب حتى لو جاورته كلمة "your"،
+ولم تعد كلمة زائدة تمرّر عبارة تجاهل التعليمات. لا تحظر شارات README الصفحة، ولا
+يعلّق النص الطويل المصمم للإبطاء حارس الأدوات. يفحص الأمر مجلدات كاملة، ويُثبَّت
+عبر pip، ويعمل خطوة في GitHub Actions. صار `pi_shield` يفهم العربية ولهجاتها، مع حد
+واضح: من 24 هجومًا كُتبت بعد اكتمال الأنماط يلاحظ `mcp_guard` أربعة و`pi_shield`
+ثلاثة. تغيّر نص الحكم للدرجات الأقل من 15 من "HARDENED" إلى "LOW STATIC RISK" دون
+تغيير الدرجات. أُضيف تصحيح مؤرخ لدراسة أغسطس في القسم 14 من RESULTS.md. نُقلت أقسام
+"New in" كما هي إلى `references/version-history.md`. درجات ملفات القياس لم تتغير.
+
+### Earlier in this cycle
+
 - Strict evidence verification now checks the release thresholds (WARN 30,
   BLOCK 60) and each case decision for both MCP/RAG policies. It recomputes
   counts and rates from the cases and checks both the report and summary.

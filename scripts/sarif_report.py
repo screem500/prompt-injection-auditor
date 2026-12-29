@@ -5,11 +5,19 @@ import os
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
+if __package__:
+    from .rule_help import describe
+else:
+    from rule_help import describe
+
 
 _SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 _SOURCE_BASE = "%SRCROOT%"
 _LEVELS = {"Critical": "error", "High": "error", "Medium": "warning", "Low": "note"}
 _LEVEL_RANK = {"note": 0, "warning": 1, "error": 2}
+# GitHub code scanning sorts by this number: 9.0 and up is critical, 7.0 high,
+# 4.0 medium and below that low.
+_SECURITY_SEVERITY = {"Critical": 9.5, "High": 8.0, "Medium": 5.5, "Low": 3.0}
 
 
 def _source_uri(target_path, source_root):
@@ -48,7 +56,8 @@ def _location(uri, line=None):
     return {"physicalLocation": location}
 
 
-def build_sarif(target_path, findings, *, tool_name="Prompt Injection Auditor", source_root=None):
+def build_sarif(target_path, findings, *, tool_name="Prompt Injection Auditor", source_root=None,
+                version=None):
     """Build a report from trusted rule IDs and titles and their source lines.
 
     Relative artifact URIs use the current directory or an explicit source
@@ -56,45 +65,28 @@ def build_sarif(target_path, findings, *, tool_name="Prompt Injection Auditor", 
     Detailed evidence, excerpts, and recommended fixes are omitted from the
     report, which may be uploaded to a remote code-scanning service.
     """
-    uri = _source_uri(target_path, source_root)
+    return build_sarif_run([(target_path, findings)], tool_name=tool_name,
+                           source_root=source_root, version=version)
+
+
+def build_sarif_run(scans, *, tool_name="Prompt Injection Auditor", source_root=None, version=None):
+    """Build one run from several (target path, findings) pairs."""
     descriptors = {}
     results = []
-
-    for finding in findings:
-        rule_id = finding["id"]
-        title = finding["title"]
-        level = _LEVELS.get(finding["severity"], "note")
-        rule = descriptors.get(rule_id)
-        if rule is None:
-            rule = {
-                "id": rule_id,
-                "name": rule_id,
-                "shortDescription": {"text": title},
-                "defaultConfiguration": {"level": level},
-            }
-            descriptors[rule_id] = rule
-        elif _LEVEL_RANK[level] > _LEVEL_RANK[rule["defaultConfiguration"]["level"]]:
-            rule["defaultConfiguration"]["level"] = level
-
-        lines = sorted({
-            line for line in finding.get("lines", ()) if type(line) is int and line > 0
-        })
-        finding_uri = _finding_uri(uri, finding)
-        result = {
-            "ruleId": rule_id,
-            "level": level,
-            "message": {"text": title.replace("{", "{{").replace("}", "}}")},
-            "locations": [_location(finding_uri, lines[0] if lines else None)],
-        }
-        if len(lines) > 1:
-            result["relatedLocations"] = [_location(finding_uri, line) for line in lines[1:]]
-        results.append(result)
+    for target_path, findings in scans:
+        uri = _source_uri(target_path, source_root)
+        for finding in findings:
+            _describe_rule(descriptors, finding)
+            results.append(_result(uri, finding))
 
     rule_ids = sorted(descriptors)
     rule_indices = {rule_id: index for index, rule_id in enumerate(rule_ids)}
     for result in results:
         result["ruleIndex"] = rule_indices[result["ruleId"]]
     driver = {"name": tool_name, "rules": [descriptors[rule_id] for rule_id in rule_ids]}
+    if version is not None:
+        driver["version"] = version
+        driver["informationUri"] = "https://github.com/screem500/prompt-injection-auditor"
     run = {
         "tool": {"driver": driver},
         "columnKind": "unicodeCodePoints",
@@ -107,6 +99,45 @@ def build_sarif(target_path, findings, *, tool_name="Prompt Injection Auditor", 
         "version": "2.1.0",
         "runs": [run],
     }
+
+
+def _describe_rule(descriptors, finding):
+    """Add the finding's rule, or raise its level when it was seen lower before."""
+    rule_id = finding["id"]
+    level = _LEVELS.get(finding["severity"], "note")
+    score = _SECURITY_SEVERITY.get(finding["severity"], 0.0)
+    rule = descriptors.get(rule_id)
+    if rule is None:
+        rule = {
+            "id": rule_id,
+            "name": rule_id,
+            "shortDescription": {"text": finding["title"]},
+            "defaultConfiguration": {"level": level},
+            "properties": {"tags": ["security", "prompt-injection"], "security-severity": f"{score:.1f}"},
+        }
+        rule.update(describe(rule_id))
+        descriptors[rule_id] = rule
+        return
+    if _LEVEL_RANK[level] > _LEVEL_RANK[rule["defaultConfiguration"]["level"]]:
+        rule["defaultConfiguration"]["level"] = level
+    if score > float(rule["properties"]["security-severity"]):
+        rule["properties"]["security-severity"] = f"{score:.1f}"
+
+
+def _result(uri, finding):
+    lines = sorted({
+        line for line in finding.get("lines", ()) if type(line) is int and line > 0
+    })
+    finding_uri = _finding_uri(uri, finding)
+    result = {
+        "ruleId": finding["id"],
+        "level": _LEVELS.get(finding["severity"], "note"),
+        "message": {"text": finding["title"].replace("{", "{{").replace("}", "}}")},
+        "locations": [_location(finding_uri, lines[0] if lines else None)],
+    }
+    if len(lines) > 1:
+        result["relatedLocations"] = [_location(finding_uri, line) for line in lines[1:]]
+    return result
 
 
 def write_sarif(output_path, target_path, findings, *, tool_name="Prompt Injection Auditor", source_root=None):

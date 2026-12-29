@@ -3,3 +3,6 @@ __pycache__/
 corpus-hardened/
 corpus-vulnerable/
 verify_build/
+dist/
+build/
+*.egg-info/

@@ -1,6 +1,7 @@
 """Shared CLI output checks and per-file atomic UTF-8 report writes."""
 
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -13,6 +14,15 @@ def safe_console():
     if (hasattr(sys.stdout, "reconfigure")
             and getattr(sys.stdout, "errors", None) in ("strict", "surrogateescape")):
         sys.stdout.reconfigure(errors="backslashreplace")
+
+
+def tool_version():
+    """Read __version__ from this folder, also when a script here runs on its own."""
+    try:
+        source = Path(__file__).with_name("__init__.py").read_text(encoding="utf-8")
+        return re.search(r'^__version__ = "([^"]+)"', source, re.MULTILINE).group(1)
+    except (OSError, AttributeError):
+        return "unknown"
 
 
 def _destinations(inputs, reports, corpus=None, extensions=()):

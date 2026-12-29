@@ -105,7 +105,7 @@ def verdict_color(v):
         return "bred"
     if "EXPOSED" in up:
         return "orange"
-    if "HARDENED" in up:
+    if "LOW STATIC RISK" in up:
         return "bgreen"
     return "yellow"
 
