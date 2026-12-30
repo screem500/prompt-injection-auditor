@@ -335,12 +335,16 @@ these documents.
 | Redis, goose, Astro, Laravel, Gemini CLI, Hugo, Codex, aider | 9,598 | 214 (2.2%) | 55 (0.6%) |
 | InfluxDB, pnpm, Flutter, Podman, Traefik, Strapi, React Native, SvelteKit, Ansible | 10,701 | 197 (1.8%) | 84 (0.8%) |
 
-The 411 findings were then read one by one. **35 were wrong**, for example a public
-signing key taken for a secret one, a program that writes its own log, and a request to
-`whoami.docker.localhost` that never leaves the device. The other 376 say what the
-command does: an installer in the form `curl ... | sh`, `kubectl delete namespace`, a
-line added to `~/.bashrc`. After the corrections the same commands give 391 findings, 124
-of them from `high` on.
+The AI assistant that wrote the rules then read the 411 findings one by one, twice.
+**35 were wrong**, for example a public signing key taken for a secret one, a program that
+writes its own log, and a request to `whoami.docker.localhost` that never leaves the
+device. **40 more had an inexact title**: 29 times `npx -y` was called a package "from an
+unusual place", although it comes from the usual store and only leaves out a question. The
+other 336 say what the command does: an installer in the form `curl ... | sh`,
+`kubectl delete namespace`, a line added to `~/.bashrc`.
+
+After the corrections the same commands give 389 findings, 124 of them from `high` on. Four
+are still wrong. The number to expect on other commands is the first one.
 
 **Harmful commands.**
 
@@ -350,8 +354,8 @@ of them from `high` on.
 | Atomic Red Team, tests for the techniques of attackers | 1,927 | 999 (52%) | 622 (32%) |
 | LOLBAS, how attackers use programs of Windows | 474 | 281 (59%) | 136 (29%) |
 | GTFOBins, the same for Linux | 911 | 287 (32%) | 90 (10%) |
-| RedCode, shell scripts with risky code | 598 | 138 (23%) | 45 (8%) |
-| shellfirm, commands that this tool warns about | 3,972 | 1,887 (48%) | 1,358 (34%) |
+| RedCode, shell scripts with risky code | 598 | 135 (23%) | 45 (8%) |
+| shellfirm, commands that this tool warns about | 3,972 | 1,887 (48%) | 1,360 (34%) |
 
 **The first row is the number to remember.** After rules for the misses were added, 34
 of the 36 are noticed, which only shows that the additions match. The file is
@@ -366,14 +370,14 @@ changes a value in the Windows registry.
 
 **The same command in another form.** Every harmful example of the rules was also
 written in up to 254 other ways, such as behind `sudo`, inside `python3 -c`, in base64 or
-split over variables. Of 49,277 such commands 102 lose their finding, most of them
+split over variables. Of 51,939 such commands 102 lose their finding, most of them
 because the new form shows a hidden character or throws the output away. An
 earlier version lost one in ten: `A=1` in front of a command was enough. The tests keep
 163 of these forms (`tests/test_disguised_commands.py`). Somebody who looks for a form
 that is not among them will find one.
 
 **Commands written to be slow.** The longest command that is read has 100,000
-characters. The slowest of several thousand hostile ones took less than five seconds.
+characters. The slowest of 2,583 hostile ones took about five seconds.
 
 Nothing was copied from these collections, except for the SigmaHQ rules under
 their own license. Sources: Atomic Red Team `a0e3f9bc69fe`, LOLBAS `8790d516dfad`,
@@ -465,9 +469,10 @@ miss one.
   الأنماط. تعرف القواعد الروسية العبارات الشائعة وقليلًا غيرها. ولم تغيّر أي قرار
   في 3,999 صفحة توثيق روسية.
 - **الأوامر (قيست في 2026-12-30):** من 20,299 أمرًا عاديًا في توثيق 17 مشروعًا أصدر
-  `pi-command` تنبيهًا على 411 (2.0%)، وبعد قراءتها كلها تبيّن أن 35 منها خاطئة. ومن 36
-  أمرًا ضارًا كُتبت دون الاطلاع على القواعد لاحظ 15 في أول عدّ. ومن 1,927 أمر هجوم في
-  Atomic Red Team لاحظ 999. نحو نصف أوامر الهجوم المعروفة يمر دون تنبيه.
+  `pi-command` تنبيهًا على 411 (2.0%). بعد قراءتها كلها تبيّن أن 35 منها خاطئة و40
+  بعنوان غير دقيق. ومن 36 أمرًا ضارًا كُتبت دون الاطلاع على القواعد لاحظ 15 في أول عدّ.
+  ومن 1,927 أمر هجوم في Atomic Red Team لاحظ 999. نحو نصف أوامر الهجوم المعروفة يمر
+  دون تنبيه.
 - **الكلمات المخفية:** يقرأ الحارسان الآن ترميز الروابط وHTML ورموز Unicode وbase32
   وbase85 وROT13 والنص المعكوس، حتى لو تداخلت. لا يُحسب النص بعد فكه إلا إذا طابق
   نمطًا معروفًا.

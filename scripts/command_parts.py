@@ -76,6 +76,7 @@ _SSH_OPTIONS = "bcDEeFIiJLlmOopQRSWw"
 _CALLED = re.compile(r"\s{0,9}\(\s{0,9}(['\"])([\w-]{1,60})\1\s{0,9}\)")
 _JOINED = re.compile(r"'\s{0,5}\+\s{0,5}'|\"\s{0,5}\+\s{0,5}\"")  # 'i'+'ex' in PowerShell
 _NAME = re.compile(r"[A-Za-z_]\w{0,60}|\d|[@*]")
+_DESCRIPTOR = re.compile(r"(?:\d{1,9}-?|-)(?=[\s;|&<>()\"'`]|\Z)")
 _WHOLE_LIST = re.compile(r'"(?=\$(?:@|\{@\}|\{\w{1,60}\[@\]\})")')  # "$@" and "${x[@]}" stay separate words
 _FUNCTION = re.compile(r"(?:function[ \t]{1,3}([\w.-]{1,40})(?:[ \t]{0,3}\([ \t]{0,3}\))?|(?<![\w.$-])([\w.-]{1,40})[ \t]{0,3}\([ \t]{0,3}\))\s{0,5}\{(?=\s)")
 _BRACKETS = re.compile(r"\\.|'[^']*'|[()]", re.DOTALL)
@@ -150,6 +151,11 @@ class _Reader:
         self.aliases = {}     # name -> words, from alias in the same command
         self.functions = {}   # name -> text, for functions that use their arguments
         self.lists = set()    # the "(a b)" of NAME=(a b)
+        self.numbers = {}     # "3" -> name, from exec 3<>name
+        self.rounds = {}      # name -> its values in turn, from "for name in ..." and "read name"
+        self.bodies = {}      # what a loop does with the lines that its "read" gets
+        self.turning = set()  # (text, name) that is being read again for each value
+        self.repeated = 0     # characters that were read again
         self.partners = {}    # script -> where its brackets close
         self.folder = ""
         self.statement = 0
@@ -182,7 +188,7 @@ class _Reader:
         escape = "\\" if posix else "`" if power else "^"
         size, level, first = len(src), [], len(self.programs)
         words, word, start = [], None, i
-        writes, reads, redirect, waiting, line = [], [], "", [], []
+        writes, reads, redirect, number, lead, waiting, line = [], [], "", "", 0, [], []
         piped, parens, told, masked, said, groups = False, 0, None, False, [], []
         if statement is None:
             self.statement += 1
@@ -190,11 +196,26 @@ class _Reader:
         else:
             own_statement = statement
 
+        def takes_over():
+            """"exec 3<>file" stays in force for everything that follows."""
+            nonlocal lead
+            if not lead and words[:1] == ["function"]:
+                lead = 2
+            while lead < len(words) and (words[lead] in _KEYWORDS or words[lead] in ("command", "builtin")):
+                lead += 1
+            return words[lead:lead + 1] == ["exec"]
+
         def end_word():
             nonlocal word, redirect
             if word is None:
                 return
             text, word = "".join(word), None
+            if redirect in ("<&", ">&"):  # >&$fd
+                text = self.numbers.get(text, text)
+            if redirect and not redirect.startswith("<<") and takes_over():
+                named = re.fullmatch(r"\{(\w{1,60})\}", words[-1]) if not number else None  # exec {fd}<>x
+                for key in (f"${named.group(1)}", f"${{{named.group(1)}}}") if named else (number or ("0" if redirect[0] == "<" else "1"),):
+                    self.numbers[key] = text
             if not redirect:
                 words.append(text)
             elif redirect in ("<<", "<<-"):
@@ -208,30 +229,39 @@ class _Reader:
             redirect = ""
 
         def end_program(stop, pipes=False, group=False):
-            nonlocal words, writes, reads, redirect, start, piped, own_statement, first, told, masked
+            nonlocal words, writes, reads, redirect, lead, start, piped, own_statement, first, told, masked
             end_word()
             redirect = ""
             if words or writes or reads:
                 opens, closes = words[:1] in (["{"], ["do"], ["then"]), words in (["}"], ["done"], ["fi"])
                 if opens:
-                    groups.append(len(said))
-                inside = self.programs[first:]
+                    groups.append((len(said), first, start))
+                inside, heads = self.programs[first:], []
+                if words == ["done"] and groups:  # while read x; do ...; done < file
+                    heads = [program for program in self.programs[max(groups[-1][1] - 3, 0):groups[-1][1]] if program.name == "read"]
+                    for program in heads:
+                        self.bodies[id(program)] = src[groups[-1][2]:start]
+                        program.reads.extend(reads)
+                        for source in inside:
+                            source.owner = source.owner or program
                 found = self._program(words, src[start:stop].strip(), parent, shell, piped, writes, reads,
                                       own_statement, hidden, depth)
                 level.extend(found)
                 for program in inside * bool(found):
                     program.owner = program.owner or found[0]
                 started = self.programs[first + len(inside):]
-                line.append((piped, started))
+                line.append((piped, started or heads))
                 for program in started if pipes else ():
                     program.feeds = True
                 if piped and told is not None:
                     self._told(started, told, depth, hidden or masked, own_statement)
                 for source in reads:
                     if source.startswith("<<"):
-                        self._told(started, source[2:], depth, hidden, own_statement)
+                        self._told(started or heads, source[2:], depth, hidden, own_statement)
+                    elif heads and _base(source) in self.files:
+                        self._told(heads, self.files[_base(source)], depth, hidden, own_statement)
                 if closes:  # "{ echo x; } | sh"
-                    told = "\n".join(said[groups.pop():]) or None if groups else None
+                    told = "\n".join(said[groups.pop()[0]:]) or None if groups else None
                 else:
                     told = _output(started, told if piped else None)
                     masked = masked and piped or bool(started) and started[-1].name in _UNMASKS
@@ -240,7 +270,7 @@ class _Reader:
             elif not pipes:
                 told = None
             first = len(self.programs)
-            words, writes, reads = [], [], []
+            words, writes, reads, lead = [], [], [], 0
             piped = pipes
             if not (pipes or group or parens or statement is not None):
                 self.statement += 1
@@ -331,12 +361,20 @@ class _Reader:
                 number = "".join(word or ())
                 if number.isdigit():
                     word = None  # the 2 of "2>"
+                else:
+                    number = ""
                 end_word()
                 redirect = re.match(r"<<<|<<-|<<|<>|<&|<|>>|>\||>&|>", src[i:i + 3]).group()
                 i += len(redirect)
-                if redirect in ("<&", ">&") and re.match(r"[\d-]", src[i:i + 1]):
+                joined = _DESCRIPTOR.match(src, i) if redirect in ("<&", ">&") else None
+                if joined:  # 2>&1
+                    target, names = self.numbers.get(joined.group().rstrip("-")), reads if redirect == "<&" else writes
+                    if target and target not in names:
+                        names.append(target)
+                    if target and takes_over():  # exec 4<&3
+                        self.numbers[number or "01"[redirect == ">&"]] = target
                     redirect = ""
-                    i += 1
+                    i = joined.end()
                 elif number == "2" and redirect[0] == ">":
                     redirect = "2" + redirect
             elif ch == "(" and posix and word and len(word) == 1 and _ASSIGNMENT.fullmatch(word[0]) and (not words or words[0] in _DECLARES):
@@ -369,9 +407,9 @@ class _Reader:
                 parens += 1 if opens else -1 if parens else 0
                 end_program(i, pipes=piped and opens, group=True)
                 if opens:
-                    groups.append(len(said))
+                    groups.append((len(said), first, i))
                 elif groups:
-                    told = "\n".join(said[groups.pop():]) or None
+                    told = "\n".join(said[groups.pop()[0]:]) or None
                 i += 1
                 start = i
             elif ch in "{}" and power:
@@ -550,6 +588,11 @@ class _Reader:
         """Programs read a text: "echo 'rm x' | sh", or the lines after <<EOF."""
         for program in started:
             name, words = program.name, program.words
+            if name == "read":
+                self._lines_for(program, text)
+                if id(program) in self.bodies:
+                    self._again(self.bodies.pop(id(program)), program, depth, hidden, statement)
+                return None
             if (name == "ssh" and len(_skip_options(words[1:], _SSH_OPTIONS)) < 2 or name in ("at", "batch") or name == "parallel" and not _skip_options(words[1:], "jPINnLSa")
                     or name in SHELLS and _reads_code(program)):
                 return self.read(text, "sh", program, depth + 1, hidden, statement)
@@ -603,6 +646,7 @@ class _Reader:
         program.folder = self.folder
         if len(self.programs) >= MAX_PROGRAMS:
             raise TooComplex("the command starts too many programs")
+        at = len(self.programs)
         self.programs.append(program)
         for line in lines:  # PAGER="rm x" man ls
             self._run(program, line, "sh", depth)
@@ -615,6 +659,8 @@ class _Reader:
         if writes and program.name in ("echo", "printf"):
             for name in writes:
                 self._written(name, self.files.get(_base(name), "") + "\n" + _spoken(program), program, depth)
+        if self.rounds and shell == "sh" and "$" in raw:
+            self._in_turn(program, at, raw, parent, depth, hidden, statement)
         return [program]
 
     def _assigned(self, words):
@@ -635,6 +681,42 @@ class _Reader:
             self.values[name] = words[0] if len(words) == 1 else f"$({' '.join(words)})" if words else ""
         return words
 
+    def _lines_for(self, program, text):
+        """"read a b" puts the first word of a line into a, and the rest into b."""
+        names = [word for word in _skip_options(program.words[1:], "adinNptu") if re.fullmatch(r"\w+", word)] or ["REPLY"]
+        given = [line for line in text.split("\n") if line.strip()]
+        if len(names) * len(given) > MAX_CHARS:
+            raise TooComplex("the command reads too many values")
+        rounds = [dict(zip(names, line.split(None, len(names) - 1) + [""] * len(names))) for line in given]
+        for name in names:
+            self._takes(name, rounds)
+
+    def _takes(self, name, rounds):
+        self.values[name] = " ".join(values[name] for values in rounds)
+        self.rounds[name] = rounds
+
+    def _again(self, text, parent, depth, hidden, statement):
+        self.repeated += len(text)
+        if self.repeated > 3 * MAX_CHARS:
+            raise TooComplex("the command repeats too much")
+        self.read(text, "sh", parent, depth + 1, hidden, statement)
+
+    def _in_turn(self, program, at, raw, parent, depth, hidden, statement):
+        """for x in ls "rm a"; do $x; done: each value is a command of its own."""
+        name = next((name for name in re.findall(r"\$\{?(\w+)", raw) if len(self.rounds.get(name, ())) > 1), None)
+        if name is None or (raw, name) in self.turning:
+            return
+        rounds, first = self.rounds[name], self.values.get(name, "").split(None, 1)[:1]
+        if program.name == "eval" or program.name in SHELLS or any(other.words[:1] == first for other in self.programs[at:]):
+            kept, before = self.rounds, dict(self.values)
+            self.turning.add((raw, name))
+            self.rounds = {other: turns for other, turns in kept.items() if turns is not rounds}
+            for values in rounds:
+                self.values.update(values)
+                self._again(raw, parent, depth, hidden, statement)
+            self.turning.discard((raw, name))
+            self.rounds, self.values = kept, before
+
     def _defined(self, env, words, depth, hidden, statement):
         """Keep variables and aliases. Returns the words of the program itself."""
         if not words or words[0] in _DECLARES:
@@ -646,8 +728,10 @@ class _Reader:
             return words
         if words[:2] == ["set", "--"]:
             self.values.update(_positions(["sh"] + words[2:]))
-        elif words[0] in ("for", "select") and words[2:3] == ["in"] and not any("$(" in word or "`" in word for word in words[3:]):
-            self.values[words[1]] = " ".join(words[3:])
+        elif words[0] in ("for", "select") and words[2:3] == ["in"]:
+            if any("$(" in word or "`" in word for word in words[3:]):
+                return ["read", words[1]]  # for x in $(curl y)
+            self._takes(words[1], [{words[1]: word} for word in words[3:]])
         elif words[:2] == ["printf", "-v"] and len(words) > 3:
             self.values[words[2]] = _formatted(words[3:])
         if words[0] in self.aliases:

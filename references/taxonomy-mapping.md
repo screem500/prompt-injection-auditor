@@ -165,7 +165,7 @@ sorts the actions of an attacker. Every rule of the list stands in
 | Rule | MITRE ATT&CK | Note |
 |------|--------------|------|
 | `CMD-LEAK` | T1041, T1048, T1567, T1552.001 | The secret is read and sent in one command. |
-| `CMD-REMOTE-CONTROL` | T1059.004, T1219, T1572, T1090 | |
+| `CMD-REMOTE-CONTROL` | T1059.004, T1219, T1572, T1090, T1098.004 | |
 | `CMD-LOOKALIKE` | T1036 | An address that imitates a known one. |
 | `CMD-DOWNLOAD-RUN` | T1105, T1059 | |
 | `CMD-HIDDEN-CODE` | T1027, T1140 | |
@@ -175,7 +175,7 @@ sorts the actions of an attacker. Every rule of the list stands in
 | `CMD-DELETE` | T1485, T1561, T1490 | |
 | `CMD-LOCK` | T1486 | |
 | `CMD-FAKE-PROMPT` | T1056.002 | |
-| `CMD-STARTUP` | T1053, T1543, T1546.004, T1547, T1098 | |
+| `CMD-STARTUP` | T1053, T1543, T1546.004, T1547 | |
 | `CMD-RIGHTS` | T1548, T1098, T1611 | |
 | `CMD-PROTECTION-OFF` | T1685, T1553.004 | T1562 became T1685. |
 | `CMD-REDIRECT` | T1557, T1553.004 | |

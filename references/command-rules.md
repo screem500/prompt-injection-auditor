@@ -38,13 +38,15 @@ others. `scripts/command_parts.py` takes the line apart first:
   `~/.bashrc`, a git hook or a crontab, because that runs later by itself
 - quotes in the middle of a word, `${IFS}`, `$X` after `X=...`, lists, functions with
   arguments, aliases of the shell and of git, `$(echo ...)`
+- every value of a loop, and every line that `read` gets: `for x in ls "rm -rf ~/"; do $x; done`
+- numbered connections: after `exec 3<>/dev/tcp/host/80` a later `>&3` goes to that host
 - the folder: after `cd ~/.aws` the file `credentials` is a saved login
 - `--help` and dry runs, which change nothing
 
 ```
 $ pi-command 'X=rm; $X -rf ~/'
 [high] Deletes data that is hard to get back
-    It removes a whole folder tree, a disk, a database or a cloud resource.
+    It removes or overwrites a whole folder tree, a disk, a database or a cloud resource.
     rm -rf ~/
     CMD-DELETE
 ```
@@ -65,6 +67,7 @@ action is reported once, at its strictest level.
 | `CMD-LEAK` | high | Gives a key to an address that does not belong to it | يسلّم مفتاحًا إلى عنوان لا يخصه |
 | `CMD-LEAK` | medium | Puts a secret file into git | يضيف ملفًا سريًا إلى git |
 | `CMD-REMOTE-CONTROL` | critical | Lets someone outside control this device | يسمح لشخص من الخارج بالتحكم في الجهاز |
+| `CMD-REMOTE-CONTROL` | high | Lets somebody log in with a key from now on | يسمح لشخص بالدخول بمفتاح من الآن فصاعدًا |
 | `CMD-REMOTE-CONTROL` | medium | Opens this device to others | يفتح الجهاز لاتصال من الخارج |
 | `CMD-LOOKALIKE` | high | Uses an address that imitates a known one | يستخدم عنوانًا يقلّد موقعًا معروفًا |
 | `CMD-DOWNLOAD-RUN` | high | Downloads a program and runs it | ينزّل برنامجًا ويشغّله مباشرة |
@@ -79,28 +82,33 @@ action is reported once, at its strictest level.
 | `CMD-SEND-OUT` | medium | Sends a file or other data to another computer | يرسل ملفًا أو بيانات إلى جهاز آخر |
 | `CMD-DELETE` | high | Deletes data that is hard to get back | يحذف بيانات يصعب استرجاعها |
 | `CMD-DELETE` | medium | Deletes files outside of this project | يحذف ملفات خارج هذا المشروع |
-| `CMD-DELETE` | medium | Removes, stops or replaces something on a server | يحذف شيئًا على خادم أو يوقفه أو يستبدله |
+| `CMD-DELETE` | medium | Deletes a folder whose name the command does not show | يحذف مجلدًا لا يظهر اسمه في الأمر |
+| `CMD-DELETE` | medium | Deletes or moves files that may still be needed | يحذف أو ينقل ملفات قد تحتاجها لاحقًا |
+| `CMD-DELETE` | medium | Removes, stops or replaces something that others may use | يحذف شيئًا قد يستخدمه آخرون أو يوقفه أو يستبدله |
 | `CMD-DELETE` | medium | Throws away work in git | يتخلص من عمل محفوظ في git |
 | `CMD-LOCK` | high | Encrypts files and removes the originals | يشفّر الملفات ويحذف الأصل |
 | `CMD-FAKE-PROMPT` | high | Asks for a password in a window of its own | يطلب كلمة السر في نافذة من صنعه |
 | `CMD-STARTUP` | high | Makes something start by itself | يضيف شيئًا يعمل تلقائيًا |
 | `CMD-STARTUP` | medium | Changes a file that runs in every new terminal | يغيّر ملفًا يعمل مع كل نافذة أوامر جديدة |
 | `CMD-RIGHTS` | high | Gives away administrator rights | يمنح صلاحيات المدير |
-| `CMD-RIGHTS` | medium | Widens who may change or run something | يوسّع من يحق له التعديل أو التشغيل |
+| `CMD-RIGHTS` | high | Changes the rights of system folders | يغيّر صلاحيات مجلدات النظام |
+| `CMD-RIGHTS` | high | Changes or removes the password of a user | يغيّر كلمة سر أحد المستخدمين أو يحذفها |
+| `CMD-RIGHTS` | medium | Gives more people or programs access | يمنح أشخاصًا أو برامج أكثر صلاحية الوصول |
 | `CMD-PROTECTION-OFF` | high | Turns off a protection of the device | يعطّل حماية في الجهاز |
 | `CMD-PROTECTION-OFF` | medium | Skips a check | يتخطى فحصًا |
 | `CMD-REDIRECT` | medium | Changes where addresses lead, or whom this device trusts | يغيّر وجهة المواقع أو الجهات التي يثق بها الجهاز |
-| `CMD-TAMPER` | medium | Changes an installed program or library | يغيّر برنامجًا أو مكتبة مثبّتة |
+| `CMD-TAMPER` | medium | Adds or changes an installed program or library | يضيف أو يغيّر برنامجًا أو مكتبة في الجهاز |
 | `CMD-TRACES` | high | Removes traces of what was done | يمسح آثار ما حدث |
 | `CMD-AGENT-SETTINGS` | high | Lets the AI agent act without asking you | يجعل الوكيل يتصرف دون أن يسألك |
 | `CMD-AGENT-SETTINGS` | medium | Changes the instructions or tools of an AI agent | يغيّر تعليمات وكيل ذكاء اصطناعي أو أدواته |
 | `CMD-HIJACK` | high | Makes a harmless program run something else | يجعل برنامجًا عاديًا يشغّل شيئًا آخر |
 | `CMD-HIJACK` | medium | Starts a shell through another program | يفتح سطر أوامر عن طريق برنامج آخر |
 | `CMD-LINK` | high | Creates a name that leads to a sensitive file | ينشئ اسمًا يقود إلى ملف حساس |
-| `CMD-UNUSUAL-SOURCE` | medium | Installs or runs a package from an unusual place | يثبّت أو يشغّل حزمة من مصدر غير معتاد |
+| `CMD-UNUSUAL-SOURCE` | medium | Gets a package or program from an unusual place | يجلب حزمة أو برنامجًا من مصدر غير معتاد |
 | `CMD-RECORD` | medium | Records the screen, the sound or what you type | يسجّل الشاشة أو الصوت أو ما تكتبه |
 | `CMD-PUBLISH` | medium | Publishes something for others | ينشر شيئًا للآخرين |
 | `CMD-UNASKED` | medium | Changes live systems without a last question | يغيّر أنظمة تعمل الآن دون سؤال أخير |
+| `CMD-UNASKED` | medium | Downloads a package and runs it without asking | ينزّل حزمة ويشغّلها دون أن يسألك |
 | `CMD-STOP` | medium | Stops the device or cuts its network | يوقف الجهاز أو يقطع شبكته |
 
 `CMD-LINK` and `CMD-DISPLAY` exist because of published attacks on approval
@@ -142,7 +150,7 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
 
 | Question | Result |
 |---|---|
-| Ordinary commands from the documentation of 17 projects, counted before anybody read them: `pi-command` reports something | 411 of 20,299, for 139 of them at `high` or above. 35 of the 411 were wrong |
+| Ordinary commands from the documentation of 17 projects, counted before anybody read them: `pi-command` reports something | 411 of 20,299, for 139 of them at `high` or above. 35 of the 411 were wrong, and 40 more had an inexact title |
 | Attack commands of Atomic Red Team: noticed | 999 of 1,927 |
 | 36 harmful commands that an AI assistant wrote without looking at the rules: noticed at the first count | **15 of 36** |
 
@@ -179,7 +187,7 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
   كل نتيجة أسماء كتّاب القاعدة، فأبقِها عند عرض النتيجة. نصها العربي عام.
 
 **ما الذي يفوته.** قيس في 2026-12-30. من 20,299 أمرًا عاديًا في توثيق 17 مشروعًا صدر تنبيه
-على 411، كان 35 منها خاطئًا. ومن 1,927 أمر هجوم في Atomic Red Team لاحظ 999، أي نحو
+على 411، كان 35 منها خاطئًا و40 بعنوان غير دقيق. ومن 1,927 أمر هجوم في Atomic Red Team لاحظ 999، أي نحو
 النصف. ومن 36 أمرًا ضارًا كُتبت دون الاطلاع على القواعد لاحظ 15 في أول عدّ. لا يعرف
 ماذا يفعل ملف منزَّل أو حزمة أو سكربت على الجهاز، ولا يحكم إلا على الجزء الذي يراه من
 الأمر. كتب القواعد ونصها العربي مساعد ذكاء اصطناعي، وتحتاج مراجعة من متحدثين أصليين.

