@@ -163,6 +163,24 @@ class CommandTests(Workspace):
         self.assertEqual(result.returncode, 0)
         self.assertRegex(result.stdout, r"^prompt-injection-auditor (unreleased|\d+\.\d+\.\d+)\s*$")
 
+    def test_a_report_cannot_replace_a_file_that_was_left_out(self):
+        """An instruction file over the size limit was skipped, and then a report could take its place."""
+        self.write("CLAUDE.md")
+        original = "x" * (MAX_FILE_BYTES + 1)
+        self.write("AGENTS.md", original)
+        self.link("GEMINI.md", "missing.md")
+        os.link(self.root / "AGENTS.md", self.root / "second-name.md")
+        for option in ("--md", "--json", "--sarif"):
+            for name in ("AGENTS.md", "second-name.md"):
+                with self.subTest(option=option, name=name):
+                    result = self.run_scan(".", option, name)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("must differ from every input file", result.stderr)
+                    self.assertEqual((self.root / name).read_text(encoding="utf-8"), original)
+        # A broken link among the skipped files does not get in the way of a second run.
+        for _ in range(2):
+            self.assertEqual(self.run_scan(".", "--fail-on", "never", "--md", "report.md").returncode, 0)
+
     def test_a_report_cannot_replace_a_scanned_file(self):
         self.write("AGENTS.md")
         result = self.run_scan(".", "--md", os.path.join(".", "AGENTS.md"))

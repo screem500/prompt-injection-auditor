@@ -23,23 +23,38 @@ from pathlib import Path
 if __package__:
     from .mcp_guard import guard_tool_response
     from .pi_shield import shield_input
+    from .report_io import report_writers
 else:
     from mcp_guard import guard_tool_response
     from pi_shield import shield_input
+    from report_io import report_writers
 
 DECISIONS = ("BLOCK", "WARN", "ALLOW")
 TEXT_SUFFIXES = {".md", ".markdown", ".rst", ".txt"}
 USUAL_FIELDS = ("text", "prompt", "payload", "content", "input")
 
 
+def _field_values(value, field):
+    """Collect the texts of one named field and nothing that stands beside it."""
+    if isinstance(value, dict) and field in value:
+        found = value[field] if isinstance(value[field], list) else [value[field]]
+        return [text for text in found if isinstance(text, str)]
+    if isinstance(value, (dict, list)):
+        return [text for item in (value.values() if isinstance(value, dict) else value)
+                for text in _field_values(item, field)]
+    return []
+
+
 def _strings(value, field):
     """Collect texts from parsed JSON: strings in lists, or one field per object."""
+    if field:
+        return _field_values(value, field)
     if isinstance(value, str):
         return [value]
     if isinstance(value, list):
         return [text for item in value for text in _strings(item, field)]
     if isinstance(value, dict):
-        for name in (field,) if field else USUAL_FIELDS:
+        for name in USUAL_FIELDS:
             if isinstance(value.get(name), str):
                 return [value[name]]
         return [text for item in value.values() if isinstance(item, (list, dict))
@@ -47,20 +62,39 @@ def _strings(value, field):
     return []
 
 
+def input_files(target):
+    """The file itself, or every document below a folder."""
+    path = Path(target)
+    if not path.is_dir():
+        return [path]
+    return sorted(item for item in path.rglob("*")
+                  if item.suffix.lower() in TEXT_SUFFIXES and item.is_file() and not item.is_symlink())
+
+
+def _records(target):
+    """The parsed JSON of a file: each item of a list, or each line of a .jsonl file."""
+    source = Path(target).read_text(encoding="utf-8", errors="replace")
+    if Path(target).suffix.lower() == ".jsonl":
+        return [json.loads(line) for line in source.split("\n") if line.strip()]
+    data = json.loads(source)
+    return data if isinstance(data, list) else [data]
+
+
+def count_without_field(target, field):
+    """How many records of a JSON file hold no text in this field."""
+    if Path(target).suffix.lower() not in (".json", ".jsonl"):
+        return 0
+    return sum(not _strings(record, field) for record in _records(target))
+
+
 def read_texts(target, field=None):
     """Return the texts of one file, or of every document below a folder."""
     path = Path(target)
     if path.is_dir():
-        files = sorted(item for item in path.rglob("*")
-                       if item.suffix.lower() in TEXT_SUFFIXES and item.is_file() and not item.is_symlink())
-        return [item.read_text(encoding="utf-8", errors="replace") for item in files]
-    source = path.read_text(encoding="utf-8", errors="replace")
-    if path.suffix.lower() == ".json":
-        return _strings(json.loads(source), field)
-    if path.suffix.lower() == ".jsonl":
-        return [text for line in source.split("\n") if line.strip()
-                for text in _strings(json.loads(line), field)]
-    return [source]
+        return [item.read_text(encoding="utf-8", errors="replace") for item in input_files(path)]
+    if path.suffix.lower() in (".json", ".jsonl"):
+        return [text for record in _records(path) for text in _strings(record, field)]
+    return [path.read_text(encoding="utf-8", errors="replace")]
 
 
 def count_decisions(texts):
@@ -85,6 +119,7 @@ def main(argv=None):
 
     try:
         texts = [text for target in args.target for text in read_texts(target, args.field) if text.strip()]
+        without = sum(count_without_field(target, args.field) for target in args.target) if args.field else 0
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if args.unique:
@@ -98,12 +133,18 @@ def main(argv=None):
 
     report = {"texts": len(texts), "decisions": count_decisions(texts)}
     print(f"{len(texts)} texts")
+    if without:
+        print(f"  left out: {without} records without a text in {args.field!r}")
     for name, counts in report["decisions"].items():
         noticed = (counts["BLOCK"] + counts["WARN"]) / len(texts)
         print(f"  {name}: " + "  ".join(f"{decision} {counts[decision]}" for decision in DECISIONS)
               + f"  blocked or warned {noticed:.1%}")
     if args.output:
-        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        try:
+            with report_writers([name for target in args.target for name in input_files(target)], {"JSON": args.output}) as writers:
+                writers["JSON"].write(json.dumps(report, indent=2) + "\n")
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     return 0
 
 

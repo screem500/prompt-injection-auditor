@@ -8,10 +8,10 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import build_skill
-from scripts import __version__
+from scripts import __version__, scan_targets
 from scripts.skill_lint import lint_skill
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,6 +84,24 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(pattern.search(name), name)
         for name in ("README.md", "docs/agents.md.txt", "src/skill.py", "my-agents.md"):
             self.assertFalse(pattern.search(name), name)
+
+
+    def test_pre_commit_hook_and_folder_scan_choose_the_same_files(self):
+        hook = {key: re.compile(value) for key, value in re.findall(r"^  (files|exclude): (.+)$", read(".pre-commit-hooks.yaml"), re.MULTILINE)}
+        pairs = ["/".join(pair) for pair in scan_targets.INSTRUCTION_FOLDER_PAIRS]
+        folders = ["", "src/", "docs/a/", "agents/", "prompt/", ".claude/", ".github/", "rules/", ".github/claude/agents/", *(f"{name}/" for name in scan_targets.SKIPPED_FOLDERS),
+                   *(f"{prefix}{name}/{rest}" for name in [*scan_targets.INSTRUCTION_FOLDERS, *pairs] for prefix in ("", "x/") for rest in ("", "deep/er/"))]
+        names = [*scan_targets.INSTRUCTION_NAMES, *(f"x{suffix}" for suffix in scan_targets.INSTRUCTION_SUFFIXES), *scan_targets.INSTRUCTION_SUFFIXES,
+                 "a.md", "a.txt", "a.py", "readme.md", "my-agents.md", "agents.md.txt", "skillxmd", "prompts.md", "x.agent", "prompt"]
+        chosen = 0
+        for path in sorted(folder + name for folder in folders for name in names):
+            for spelling in (path, path.upper()):
+                parts = PurePosixPath(spelling)
+                wanted = (scan_targets._is_instruction_file(parts, ("home", "project"))
+                          and not scan_targets.SKIPPED_FOLDERS.intersection(part.lower() for part in parts.parts[:-1]))
+                chosen += wanted
+                self.assertEqual(bool(hook["files"].search(spelling)) and not hook["exclude"].search(spelling), wanted, spelling)
+        self.assertGreater(chosen, 1000)
 
 
 class SkillPackageTests(unittest.TestCase):
