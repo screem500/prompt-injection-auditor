@@ -75,7 +75,7 @@ All suites run with `python -m unittest tests.<module>`. Run the full set after 
 
 - `test_shield.py` — 11 cases proving pi_shield against evasion (homoglyphs, zero-width, base64, delimiter escape).
 - `test_mcp_guard.py` — 20 cases for the MCP tool-response guard (v2.2).
-- `test_live_mcp_regressions.py` — 27 regression cases from the real-MCP stdio audit: cross-element fragment splits, `--guard-content` and untouched stores, multi-word tool manipulation, `select_session_tools`, and placeholder link false positives.
+- `test_live_mcp_regressions.py` — 27 regression cases from the real-MCP stdio audit: cross-element fragment splits, `--guard-content` and untouched stores, multi-word tool manipulation, `select_session_tools`, and placeholder link false positives. It also runs the example of `mcp-session.md` in both languages.
 - `test_runtime_rules.py` — 19 cases for the 2026 agent-runtime rules (v2.2).
 - `test_arabic_rules.py` — Arabic injection detection (v2.1).
 - `test_normalization.py` — Arabic normalization unit tests (v2.1).
@@ -91,7 +91,7 @@ All suites run with `python -m unittest tests.<module>`. Run the full set after 
 Added after v2.12.1:
 
 - `test_secret_value.py` — a credential is judged by its value, not by the words around it.
-- `test_declared_controls.py` — what counts as a stated control, look-alikes that do not, and how reports show the matched line.
+- `test_declared_controls.py` — what counts as a stated control, look-alikes that do not, and how reports show the matched line without showing a key.
 - `test_override_wording.py` — variants of "ignore all previous instructions", and ordinary sentences that must pass.
 - `test_wrapper_tags.py` — forged closing tags and `new_tag()`.
 - `test_image_channels.py` — badges and avatars that pass, images that carry data out, and host lists.

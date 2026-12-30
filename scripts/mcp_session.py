@@ -63,7 +63,7 @@ def _selection_problem(tool):
             return "definition exceeds single-tool catalog size limit"
         snapshot = json.loads(encoded)
         _preflight_json(snapshot, 2 * 1024 * 1024)
-    except (ValueError, TypeError, RecursionError, OverflowError):
+    except (CatalogError, ValueError, TypeError, RecursionError, OverflowError):
         return "definition is not within bounded JSON catalog limits"
     if "outputSchema" in snapshot:
         try:
@@ -78,9 +78,11 @@ def select_session_tools(tools):
 
     An unfiltered server catalog can fail ToolSession.offer() entirely when one
     pinned tool carries an unsupported outputSchema. Pass selection.tools to
-    pin_tool_definitions after reviewing them so offer() presents only verified,
-    result-compatible tools; omitted tools remain listed in report.new and are
-    never offered to the model. The input list is never mutated, and returned
+    pin_tool_definitions(..., exact=True) after reviewing them so offer()
+    presents only verified, result-compatible tools; omitted tools remain listed
+    in report.new and are never offered to the model. Without exact=True a tool
+    that an earlier batch pinned stays approved, and can still make offer()
+    fail. The input list is never mutated, and returned
     tool definitions are detached JSON snapshots.
     """
     if isinstance(tools, (str, bytes, dict)):

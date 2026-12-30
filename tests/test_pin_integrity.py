@@ -79,6 +79,37 @@ class PinIntegrity(unittest.TestCase):
         self.assertEqual([item["name"] for item in report.changed], ["read"])
         self.check_unchanged()
 
+    def test_an_exact_batch_ends_older_approvals_of_its_scope_only(self):
+        read, write, other = {"name": "read"}, {"name": "write"}, {"name": "other"}
+        path = self.store.with_name("exact.json")
+        guard.pin_tool_definitions([read, write], path, server="notes")
+        guard.pin_tool_definitions(other, path, server="mail")
+        guard.pin_tool_definitions(other, path)
+        approved = guard._load_pin_store(path)["pins"]["notes/read"]["pinned_at"]
+        self.assertEqual(guard.pin_tool_definitions(read, path, server="notes").removed, [])
+        self.assertEqual(guard.verify_tool_pins([read, write], path, server="notes").unchanged, ["read", "write"])
+        report = guard.pin_tool_definitions([read, {"name": "new"}], path, server="notes", exact=True)
+        self.assertEqual((report.unchanged, report.pinned, report.removed), (["read"], ["new"], ["write"]))
+        self.assertEqual(guard.verify_tool_pins([read, write], path, server="notes").new, ["write"])
+        self.assertEqual(guard._load_pin_store(path)["pins"]["notes/read"]["pinned_at"], approved)
+        self.assertEqual(guard.verify_tool_pins(other, path, server="mail").unchanged, ["other"])
+        self.assertEqual(guard.verify_tool_pins(other, path).unchanged, ["other"])
+        # A changed definition still stops the whole batch.
+        before = path.read_bytes()
+        report = guard.pin_tool_definitions({"name": "read", "description": "updated"}, path, server="notes", exact=True)
+        self.assertEqual(([item["name"] for item in report.changed], report.removed), (["read"], []))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(guard.pin_tool_definitions([], path, server="notes", exact=True).removed, ["read", "new"])
+        self.assertEqual(sorted(guard._load_pin_store(path)["pins"]), ["mail/other", "other"])
+
+    def test_exact_on_the_command_line(self):
+        self.tools.write_text(json.dumps([{"name": "write"}]), encoding="utf-8")
+        result = self.cli("--pin-defs", str(self.tools), "--exact")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"no longer approved: read", result.stdout)
+        self.assertEqual(guard.verify_tool_pins({"name": "write"}, self.store, server="notes").missing, [])
+        self.assertEqual(self.cli("--verify-defs", str(self.tools), "--exact").returncode, 2)
+
     def test_slash_collision_cannot_replace_scoped_entry(self):
         tool = {"name": "notes/read"}
         report = guard.pin_tool_definitions(tool, self.store)

@@ -22,11 +22,15 @@ from scripts.mcp_guard import review_tool_definitions, pin_tool_definitions
 from scripts.mcp_session import select_session_tools
 
 selection = select_session_tools(server_tools)          # detached tools + excluded reasons
-review = review_tool_definitions(selection.tools)       # content review still belongs to the host
-pin_tool_definitions(selection.tools, store_path, server=scope)
+review = review_tool_definitions(selection.tools)       # reads the wording, decides nothing
+if review.blocked:                                      # approve nothing from this server
+    raise ValueError(f"blocked tools: {[item['name'] for item in review.blocked]}")
+pin_tool_definitions(selection.tools, store_path, server=scope, exact=True)
 ```
 
-`selection.tools` holds detached, individually compatible definitions (valid tool name and `inputSchema` object, bounded JSON, supported `outputSchema`). `selection.excluded` lists omitted names and a short `reason` (including duplicate names). Unpinned server tools appear in `offer.report.new` and are never included in `offer.tools`. Non-object entries or non-list inputs raise `ValueError`; review `selection.tools` content before pinning.
+A pin is an approval, so stop at `review.blocked`, and let a person read the tools in `review.warnings`. `exact=True` makes this batch the whole approval for the scope. Without it, a tool that an earlier batch pinned stays approved, even if it is excluded or blocked now, and its unsupported `outputSchema` can still make `offer()` fail. The report lists what lost its approval in `removed`. On the command line the same is `--pin-defs ... --guard-content --exact`.
+
+`selection.tools` holds detached, individually compatible definitions (valid tool name and `inputSchema` object, bounded JSON, supported `outputSchema`). `selection.excluded` lists omitted names and a short `reason` (including duplicate names). Unpinned server tools appear in `offer.report.new` and are never included in `offer.tools`. Non-object entries or non-list inputs raise `ValueError`.
 
 ## Freshness and records
 

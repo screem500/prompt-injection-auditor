@@ -89,6 +89,29 @@ def _is_suspicious_invisible(char: str) -> bool:
     )
 
 
+class _VisibleTable(dict):
+    """For str.translate(): code point -> itself, or None when nobody sees it."""
+
+    def __missing__(self, codepoint):
+        self[codepoint] = None if _is_suspicious_invisible(chr(codepoint)) else codepoint
+        return self[codepoint]
+
+
+_VISIBLE = _VisibleTable()
+
+
+def visible_text(line: str):
+    """Return (text, positions): the line without invisible characters.
+
+    ``positions[i]`` is the place in ``line`` where ``text[i]`` stands, so that
+    whatever is found in the text can also be covered in the line itself.
+    """
+    text = line.translate(_VISIBLE)
+    if len(text) == len(line):
+        return line, range(len(line))
+    return text, [index for index, char in enumerate(line) if _VISIBLE[ord(char)] is not None]
+
+
 def _join_spaced_arabic_letters(match: re.Match) -> str:
     return re.sub(r"[ \t\u00A0]+", "", match.group(0))
 

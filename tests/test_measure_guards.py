@@ -35,6 +35,27 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(read_texts(cases, "Tool Response"), ["r"])
         self.assertEqual(read_texts(self.write("c.jsonl", '{"content": "one"}\n\n{"content": "two"}\n')), ["one", "two"])
 
+    def test_a_named_field_brings_in_nothing_else(self):
+        """A record without the field once gave the texts of its other fields."""
+        records = [{"id": 1, "Tool Response": "one"}, {"id": 2, "tags": [ATTACK, "x"], "meta": {"notes": ["y"]}}, {"id": 3, "Tool Response": None},
+                   {"id": 4, "turns": [{"Tool Response": "two", "note": "z"}]}, {"id": 5, "Tool Response": ["three", 4, "five"]}, "plain"]
+        for name, text in (("a.json", json.dumps(records)), ("a.jsonl", "\n".join(map(json.dumps, records)))):
+            path = self.write(name, text)
+            self.assertEqual(read_texts(path, "Tool Response"), ["one", "two", "three", "five"])
+            self.assertIn("left out: 3 records without a text in 'Tool Response'", self.run_main(path, "--field", "Tool Response")[1])
+        self.assertNotIn("left out", self.run_main(self.write("b.json", json.dumps(records[:1])), "--field", "Tool Response")[1])
+
+    def test_the_counts_cannot_replace_an_input(self):
+        cases = self.write("a.json", json.dumps([ATTACK]))
+        page = self.write("docs/a.md", ATTACK)
+        for target, output in ((cases, cases), (self.root / "docs", page)):
+            before = output.read_bytes()
+            with contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as stopped:
+                self.run_main(target, "--json", output)
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertIn("must differ from every input file", errors.getvalue())
+            self.assertEqual(output.read_bytes(), before)
+
     def test_folder_reads_documents_only(self):
         self.write("docs/a.md", "alpha")
         self.write("docs/deep/b.TXT", "beta")

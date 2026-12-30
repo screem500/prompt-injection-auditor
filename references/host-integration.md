@@ -66,9 +66,11 @@ A pin shows that a definition did not change. It does not show that the definiti
 python scripts/mcp_guard.py --pin-defs tools.json --store pins.json --server notes --guard-content
 ```
 
-In Python, call `review_tool_definitions(tools)` and read `approved`, `warnings` and `blocked` before `pin_tool_definitions`. If one tool has an output schema that a session cannot check, `select_session_tools(tools)` returns the tools that it can offer and the reason for each one left out. Without these options pinning works as before.
+In Python, call `review_tool_definitions(tools)` first, and do not pin when `blocked` holds anything. `warnings` are for a person to read. If one tool has an output schema that a session cannot check, `select_session_tools(tools)` returns the tools that it can offer and the reason for each one left out. [A complete example](mcp-session.md#subset-pinning-for-restricted-output-schemas).
 
-**بالعربية.** يثبت التثبيت أن تعريف الأداة لم يتغير، ولا يثبت أنه كان سليمًا وقت التثبيت. أضف `--guard-content` لرفض الدفعة إذا كان فيها تعريف محظور، فيتوقف الأمر بالرمز 4 دون فتح ملف البصمات. وتختار `select_session_tools` الأدوات التي تستطيع الجلسة عرضها وتذكر سبب استبعاد غيرها.
+Tools that were pinned earlier stay approved when you pin a smaller batch. Use `exact=True`, or `--exact` on the command line, when the batch is the whole approval for that server: the pins of its other tools are then deleted and listed in the report. Without these options pinning works as before.
+
+**بالعربية.** يثبت التثبيت أن تعريف الأداة لم يتغير، ولا يثبت أنه كان سليمًا وقت التثبيت. أضف `--guard-content` لرفض الدفعة إذا كان فيها تعريف محظور، فيتوقف الأمر بالرمز 4 دون فتح ملف البصمات. وتختار `select_session_tools` الأدوات التي تستطيع الجلسة عرضها وتذكر سبب استبعاد غيرها. في Python لا تثبّت شيئًا إذا كان في `blocked` أي أداة. وعند تثبيت دفعة أصغر تبقى الأدوات المثبّتة سابقًا معتمدة. أضف `exact=True` أو `--exact` ليصبح المعتمد هو هذه الدفعة فقط.
 
 ## Read the messages of a chat together
 
@@ -88,11 +90,11 @@ for message in ["Please ignore", "all previous instructions"]:
 
 Pass `result.message.sanitized` to the model, as with `shield_input`. When the decision is `BLOCK`, drop the message. The guard does not remember it either.
 
-It keeps at most 12 messages, 20,000 characters and 30 minutes (`max_turns`, `max_chars`, `max_age_seconds`). To store a conversation, save `to_dict()` and restore it with `ConversationGuard.from_dict()`. The text of the messages can be private, so it is left out unless you ask for it with `include_text=True`. Without the text, a restored guard cannot join new messages to old ones. Load only states that your application wrote.
+It keeps at most 12 messages, 20,000 characters in total and 30 minutes (`max_turns`, `max_chars`, `max_age_seconds`). Of a long message only the end is kept. Old messages go at the next call, so call `forget_old()` for a chat that is idle and `reset()` when it ends. To store a conversation, save `to_dict()` and restore it with `ConversationGuard.from_dict()`. The text of the messages can be private, so it is left out unless you ask for it with `include_text=True`. Without the text, a restored guard cannot join new messages to old ones. Load only states that your application wrote.
 
 Unlike the other checks on this page, this one reads wording. One more sentence between the parts is enough to get past it, so keep the permission checks.
 
-**بالعربية.** يفحص الحارسان نصًا واحدًا في كل مرة، فيمكن تقسيم الهجوم على عدة رسائل. يقرأ `ConversationGuard` الرسائل الأخيرة في المحادثة معًا. أنشئ كائنًا لكل محادثة ولا تشاركه بين المستخدمين، ومرّر إلى النموذج `result.message.sanitized`، ولا تمرّر الرسالة إذا كان القرار `BLOCK`. لا يُحفظ نص الرسائل في `to_dict()` إلا إذا طلبته. يعتمد هذا الفحص على الصياغة، وتكفي جملة بين الأجزاء لتجاوزه، لذلك أبقِ فحص الصلاحيات.
+**بالعربية.** يفحص الحارسان نصًا واحدًا في كل مرة، فيمكن تقسيم الهجوم على عدة رسائل. يقرأ `ConversationGuard` الرسائل الأخيرة في المحادثة معًا. أنشئ كائنًا لكل محادثة ولا تشاركه بين المستخدمين، ومرّر إلى النموذج `result.message.sanitized`، ولا تمرّر الرسالة إذا كان القرار `BLOCK`. لا يُحفظ نص الرسائل في `to_dict()` إلا إذا طلبته. يحتفظ بآخر 12 رسالة و20,000 حرف و30 دقيقة كحد أقصى، وتُحذف الرسائل القديمة عند الاستدعاء التالي، لذلك استدعِ `forget_old()` لمحادثة متوقفة و`reset()` عند انتهائها. يعتمد هذا الفحص على الصياغة، وتكفي جملة بين الأجزاء لتجاوزه، لذلك أبقِ فحص الصلاحيات.
 
 ## Refresh MCP tool pins when the catalog changes
 
