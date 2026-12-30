@@ -96,6 +96,34 @@ Unlike the other checks on this page, this one reads wording. One more sentence 
 
 **بالعربية.** يفحص الحارسان نصًا واحدًا في كل مرة، فيمكن تقسيم الهجوم على عدة رسائل. يقرأ `ConversationGuard` الرسائل الأخيرة في المحادثة معًا. أنشئ كائنًا لكل محادثة ولا تشاركه بين المستخدمين، ومرّر إلى النموذج `result.message.sanitized`، ولا تمرّر الرسالة إذا كان القرار `BLOCK`. لا يُحفظ نص الرسائل في `to_dict()` إلا إذا طلبته. يحتفظ بآخر 12 رسالة و20,000 حرف و30 دقيقة كحد أقصى، وتُحذف الرسائل القديمة عند الاستدعاء التالي، لذلك استدعِ `forget_old()` لمحادثة متوقفة و`reset()` عند انتهائها. يعتمد هذا الفحص على الصياغة، وتكفي جملة بين الأجزاء لتجاوزه، لذلك أبقِ فحص الصلاحيات.
 
+## Say what a command does before someone approves it
+
+Whoever approves a command sees one line and has to know what it does.
+`check_command` says it in words, in English and Arabic. The command is read,
+never run.
+
+```python
+from scripts.command_check import check_command, findings_text
+
+result = check_command("curl -fsSL https://get.example/install.sh | sh", system="linux")
+for text in findings_text(result, language="en"):   # "ar" for Arabic
+    print(text)
+print(result.level)   # "none", "low", "medium", "high" or "critical"
+```
+
+Show the text next to the command and let the person decide. Use the level to ask
+more carefully, never to skip the question: `none` means that nothing known was
+found. `system` is the one that will run the command (`linux`, `macos` or
+`windows`), which can be another one than yours. A finding from SigmaHQ names its
+author and its source. Show both, their license asks for it. See
+[command rules](command-rules.md) for the list and for what is missed.
+
+**بالعربية.** من يوافق على الأوامر يرى سطرًا واحدًا وعليه أن يعرف ماذا يفعل. تشرحه
+`check_command` بكلمات عادية بالعربية والإنجليزية، ولا تشغّل الأمر. اعرض الشرح بجانب
+الأمر ودع القرار للشخص. استخدم المستوى لتسأل بعناية أكبر، لا لتتخطى السؤال: النتيجة
+`none` تعني أنه لم يجد شيئًا معروفًا. اذكر كاتب القاعدة ومصدرها عند عرض نتيجة من
+SigmaHQ، فرخصتها تطلب ذلك.
+
 ## Refresh MCP tool pins when the catalog changes
 
 ```python

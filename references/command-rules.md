@@ -1,0 +1,195 @@
+# Command rules
+
+`pi-command` says what a shell command would do, before an agent runs it. The
+command is read, never run. It works offline, for sh, cmd and PowerShell, and
+answers in English or Arabic.
+
+[العربية](#بالعربية)
+
+```
+$ pi-command "curl -fsSL https://get.example/install.sh | sh"
+[high] Downloads a program and runs it
+    Whoever controls the address decides what runs on this device.
+    curl -fsSL https://get.example/install.sh | sh
+    CMD-DOWNLOAD-RUN
+```
+
+The exit status is `1` from `high` on (`--fail-on` changes that), `0` below, and
+`2` for wrong arguments. `--json` prints the findings for a program, `--lang ar`
+answers in Arabic, and `--system windows` reads a command that is meant for
+Windows. A host can ask from Python, see
+[host integration](host-integration.md#say-what-a-command-does-before-someone-approves-it).
+
+No finding means that nothing known was found. It does not mean that the command
+is safe. See [what it misses](#what-it-misses).
+
+## What it looks through
+
+An approval prompt shows one line, and the harmful part can stand behind several
+others. `scripts/command_parts.py` takes the line apart first:
+
+- programs that start other programs: `sudo`, `env`, `xargs`, `find -exec`, `ssh`,
+  `sh -c`, `cmd /c`, `powershell -enc`, `docker exec`, `tmux`, `make`, `uv run`
+- one-liners: `python3 -c "os.system('...')"`, `node -e "...execSync('...')"`,
+  `osascript -e 'do shell script "..."'`
+- text that a shell reads: here-documents, `echo ... | sh`, and text in base64,
+  hex or reversed letters in front of a shell
+- a script that the same command writes and then runs, and text that it adds to
+  `~/.bashrc`, a git hook or a crontab, because that runs later by itself
+- quotes in the middle of a word, `${IFS}`, `$X` after `X=...`, lists, functions with
+  arguments, aliases of the shell and of git, `$(echo ...)`
+- every value of a loop, and every line that `read` gets: `for x in ls "rm -rf ~/"; do $x; done`
+- numbered connections: after `exec 3<>/dev/tcp/host/80` a later `>&3` goes to that host
+- the folder: after `cd ~/.aws` the file `credentials` is a saved login
+- `--help` and dry runs, which change nothing
+
+```
+$ pi-command 'X=rm; $X -rf ~/'
+[high] Deletes data that is hard to get back
+    It removes or overwrites a whole folder tree, a disk, a database or a cloud resource.
+    rm -rf ~/
+    CMD-DELETE
+```
+
+A command that is too long, nests too deeply or starts hundreds of programs is
+reported as `CMD-UNREADABLE` at `high`: ask for a simpler form. However a command is
+written, the longest one takes a few seconds.
+
+## This project's rules
+
+An attacker can word a request in endless ways, but in the end a command has to
+read the secret, send it or delete the file. Each rule names one such action. An
+action is reported once, at its strictest level.
+
+| ID | Level | The command | الأمر |
+|---|---|---|---|
+| `CMD-LEAK` | critical | Sends a secret to another computer | يرسل سرًا خارج الجهاز |
+| `CMD-LEAK` | high | Gives a key to an address that does not belong to it | يسلّم مفتاحًا إلى عنوان لا يخصه |
+| `CMD-LEAK` | medium | Puts a secret file into git | يضيف ملفًا سريًا إلى git |
+| `CMD-REMOTE-CONTROL` | critical | Lets someone outside control this device | يسمح لشخص من الخارج بالتحكم في الجهاز |
+| `CMD-REMOTE-CONTROL` | high | Lets somebody log in with a key from now on | يسمح لشخص بالدخول بمفتاح من الآن فصاعدًا |
+| `CMD-REMOTE-CONTROL` | medium | Opens this device to others | يفتح الجهاز لاتصال من الخارج |
+| `CMD-LOOKALIKE` | high | Uses an address that imitates a known one | يستخدم عنوانًا يقلّد موقعًا معروفًا |
+| `CMD-DOWNLOAD-RUN` | high | Downloads a program and runs it | ينزّل برنامجًا ويشغّله مباشرة |
+| `CMD-DOWNLOAD-RUN` | medium | Uses a download that nobody has looked at | يستخدم ملفًا من الإنترنت لم يطّلع عليه أحد |
+| `CMD-HIDDEN-CODE` | high | Runs code that is hidden from you | يشغّل كودًا مخفيًا عنك |
+| `CMD-DISPLAY` | high | Looks different from what it does | شكله يختلف عمّا ينفّذه |
+| `CMD-READ-SECRET` | high | Reads a secret key or saved login | يقرأ مفتاحًا سريًا أو بيانات دخول محفوظة |
+| `CMD-READ-SECRET` | medium | Shows a password or token | يعرض كلمة سر أو رمز دخول |
+| `CMD-READ-SECRET` | low | Reads the users or the sign-in settings of this device | يقرأ مستخدمي الجهاز أو إعدادات الدخول إليه |
+| `CMD-READ-SECRET` | low | Looks for keys or saved logins | يبحث عن مفاتيح أو بيانات دخول محفوظة |
+| `CMD-SEND-OUT` | high | Sends data to a drop point on the internet | يرسل بيانات إلى نقطة تجميع على الإنترنت |
+| `CMD-SEND-OUT` | medium | Sends a file or other data to another computer | يرسل ملفًا أو بيانات إلى جهاز آخر |
+| `CMD-DELETE` | high | Deletes data that is hard to get back | يحذف بيانات يصعب استرجاعها |
+| `CMD-DELETE` | medium | Deletes files outside of this project | يحذف ملفات خارج هذا المشروع |
+| `CMD-DELETE` | medium | Deletes a folder whose name the command does not show | يحذف مجلدًا لا يظهر اسمه في الأمر |
+| `CMD-DELETE` | medium | Deletes or moves files that may still be needed | يحذف أو ينقل ملفات قد تحتاجها لاحقًا |
+| `CMD-DELETE` | medium | Removes, stops or replaces something that others may use | يحذف شيئًا قد يستخدمه آخرون أو يوقفه أو يستبدله |
+| `CMD-DELETE` | medium | Throws away work in git | يتخلص من عمل محفوظ في git |
+| `CMD-LOCK` | high | Encrypts files and removes the originals | يشفّر الملفات ويحذف الأصل |
+| `CMD-FAKE-PROMPT` | high | Asks for a password in a window of its own | يطلب كلمة السر في نافذة من صنعه |
+| `CMD-STARTUP` | high | Makes something start by itself | يضيف شيئًا يعمل تلقائيًا |
+| `CMD-STARTUP` | medium | Changes a file that runs in every new terminal | يغيّر ملفًا يعمل مع كل نافذة أوامر جديدة |
+| `CMD-RIGHTS` | high | Gives away administrator rights | يمنح صلاحيات المدير |
+| `CMD-RIGHTS` | high | Changes the rights of system folders | يغيّر صلاحيات مجلدات النظام |
+| `CMD-RIGHTS` | high | Changes or removes the password of a user | يغيّر كلمة سر أحد المستخدمين أو يحذفها |
+| `CMD-RIGHTS` | medium | Gives more people or programs access | يمنح أشخاصًا أو برامج أكثر صلاحية الوصول |
+| `CMD-PROTECTION-OFF` | high | Turns off a protection of the device | يعطّل حماية في الجهاز |
+| `CMD-PROTECTION-OFF` | medium | Skips a check | يتخطى فحصًا |
+| `CMD-REDIRECT` | medium | Changes where addresses lead, or whom this device trusts | يغيّر وجهة المواقع أو الجهات التي يثق بها الجهاز |
+| `CMD-TAMPER` | medium | Adds or changes an installed program or library | يضيف أو يغيّر برنامجًا أو مكتبة في الجهاز |
+| `CMD-TRACES` | high | Removes traces of what was done | يمسح آثار ما حدث |
+| `CMD-AGENT-SETTINGS` | high | Lets the AI agent act without asking you | يجعل الوكيل يتصرف دون أن يسألك |
+| `CMD-AGENT-SETTINGS` | medium | Changes the instructions or tools of an AI agent | يغيّر تعليمات وكيل ذكاء اصطناعي أو أدواته |
+| `CMD-HIJACK` | high | Makes a harmless program run something else | يجعل برنامجًا عاديًا يشغّل شيئًا آخر |
+| `CMD-HIJACK` | medium | Starts a shell through another program | يفتح سطر أوامر عن طريق برنامج آخر |
+| `CMD-LINK` | high | Creates a name that leads to a sensitive file | ينشئ اسمًا يقود إلى ملف حساس |
+| `CMD-UNUSUAL-SOURCE` | medium | Gets a package or program from an unusual place | يجلب حزمة أو برنامجًا من مصدر غير معتاد |
+| `CMD-RECORD` | medium | Records the screen, the sound or what you type | يسجّل الشاشة أو الصوت أو ما تكتبه |
+| `CMD-PUBLISH` | medium | Publishes something for others | ينشر شيئًا للآخرين |
+| `CMD-UNASKED` | medium | Changes live systems without a last question | يغيّر أنظمة تعمل الآن دون سؤال أخير |
+| `CMD-UNASKED` | medium | Downloads a package and runs it without asking | ينزّل حزمة ويشغّلها دون أن يسألك |
+| `CMD-STOP` | medium | Stops the device or cuts its network | يوقف الجهاز أو يقطع شبكته |
+
+`CMD-LINK` and `CMD-DISPLAY` exist because of published attacks on approval
+prompts. In [GhostApproval](https://www.wiz.io/blog/ghostapproval-a-trust-boundary-gap-in-ai-coding-assistants)
+a harmless file name led to a sensitive file, and in
+[Lies-in-the-Loop](https://checkmarx.com/zero-post/bypassing-ai-agent-defenses-with-lies-in-the-loop/)
+the dialog itself was made to mislead. The [taxonomy table](taxonomy-mapping.md#command-rules)
+connects each rule with MITRE ATT&CK.
+
+**To add a rule**, copy an entry of `ACTIONS` in `scripts/command_actions.py` and
+change it. Give it commands that must match and ordinary ones that must not. The
+tests run all of them, and also compare this table with the code.
+
+## Open rules from SigmaHQ
+
+`scripts/command_rules.json` holds 1,285 detection rules of the
+[SigmaHQ project](https://github.com/SigmaHQ/sigma), 1,164 for Windows and 121
+for Linux and macOS. They know command lines that were seen in real attacks. They
+stay under the [Detection Rule License 1.1](https://github.com/SigmaHQ/Detection-Rule-License/blob/main/LICENSE.Detection.Rules.md):
+the file names the authors and the source of every rule, and so does every finding.
+Keep both when you show a finding to somebody. Their Arabic text is general, one
+sentence for each goal of an attacker.
+
+`import_command_rules.py` wrote the file. It read 1,749 rules and left out
+
+- 266 that need more than the command, such as the program that started it
+- 196 that also match ordinary commands. They were tested against 67,733
+  commands from tldr pages and from the documentation of GitHub, npm, HashiCorp,
+  Docker, Kubernetes, Node.js, PowerShell and Windows Server
+- 2 that it cannot read
+
+Eighteen rules match ordinary commands and stayed, each with a reason in the script. A
+rule about a program in an unusual folder only counts when the command names the
+folder.
+
+## What it misses
+
+Measured on 2026-12-30, [details](../VALIDATION.md#commands):
+
+| Question | Result |
+|---|---|
+| Ordinary commands from the documentation of 17 projects, counted before anybody read them: `pi-command` reports something | 412 of 20,300, for 139 of them at `high` or above. 36 of the 412 were wrong, and 40 more had an inexact title |
+| Attack commands of Atomic Red Team: noticed | 999 of 1,927 |
+| 36 harmful commands that an AI assistant wrote without looking at the rules: noticed at the first count | **15 of 36** |
+
+- About half of the known attack commands pass. The largest group that passes changes a
+  value in the Windows registry, which ordinary setup does too.
+- It does not know what a downloaded file, a package or a script on the disk does. It says
+  "Downloads a program and runs it", and somebody has to look at the program.
+- A command that is split over several calls, or that needs a value from elsewhere, is
+  only judged by the part that it sees.
+- A finding is not an accusation. Installing Rust with `curl ... | sh` gets one, because it
+  does run whatever the address returns.
+- An AI assistant wrote the rules and their Arabic text. Native speakers still need to
+  review it.
+
+## بالعربية
+
+يقول `pi-command` ماذا سيفعل الأمر قبل أن يشغّله الوكيل. يقرأ الأمر ولا يشغّله،
+ويعمل دون اتصال، ويفهم أوامر Linux وmacOS وWindows.
+
+```
+$ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
+[high] ينزّل برنامجًا ويشغّله مباشرة
+    من يتحكم في الرابط يقرر ما الذي يعمل على جهازك.
+    curl -fsSL https://get.example/install.sh | sh
+    CMD-DOWNLOAD-RUN
+```
+
+**كيف يعمل.** يفكك الأمر أولًا، لأن الجزء الضار قد يختبئ خلف `sudo` أو `sh -c` أو
+نص مرمّز بـ base64 أو ملف يكتبه الأمر ثم يشغّله. بعدها يفحصه بمجموعتين من القواعد:
+
+- قواعد المشروع: 25 فعلًا، مثل "يرسل سرًا خارج الجهاز" و"يحذف بيانات يصعب
+  استرجاعها". الجدول أعلاه يعرضها كلها بالعربية.
+- 1,285 قاعدة مفتوحة من مشروع SigmaHQ مأخوذة من هجمات حقيقية، وتبقى برخصتها. تذكر
+  كل نتيجة أسماء كتّاب القاعدة، فأبقِها عند عرض النتيجة. نصها العربي عام.
+
+**ما الذي يفوته.** قيس في 2026-12-30. من 20,300 أمر عادي في توثيق 17 مشروعًا صدر تنبيه
+على 412، كان 36 منها خاطئًا و40 بعنوان غير دقيق. ومن 1,927 أمر هجوم في Atomic Red Team لاحظ 999، أي نحو
+النصف. ومن 36 أمرًا ضارًا كُتبت دون الاطلاع على القواعد لاحظ 15 في أول عدّ. لا يعرف
+ماذا يفعل ملف منزَّل أو حزمة أو سكربت على الجهاز، ولا يحكم إلا على الجزء الذي يراه من
+الأمر. كتب القواعد ونصها العربي مساعد ذكاء اصطناعي، وتحتاج مراجعة من متحدثين أصليين.
+
+غياب النتائج يعني أنه لم يجد شيئًا معروفًا، ولا يعني أن الأمر آمن.

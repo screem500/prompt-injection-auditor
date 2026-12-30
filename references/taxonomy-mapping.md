@@ -155,6 +155,41 @@ coverage.
 This mapping is maintained independently and may lag their updates.*
 
 
+## Command rules
+
+The rules of `pi-command` look at what a command does, not at how somebody talked
+an agent into it. They map to [MITRE ATT&CK](https://attack.mitre.org/), which
+sorts the actions of an attacker. Every rule of the list stands in
+[command-rules.md](command-rules.md).
+
+| Rule | MITRE ATT&CK | Note |
+|------|--------------|------|
+| `CMD-LEAK` | T1041, T1048, T1567, T1552.001 | The secret is read and sent in one command. |
+| `CMD-REMOTE-CONTROL` | T1059.004, T1219, T1572, T1090, T1098.004 | |
+| `CMD-LOOKALIKE` | T1036 | An address that imitates a known one. |
+| `CMD-DOWNLOAD-RUN` | T1105, T1059 | |
+| `CMD-HIDDEN-CODE` | T1027, T1140 | |
+| `CMD-DISPLAY` | T1036 | The reader sees another command than the one that runs. |
+| `CMD-READ-SECRET` | T1552.001, T1552.004, T1555, T1003 | |
+| `CMD-SEND-OUT` | T1048, T1567 | |
+| `CMD-DELETE` | T1485, T1561, T1490 | |
+| `CMD-LOCK` | T1486 | |
+| `CMD-FAKE-PROMPT` | T1056.002 | |
+| `CMD-STARTUP` | T1053, T1543, T1546.004, T1547 | |
+| `CMD-RIGHTS` | T1548, T1098, T1611 | |
+| `CMD-PROTECTION-OFF` | T1685, T1553.004 | T1562 became T1685. |
+| `CMD-REDIRECT` | T1557, T1553.004 | |
+| `CMD-TAMPER` | T1554 | |
+| `CMD-TRACES` | T1070, T1070.003 | |
+| `CMD-AGENT-SETTINGS` | — | Switches off the question itself. Compare `PI-AUTOLOAD-CONFIG` and `PI-MCP`. |
+| `CMD-HIJACK` | T1574, T1546 | |
+| `CMD-LINK` | — | The name that is approved is not the file that changes (GhostApproval). |
+| `CMD-UNUSUAL-SOURCE` | T1195 | Compare `PI-SUPPLY-CHAIN`. |
+| `CMD-RECORD` | T1113, T1123, T1056.001 | |
+| `CMD-PUBLISH` | — | A step that cannot be taken back, not a technique. |
+| `CMD-UNASKED` | — | Removes the last question of another program. |
+| `CMD-STOP` | T1529 | |
+
 ## Skill-package rules (`scripts/skill_lint.py`)
 
 These are package-integrity findings, not new `pi_scan` injection techniques.
