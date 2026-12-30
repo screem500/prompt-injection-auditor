@@ -10,14 +10,15 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 918 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 942 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Corrections of 2026-12-30
 
-An outside review of this unreleased version found these mistakes. Each one was
-reproduced first and has a test now. v2.12.1 does not have them, except that
-pins of an earlier batch always stayed approved.
+Two outside reviews of this unreleased version found these mistakes. Each one was
+reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
+batch always stayed approved, and some warnings of `check_output_channels` repeat
+the whole address.
 
 - The line that a report shows for a control hides every key that `PI-SECRET`
   finds. A key with an invisible character in it was found, but shown in the
@@ -27,21 +28,39 @@ pins of an earlier batch always stayed approved.
 - A report can no longer take the place of an instruction file that a folder scan
   left out, such as one over a million bytes. `scripts/measure_guards.py --json`
   refuses to replace its own input as well.
+- `pi-command` shows `****` in place of passwords and keys, in both languages and in
+  JSON, also in a command that it decoded. It used to repeat the command as it was
+  written. `pi-scan` hides them in the same way, so a line in its report no longer
+  shows a password that stands in an address or a setting. Both use the new
+  `scripts/redaction.py`. A password that nothing in the text gives away cannot be
+  recognized. No finding changes.
+- `check_output_channels` names the host and no longer the whole address. The rest
+  can hold the data that was about to leave, and findings end up in logs.
 - The documented example for `select_session_tools` stops at `review.blocked`. It
-  used to pin the blocked tools with the others. A test runs the example.
+  used to pin the blocked tools with the others. It also stops when a definition
+  changed: nothing is saved then, and it used to end as if all was well, with the
+  older approvals in force. The page says how to accept a new definition. A test
+  runs the example. Three examples in `references/defense-architecture.md` that did
+  nothing with their result act on it now.
 - New: `pin_tool_definitions(..., exact=True)` and `--pin-defs ... --exact` make a
   batch the whole approval for a server. Tools that an earlier batch pinned lose
   their approval and are listed in `removed`. Without the option pinning works as
   before.
 - `select_session_tools` leaves out one tool with too deeply nested JSON instead of
-  failing for all of them.
+  failing for all of them. It counts the size as a session does, and for all tools
+  together, so a session accepts what it keeps. New: `list_problem` says when a
+  session refuses the whole list because of a tool that is not even pinned. The page
+  shows how to leave such a tool out.
 - `ConversationGuard` keeps 20,000 characters in total, as documented. It used to
   keep every message whole. `to_dict()` no longer hands out messages that are too
   old, and `forget_old()` clears an idle chat. No decision changes.
 - `scripts/measure_guards.py --field NAME` counts that field only and says how many
-  records do not have it. The published counts are not affected.
+  records do not have it or hold a blank text, in the JSON file too. The published
+  counts are not affected.
 - The pre-commit hook chooses the same files as a folder scan. It missed `prompts/`,
   `.claude/agents/`, `system_prompt.md` and others.
+- Every link in the small skill package leads somewhere. Seven led to examples and
+  pages that the package leaves out. They open on GitHub now.
 
 ### Prompt scanner
 
@@ -212,7 +231,7 @@ Found by running v2.12.1 against ten real MCP servers over stdio.
   with `--help`. A missing file is answered with a message instead of a traceback.
 - `action.yml` runs the scanner as a GitHub Action, and `.pre-commit-hooks.yaml`
   as a pre-commit hook.
-- `build_skill.py` builds the skill as a package of 34 files. Installing the whole
+- `build_skill.py` builds the skill as a package of 35 files. Installing the whole
   repository as a skill also copies the tests, the study data and the release
   tools. `pi-command` is not part of the package, because the audit does not use it.
 - All workflow actions are pinned to a commit. Dependabot proposes updates once a

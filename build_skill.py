@@ -10,11 +10,13 @@ works with and writes them twice:
 
     python build_skill.py [--output dist]
 
-The archive is reproducible: the same files give the same bytes.
+The archive is reproducible: the same files give the same bytes. A link to a file
+that is left out leads to the repository on GitHub instead.
 """
 
 import argparse
 import hashlib
+import posixpath
 import re
 import shutil
 import sys
@@ -23,10 +25,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 NAME = "prompt-injection-auditor"
+ONLINE = "https://github.com/screem500/prompt-injection-auditor/blob/main/"
 SCRIPTS = (
     "__init__", "action_gate", "deobfuscation", "language_rules", "mcp_catalog", "mcp_guard",
     "mcp_results", "mcp_schema", "mcp_session", "multi_turn", "normalization", "pi_scan",
-    "pi_shield", "report_io", "rule_help", "russian_rules", "sarif_report", "scan_targets", "skill_lint",
+    "pi_shield", "redaction", "report_io", "rule_help", "russian_rules", "sarif_report", "scan_targets", "skill_lint",
 )
 # These describe the repository, or pi-command, which is not part of the audit.
 LEFT_OUT = {"command-rules.md", "repository-map.md", "version-history.md"}
@@ -50,6 +53,22 @@ def missing_imports(root=ROOT):
     return sorted(needed - set(SCRIPTS))
 
 
+def packaged_bytes(relative, files, root=ROOT):
+    """The content of a file for the package, with links that work there."""
+    content = (root / relative).read_bytes()
+    if not relative.endswith(".md"):
+        return content
+
+    def link(match):
+        address, mark, place = match.group(1).partition("#")
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(relative), address))
+        if not address or re.match(r"[a-z][a-z0-9+.-]*:|//", address, re.IGNORECASE) or target in files:
+            return match.group(0)
+        return f"]({ONLINE}{target}{mark}{place})"
+
+    return re.sub(r"\]\(([^()\s]+)\)", link, content.decode("utf-8")).encode("utf-8")
+
+
 def build(output, root=ROOT):
     """Write the folder and the archive. Returns the archive path."""
     missing = missing_imports(root)
@@ -67,14 +86,14 @@ def build(output, root=ROOT):
     for relative in files:
         target = folder / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(root / relative, target)
+        target.write_bytes(packaged_bytes(relative, files, root))
     archive = Path(output) / f"{NAME}.skill"
     with zipfile.ZipFile(archive, "w") as bundle:
         for relative in files:
             entry = zipfile.ZipInfo(f"{NAME}/{relative}", date_time=(1980, 1, 1, 0, 0, 0))
             entry.compress_type = zipfile.ZIP_DEFLATED
             entry.external_attr = 0o644 << 16
-            bundle.writestr(entry, (root / relative).read_bytes())
+            bundle.writestr(entry, packaged_bytes(relative, files, root))
     return archive
 
 
@@ -87,9 +106,8 @@ def main(argv=None):
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    files = package_files()
-    size = sum((ROOT / relative).stat().st_size for relative in files)
-    print(f"{len(files)} files, {size / 1024:.0f} KB: {args.output / NAME}")
+    files = [path for path in (args.output / NAME).rglob("*") if path.is_file()]
+    print(f"{len(files)} files, {sum(path.stat().st_size for path in files) / 1024:.0f} KB: {args.output / NAME}")
     print(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}")
     return 0
 

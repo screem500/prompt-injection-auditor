@@ -37,6 +37,8 @@ report privately when a file, a tool result or a tool definition can:
 - **An attack in new words that a guard lets through.** Guards compare wording,
   so this is expected. Send the sentence, and it can become a test.
 - **An ordinary text that is blocked**, or a control that the scanner misses.
+- **A password that a report shows** because it stands in a place that the tool does
+  not know. Send the command or the line with a made-up value.
 - **A weakness in somebody else's prompt or skill.** Report that to its owner.
 
 [VALIDATION.md](VALIDATION.md#texts-written-by-other-people) lists the known gaps
@@ -84,6 +86,8 @@ commit and both files.
 - **هجوم بكلمات جديدة يمرره الحارس.** تقارن الحراسة الكلمات، فهذا متوقع. أرسل الجملة
   لتصبح اختبارًا.
 - **نص عادي يُحظر**، أو ضابط يفوت الفاحص.
+- **كلمة سر تظهر في التقرير** لأنها في مكان لا تعرفه الأداة. أرسل الأمر أو السطر بقيمة
+  وهمية.
 - **ضعف في أمر أو مهارة تخص غيرك.** أبلغ صاحبها.
 
 يعرض [VALIDATION.md](VALIDATION.md#نصوص-كتبها-غيرنا) الفجوات المعروفة بأرقامها.

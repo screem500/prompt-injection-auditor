@@ -25,12 +25,24 @@ selection = select_session_tools(server_tools)          # detached tools + exclu
 review = review_tool_definitions(selection.tools)       # reads the wording, decides nothing
 if review.blocked:                                      # approve nothing from this server
     raise ValueError(f"blocked tools: {[item['name'] for item in review.blocked]}")
-pin_tool_definitions(selection.tools, store_path, server=scope, exact=True)
+report = pin_tool_definitions(selection.tools, store_path, server=scope, exact=True)
+if report.changed:                                      # nothing was saved, what was approved before still counts
+    raise ValueError(f"changed since the approval: {[item['name'] for item in report.changed]}")
 ```
 
 A pin is an approval, so stop at `review.blocked`, and let a person read the tools in `review.warnings`. `exact=True` makes this batch the whole approval for the scope. Without it, a tool that an earlier batch pinned stays approved, even if it is excluded or blocked now, and its unsupported `outputSchema` can still make `offer()` fail. The report lists what lost its approval in `removed`. On the command line the same is `--pin-defs ... --guard-content --exact`.
 
+Stop at `report.changed` too. When one definition differs from the approved one, the whole batch is refused: nothing is saved or removed, and every older approval stays in force. Let a person read the new definitions. To accept them, pin the batch without the changed tools, which ends their old approval, and then pin the whole batch, both times with `exact=True`.
+
 `selection.tools` holds detached, individually compatible definitions (valid tool name and `inputSchema` object, bounded JSON, supported `outputSchema`). `selection.excluded` lists omitted names and a short `reason` (including duplicate names). Unpinned server tools appear in `offer.report.new` and are never included in `offer.tools`. Non-object entries or non-list inputs raise `ValueError`.
+
+A session reads everything that the server lists, not only the pinned tools. It refuses the whole list when one definition has an invalid name, no `inputSchema`, the name of another tool or more than 64 levels, and when the list holds more than 1,024 tools or 2 MiB of JSON. The size counts as ASCII JSON, so an Arabic letter takes six characters. Leaving such a tool unpinned is not enough. `selection.list_problem` then says what is wrong, and is empty otherwise. Leave these tools out of what `list_tools` returns:
+
+```python
+def list_tools(cursor):
+    page = fetch_page(cursor)                           # your own request to the server
+    return {**page, "tools": list(select_session_tools(page["tools"]).tools)}
+```
 
 ## Freshness and records
 

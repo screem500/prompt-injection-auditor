@@ -114,7 +114,7 @@ class TooComplex(ValueError):
 class Program:
     """One program that the command would start."""
 
-    __slots__ = ("words", "raw", "parent", "shell", "piped", "writes", "reads", "env", "statement", "hidden", "feeds", "owner", "input", "folder")
+    __slots__ = ("words", "raw", "parent", "shell", "piped", "writes", "reads", "env", "statement", "hidden", "feeds", "owner", "input", "folder", "values")
 
     def __init__(self, words, raw, parent, shell, piped, writes, reads, env, statement, hidden):
         self.words, self.raw, self.parent, self.shell = words, raw, parent, shell
@@ -127,6 +127,7 @@ class Program:
         self.owner = None           # the program that has it as $(...) or <(...)
         self.input = ""             # text that the command gives it to read
         self.folder = ""            # where "cd" in the same command went before
+        self.values = {}            # NAME -> value, for the variables that the command sets
 
     @property
     def name(self):
@@ -643,7 +644,7 @@ class _Reader:
         if brace and shell == "sh":
             words = brace.group(1).split(",") + words[1:]
         program = Program(words, raw, parent, shell, piped, writes, reads, env, statement, hidden)
-        program.folder = self.folder
+        program.folder, program.values = self.folder, self.values
         if len(self.programs) >= MAX_PROGRAMS:
             raise TooComplex("the command starts too many programs")
         at = len(self.programs)

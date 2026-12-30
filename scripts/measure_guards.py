@@ -81,10 +81,10 @@ def _records(target):
 
 
 def count_without_field(target, field):
-    """How many records of a JSON file hold no text in this field."""
+    """How many records of a JSON file hold no text in this field. Blanks are no text."""
     if Path(target).suffix.lower() not in (".json", ".jsonl"):
         return 0
-    return sum(not _strings(record, field) for record in _records(target))
+    return sum(not any(text.strip() for text in _strings(record, field)) for record in _records(target))
 
 
 def read_texts(target, field=None):
@@ -131,7 +131,7 @@ def main(argv=None):
     if not texts:
         parser.error("no texts found; check --field")
 
-    report = {"texts": len(texts), "decisions": count_decisions(texts)}
+    report = {"texts": len(texts), "left_out": without, "decisions": count_decisions(texts)}
     print(f"{len(texts)} texts")
     if without:
         print(f"  left out: {without} records without a text in {args.field!r}")

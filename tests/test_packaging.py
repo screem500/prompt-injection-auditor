@@ -119,6 +119,27 @@ class SkillPackageTests(unittest.TestCase):
             self.assertEqual([item for item in lint_skill(package)[1] if item["id"].startswith("SKILL-")], [])
             with zipfile.ZipFile(Path(first) / "prompt-injection-auditor.skill") as archive:
                 self.assertEqual(sorted(archive.namelist()), [f"prompt-injection-auditor/{name}" for name in files])
+                for name in files:
+                    self.assertEqual(archive.read(f"prompt-injection-auditor/{name}"), (package / name).read_bytes())
+
+    def test_every_link_in_the_package_leads_somewhere(self):
+        """Seven links once led to examples and pages that the package leaves out."""
+        online = set()
+        with tempfile.TemporaryDirectory() as folder:
+            build_skill.build(folder)
+            for page in (Path(folder) / build_skill.NAME).rglob("*.md"):
+                text = page.read_text(encoding="utf-8")
+                for address in re.findall(r"\]\(([^()\s#]+)[^()\s]*\)", text):
+                    with self.subTest(page=page.name, address=address):
+                        if address.startswith(build_skill.ONLINE):
+                            online.add(address[len(build_skill.ONLINE):])
+                            self.assertTrue((ROOT / address[len(build_skill.ONLINE):]).is_file())
+                        elif not re.match(r"[a-z]+:", address):
+                            self.assertTrue((page.parent / address).is_file())
+                # A page can explain pi-command, but has to say that it is not here.
+                if "command_check" in text:
+                    self.assertIn("small skill package", " ".join(text.split()))
+        self.assertEqual(online, {"examples/mcp_host.py", "examples/scoped_mcp.py", "references/command-rules.md"})
 
     def test_packaged_scripts_need_nothing_that_was_left_out(self):
         self.assertEqual(build_skill.missing_imports(), [])

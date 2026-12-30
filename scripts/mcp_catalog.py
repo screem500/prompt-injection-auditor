@@ -14,6 +14,8 @@ TOOLS_LIST_CHANGED = "notifications/tools/list_changed"
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 _MAX_CURSOR_LENGTH = 4096
 _MAX_JSON_DEPTH = 64
+MAX_TOOLS = 1024
+MAX_BYTES = 2 * 1024 * 1024  # of all definitions together, as ASCII JSON
 _ENCODER = json.JSONEncoder(allow_nan=False, separators=(",", ":"))
 
 
@@ -79,7 +81,7 @@ class ToolCatalog:
 
     def __init__(
         self, list_tools, store_path, *, server,
-        max_pages=32, max_tools=1024, max_bytes=2 * 1024 * 1024,
+        max_pages=32, max_tools=MAX_TOOLS, max_bytes=MAX_BYTES,
     ):
         if not callable(list_tools):
             raise TypeError("list_tools must be callable.")

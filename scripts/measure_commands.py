@@ -23,9 +23,11 @@ from pathlib import Path
 if __package__:
     from .command_actions import LEVELS
     from .command_check import check_command
+    from .redaction import hide_credentials
 else:
     from command_actions import LEVELS
     from command_check import check_command
+    from redaction import hide_credentials
 
 _FENCE = re.compile(r"(?ms)^([ \t]*)(`{3,}|~{3,})[ \t]*\{?\.?([\w+-]*)[^\n]*\n(.*?)^[ \t]*\2[ \t]*$")
 _PROMPT = re.compile(r"\s*(?:\$|PS [^>]*>|C:\\[^>]*>|>|%) (.*)")
@@ -132,7 +134,7 @@ def main(argv=None):
         print(f"{target}: {len(commands):,} commands, {len(found):,} with a finding ({len(found) * share:.1f}%), {strong:,} from high on ({strong * share:.1f}%)")
         for level, titles, command in found if args.show else ():
             if LEVELS.index(level) >= LEVELS.index(args.show):
-                print(f"  [{level}] {titles[0]}: {ascii(command[:200])[1:-1]}")
+                print(f"  [{level}] {titles[0]}: {ascii(hide_credentials(command)[:200])[1:-1]}")
     return 0
 
 

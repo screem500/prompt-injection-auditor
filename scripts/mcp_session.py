@@ -9,7 +9,7 @@ from time import monotonic_ns
 from typing import Callable, Optional, Tuple
 
 from .action_gate import ActionDenied, ActionGate
-from .mcp_catalog import CatalogError, TOOLS_LIST_CHANGED, ToolCatalog, _TOOL_NAME, _preflight_json
+from .mcp_catalog import CatalogError, MAX_BYTES, MAX_TOOLS, TOOLS_LIST_CHANGED, ToolCatalog, _TOOL_NAME, _encode_definition, _preflight_json
 from .mcp_guard import PinReport, definition_digest
 from .mcp_results import ResultError, guard_call_result
 from .mcp_schema import check_schema
@@ -44,33 +44,52 @@ class _Catalog:
 
 @dataclass(frozen=True)
 class SessionToolSelection:
-    """Compatible subset for host pinning and tools excluded with short reasons."""
+    """Compatible subset for host pinning and tools excluded with short reasons.
+
+    ``list_problem`` is empty, or says why a session refuses the list that the
+    server gave, whatever is pinned. ``list_tools`` has to return the selection
+    then.
+    """
 
     tools: Tuple[dict, ...]
     excluded: Tuple[dict, ...]
+    list_problem: str = ""
 
 
-def _selection_problem(tool):
-    """Return a reason string when one definition would block or fail offer()."""
+def _selection_problem(tool, room):
+    """Return (reason, None) when one definition would block or fail offer(), or
+    (None, what is left of ``room`` in the catalog)."""
     name = tool.get("name")
     if type(name) is not str or not _TOOL_NAME.fullmatch(name):
-        return "invalid or missing tool name"
+        return "invalid or missing tool name", None
     if type(tool.get("inputSchema")) is not dict:
-        return "inputSchema must be a JSON object"
+        return "inputSchema must be a JSON object", None
     try:
-        encoded = json.dumps(tool, ensure_ascii=False, allow_nan=False)
-        if len(encoded.encode("utf-8")) > 2 * 1024 * 1024:
-            return "definition exceeds single-tool catalog size limit"
-        snapshot = json.loads(encoded)
-        _preflight_json(snapshot, 2 * 1024 * 1024)
+        snapshot = json.loads(json.dumps(tool, ensure_ascii=False, allow_nan=False))
+        _preflight_json(snapshot, float("inf"))
     except (CatalogError, ValueError, TypeError, RecursionError, OverflowError):
-        return "definition is not within bounded JSON catalog limits"
+        return "definition is not within bounded JSON catalog limits", None
+    try:
+        size = MAX_BYTES - _encode_definition(snapshot, MAX_BYTES)[1]
+    except CatalogError:
+        return "definition exceeds single-tool catalog size limit", None
     if "outputSchema" in snapshot:
         try:
             check_schema(snapshot["outputSchema"])
         except (ValueError, TypeError, RecursionError):
-            return "outputSchema uses keywords outside the guarded result profile"
-    return None
+            return "outputSchema uses keywords outside the guarded result profile", None
+    if size > room:
+        return "no room left: all definitions together exceed the catalog size limit", None
+    return None, room - size
+
+
+def _list_problem(items):
+    """What a session says about the whole list, before it looks at the pins."""
+    try:
+        ToolCatalog(lambda cursor: {"tools": items}, "", server="selection")._read_definitions(0)
+    except (CatalogError, ValueError, TypeError, RecursionError, OverflowError) as error:
+        return str(error) if type(error) is CatalogError else "Tool definitions are not within bounded JSON catalog limits."
+    return ""
 
 
 def select_session_tools(tools):
@@ -84,6 +103,11 @@ def select_session_tools(tools):
     that an earlier batch pinned stays approved, and can still make offer()
     fail. The input list is never mutated, and returned
     tool definitions are detached JSON snapshots.
+
+    A session reads the whole list of the server, also tools that are not
+    pinned. It refuses all of it for one malformed or repeated definition, or
+    when the list is too large. selection.list_problem says so. Then pass the
+    selection on in the list_tools callback as well.
     """
     if isinstance(tools, (str, bytes, dict)):
         raise ValueError("expected a list of tool definition objects")
@@ -91,7 +115,7 @@ def select_session_tools(tools):
         items = list(tools)
     except TypeError as exc:
         raise ValueError("expected a list of tool definition objects") from exc
-    selected, excluded, seen_names = [], [], set()
+    selected, excluded, seen_names, room = [], [], set(), MAX_BYTES
     for tool in items:
         if type(tool) is not dict:
             raise ValueError("each tool definition must be a JSON object")
@@ -102,12 +126,15 @@ def select_session_tools(tools):
             continue
         if type(name) is str:
             seen_names.add(name)
-        reason = _selection_problem(tool)
+        reason, left = _selection_problem(tool, room)
+        if reason is None and len(selected) == MAX_TOOLS:
+            reason = "no room left: too many tools for one catalog"
         if reason is not None:
             excluded.append({"name": label, "reason": reason})
             continue
+        room = left
         selected.append(json.loads(json.dumps(tool, ensure_ascii=False, allow_nan=False)))
-    return SessionToolSelection(tools=tuple(selected), excluded=tuple(excluded))
+    return SessionToolSelection(tuple(selected), tuple(excluded), _list_problem(items))
 
 
 class ToolSession:

