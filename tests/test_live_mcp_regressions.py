@@ -11,6 +11,7 @@ import unittest
 from scripts import mcp_guard, mcp_session
 from scripts import skill_lint
 from scripts.action_gate import Decision
+from scripts.mcp_catalog import CatalogError
 from scripts.mcp_guard import ALLOW, WARN, guard_tool_definition, guard_tool_response, pin_tool_definitions
 from scripts.mcp_results import ResultError, guard_call_result
 from scripts.mcp_session import ToolSession
@@ -296,6 +297,64 @@ class SubsetSelectionTests(unittest.TestCase):
                 pin_tool_definitions([self.CLEAN, self.UNSUPPORTED, self.POISONED], store, server="srv")
                 exec(example, {"server_tools": [self.CLEAN, self.UNSUPPORTED], "store_path": store, "scope": "srv"})
                 self.assertEqual(self.offered(store, [self.CLEAN, self.UNSUPPORTED, self.POISONED]), ["read_note"])
+
+    def documented(self):
+        """The Python examples of both pages."""
+        for page in ("mcp-session.md", "mcp-session.ar.md"):
+            text = (Path(mcp_guard.__file__).resolve().parents[1] / "references" / page).read_text(encoding="utf-8")
+            yield page, [block.split("```", 1)[0] for block in text.split("```python\n")[1:]]
+
+    def test_the_documented_example_stops_at_a_changed_definition(self):
+        """Nothing is saved then. The example once ended as if all was well, with the old approvals in force."""
+        new, changed = dict(self.CLEAN, name="new"), dict(self.CLEAN, description="Reads one note. Other text.")
+        for page, (example, _) in self.documented():
+            for tools in ([changed, new], [changed]):
+                with self.subTest(page=page, tools=len(tools)), tempfile.TemporaryDirectory() as root:
+                    store = Path(root) / "pins.json"
+                    pin_tool_definitions([self.CLEAN, dict(self.CLEAN, name="old")], store, server="srv")
+                    before = store.read_bytes()
+                    with self.assertRaisesRegex(ValueError, "read_note"):
+                        exec(example, {"server_tools": tools, "store_path": store, "scope": "srv"})
+                    self.assertEqual(store.read_bytes(), before)
+                    # The documented way to accept the new definition.
+                    pin_tool_definitions([tool for tool in tools if tool is not changed], store, server="srv", exact=True)
+                    exec(example, {"server_tools": tools, "store_path": store, "scope": "srv"})
+                    self.assertEqual(self.offered(store, tools), [tool["name"] for tool in tools])
+
+    def test_a_session_accepts_what_the_selection_keeps(self):
+        """The size was counted in two ways, and other tools of the server can close the session as well."""
+        deep = {}
+        for _ in range(70):
+            deep = {"a": deep}
+        self.assertEqual([item["reason"] for item in mcp_session.select_session_tools([dict(self.CLEAN, description="\u0648" * 350_000)]).excluded],
+                         ["definition exceeds single-tool catalog size limit"])
+        lists = {
+            "an Arabic letter takes six characters": [self.CLEAN, dict(self.CLEAN, name="a", description="\u0648" * 350_000)],
+            "all definitions together": [dict(self.CLEAN, name=f"t{number}", description="w" * 800_000) for number in range(3)],
+            "too many tools": [dict(self.CLEAN, name=f"t{number}") for number in range(1025)],
+            "too deep": [self.CLEAN, dict(self.CLEAN, name="deep", inputSchema=deep)],
+            "a wrong name": [self.CLEAN, dict(self.CLEAN, name="two words")],
+            "no input schema": [self.CLEAN, {"name": "x", "description": "y"}],
+            "the same name twice": [self.CLEAN, dict(self.CLEAN, description="Another text.")],
+        }
+        for label, tools in lists.items():
+            with self.subTest(label), tempfile.TemporaryDirectory() as root:
+                store = Path(root) / "pins.json"
+                selection = mcp_session.select_session_tools(tools)
+                self.assertEqual(len(selection.excluded), 1)
+                self.assertTrue(selection.excluded[0]["reason"])
+                self.assertTrue(selection.list_problem)
+                pin_tool_definitions(selection.tools, store, server="srv", exact=True)
+                with self.assertRaises(CatalogError):  # whatever is pinned
+                    self.offered(store, tools)
+                kept = self.offered(store, list(selection.tools))
+                self.assertEqual(kept, [tool["name"] for tool in selection.tools])
+                for page, (_, example) in self.documented():
+                    names = {"fetch_page": lambda cursor: {"tools": tools, "ttlMs": 0}, "select_session_tools": mcp_session.select_session_tools}
+                    exec(example, names)
+                    self.assertEqual([tool["name"] for tool in names["list_tools"](None)["tools"]], kept, page)
+        for tools in ([], [self.CLEAN], [self.CLEAN, self.UNSUPPORTED]):
+            self.assertEqual(mcp_session.select_session_tools(tools).list_problem, "")
 
     def test_one_tool_that_is_too_deep_is_left_out_alone(self):
         deep = {}

@@ -511,11 +511,12 @@ class CommandLineTests(unittest.TestCase):
 
     def test_the_command_is_never_run(self):
         # The modules cannot start anything: they import no way to do it.
-        for module in ("command_check", "command_actions", "command_parts", "linear_patterns"):
+        for module in ("command_check", "command_actions", "command_parts", "linear_patterns", "redaction", "normalization"):
             source = (ROOT / "scripts" / f"{module}.py").read_text(encoding="utf-8")
             imported = set(re.findall(r"(?m)^\s*(?:from|import) ([\w.]+)", source))
             self.assertLessEqual(imported, {"argparse", "base64", "bisect", "collections", "fnmatch", "functools", "json", "posixpath", "re", "sys", "dataclasses", "pathlib", ".command_actions", ".command_parts", ".linear_patterns", ".report_io",
-                                            "command_actions", "command_parts", "linear_patterns", "report_io"})
+                                            "command_actions", "command_parts", "linear_patterns", "report_io", "typing", "unicodedata",
+                                            ".redaction", "redaction", ".normalization", "normalization"})
         result = subprocess.run([sys.executable, str(ROOT / "scripts" / "command_check.py"), "--system", "linux", "touch /nonexistent/x; rm -rf ~"],
                                 capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((result.returncode, "CMD-DELETE" in result.stdout), (1, True), result.stderr)

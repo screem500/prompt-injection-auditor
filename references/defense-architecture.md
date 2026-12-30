@@ -67,6 +67,8 @@ Name every tag in the system prompt. A tag that the prompt does not explain prot
 from prompt_injection_auditor.pi_shield import check_output_channels
 
 findings = check_output_channels(reply, allowed_image_hosts=["cdn.example.com", ".example.org"])
+if findings:
+    raise RuntimeError("the reply loads something from another server")   # do not display it
 ```
 
 `.example.org` stands for its subdomains. Leave out any host that fetches an address given in the URL, such as an image proxy.
@@ -91,6 +93,8 @@ else:
     context = system_prompt + result.sanitized   # wrapped <user_data> form
     # ... call model ...
     leaks = check_output(model_reply, canaries=["CANARY-X9Z2"])
+    if leaks:
+        raise RuntimeError("the reply holds a canary")   # do not send it
 ```
 
 CLI:
@@ -158,6 +162,8 @@ context += result.sanitized  # wrapped in neutral <tool_data> delimiters
 
 # When connecting to a new MCP server:
 verdict = guard_tool_definition(server_tool_schema)
+if verdict.decision == "BLOCK":
+    raise RuntimeError("tool definition blocked by policy")   # do not offer the tool
 ```
 
 JSON-aware: every string value is scanned and findings carry their JSON path (`$.result.content[0].text`), so operators see exactly which field was poisoned.

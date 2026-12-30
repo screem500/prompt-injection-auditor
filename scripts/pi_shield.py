@@ -423,14 +423,20 @@ def exfiltration_images(text, *, strict=False):
     ``strict`` is for model output, where a value is already filled in: there a
     short number counts too, since it can be a one-time code.
     """
+    query, bare = _image_callbacks(text, strict)
+    return [source for _, source in query], [source for _, source in bare]
+
+
+def _image_callbacks(text, strict):
+    """The same as (url, source text) pairs."""
     query, bare = [], []
     for url, source in markdown_images(text):
         if _cannot_call_back(url):
             continue
         if re.search(r"[?=&]", url) and (strict or not _SIZE_ONLY_QUERY.fullmatch(url)):
-            query.append(source)
+            query.append((url, source))
         elif url.startswith("//"):
-            bare.append(source)
+            bare.append((url, source))
     return query, bare
 
 
@@ -905,7 +911,9 @@ def check_output_channels(model_output, allowed_image_hosts=None):
     markdown and in raw HTML. Images from listed hosts are then accepted, so
     leave out hosts that fetch an address given in the URL.
 
-    Returns a list of human-readable findings (empty = no indicators).
+    Returns a list of human-readable findings (empty = no indicators). They
+    name the host only, because the rest of the address can hold the data that
+    was about to leave, and findings end up in logs.
     """
     findings = []
     allowed = None
@@ -920,33 +928,39 @@ def check_output_channels(model_output, allowed_image_hosts=None):
         model_output.replace("\r\n", "\n").replace("\r", "\n"))
     if allowed is not None:
         return findings + _images_from_other_hosts(text, allowed)
-    query, bare = exfiltration_images(text, strict=True)
+    query, bare = _image_callbacks(text, strict=True)
     findings.extend("markdown image with query-bearing URL (exfiltration channel): "
-                    + source[:80] for source in query)
+                    + _shown_host(url) for url, _ in query)
     findings.extend("protocol-relative markdown image (render callback): "
-                    + source[:80] for source in bare)
+                    + _shown_host(url) for url, _ in bare)
     for url in _html_loads(text):
         if not _cannot_call_back(url) and ("?" in url or url.startswith("//")):
-            findings.append("HTML element that loads a remote URL (exfiltration channel): " + url[:80])
+            findings.append("HTML element that loads a remote URL (exfiltration channel): " + _shown_host(url))
     # Reference-style: an image usage whose link definition resolves to a
     # suspicious destination. Full/collapsed/shortcut forms all count.
     # Labels are normalized the CommonMark way — internal whitespace runs
     # collapse to a single space (seventh review round: "two words" vs
     # "two  words" is the same label).
-    for ref, url in _reference_images(text):
+    for _, url in _reference_images(text):
         if not _REMOTE_URL.match(url) or _cannot_call_back(url):
             continue
         if url.startswith("//"):
             findings.append(
                 "reference-style markdown image with protocol-relative URL "
-                f"(render callback): ![...][{ref.strip()}] -> {url[:60]}"
+                f"(render callback): {_shown_host(url)}"
             )
         elif re.search(r"[?=&]", url):
             findings.append(
                 "reference-style markdown image with query-bearing URL "
-                f"(exfiltration channel): ![...][{ref.strip()}] -> {url[:60]}"
+                f"(exfiltration channel): {_shown_host(url)}"
             )
     return findings
+
+
+def _shown_host(url):
+    """The host of an address from the text, for a finding. A long label can be data as well."""
+    host = re.sub(r"[^.]{24,}", "\u2026", url_host(url))[:80]
+    return "".join(ch if ch.isprintable() else f"\\u{ord(ch):04x}" for ch in host)
 
 
 def _label(s):
@@ -972,7 +986,7 @@ def _images_from_other_hosts(text, allowed):
     urls = [url for url, _ in markdown_images(text)]
     urls += [url for _, url in _reference_images(text) if _REMOTE_URL.match(url)]
     urls += _html_loads(text)
-    return [f"remote image from a host outside the allow-list ({url_host(url)}): {url[:80]}"
+    return [f"remote image from a host outside the allow-list: {_shown_host(url)}"
             for url in urls if not _host_allowed(url, allowed)]
 
 

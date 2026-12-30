@@ -21,7 +21,7 @@ need none of this: start with the [README](../README.md) or [SKILL.md](../SKILL.
 | `scripts/command_check.py`, `scripts/command_parts.py`, `scripts/command_actions.py`, `scripts/linear_patterns.py` | `pi-command`: what a shell command would do. It takes the command apart, holds the project's own rules, and matches text in a time that grows with its length only |
 | `scripts/command_rules.json`, `import_command_rules.py` | Open rules from SigmaHQ under their own license, and the script that chooses and tests them |
 | `scripts/scan_targets.py`, `scripts/rule_help.py` | Finding instruction files in a folder, and the help text for each rule |
-| `scripts/sarif_report.py`, `scripts/report_io.py` | SARIF output, and safe writing of reports |
+| `scripts/sarif_report.py`, `scripts/report_io.py`, `scripts/redaction.py` | SARIF output, safe writing of reports, and hiding passwords and keys in them |
 | `scripts/action_gate.py`, `scripts/mcp_catalog.py`, `scripts/mcp_session.py`, `scripts/mcp_results.py`, `scripts/mcp_schema.py` | Optional parts for the program that runs an agent, see [host-integration.md](host-integration.md) |
 | `scripts/measure_guards.py`, `scripts/eval_mcp_rag.py` | Counting what the guards decide on given texts |
 | `scripts/measure_commands.py` | Counting the findings of `pi-command` on given commands or documents |

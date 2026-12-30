@@ -160,6 +160,10 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
   "Downloads a program and runs it", and somebody has to look at the program.
 - A command that is split over several calls, or that needs a value from elsewhere, is
   only judged by the part that it sees.
+- A finding shows the part of the command that it is about, with `****` in place of
+  passwords and keys. The tool knows common keys, and the places where a command, a
+  header, an address or a setting holds a password. It cannot recognize a password that
+  nothing around it gives away, so look at a report before you publish it.
 - A finding is not an accusation. Installing Rust with `curl ... | sh` gets one, because it
   does run whatever the address returns.
 - An AI assistant wrote the rules and their Arabic text. Native speakers still need to
@@ -191,5 +195,8 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
 النصف. ومن 36 أمرًا ضارًا كُتبت دون الاطلاع على القواعد لاحظ 15 في أول عدّ. لا يعرف
 ماذا يفعل ملف منزَّل أو حزمة أو سكربت على الجهاز، ولا يحكم إلا على الجزء الذي يراه من
 الأمر. كتب القواعد ونصها العربي مساعد ذكاء اصطناعي، وتحتاج مراجعة من متحدثين أصليين.
+
+يعرض كل تنبيه الجزء المعني من الأمر، ويضع `****` مكان كلمات السر والمفاتيح. لا يستطيع
+أن يعرف كلمة سر لا يدل عليها شيء في الأمر، فاقرأ التقرير قبل أن تنشره.
 
 غياب النتائج يعني أنه لم يجد شيئًا معروفًا، ولا يعني أن الأمر آمن.

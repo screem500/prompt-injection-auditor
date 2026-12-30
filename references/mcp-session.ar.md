@@ -25,12 +25,24 @@ selection = select_session_tools(server_tools)          # أدوات منفصل�
 review = review_tool_definitions(selection.tools)       # يقرأ الصياغة ولا يقرر شيئًا
 if review.blocked:                                      # لا تعتمد أي أداة من هذا الخادم
     raise ValueError(f"blocked tools: {[item['name'] for item in review.blocked]}")
-pin_tool_definitions(selection.tools, store_path, server=scope, exact=True)
+report = pin_tool_definitions(selection.tools, store_path, server=scope, exact=True)
+if report.changed:                                      # لم يُحفظ شيء، وما اعتُمد سابقًا ما زال معتمدًا
+    raise ValueError(f"changed since the approval: {[item['name'] for item in report.changed]}")
 ```
 
 تثبيت البصمة يعني اعتماد الأداة، لذلك توقف عند `review.blocked`، ودع شخصًا يقرأ الأدوات المذكورة في `review.warnings`. يجعل `exact=True` هذه الدفعة هي كل المعتمد في النطاق. ومن دونه تبقى الأداة التي ثبّتتها دفعة سابقة معتمدة، حتى لو استُبعدت أو حُظرت الآن، وقد يعطّل مخطط إخراجها غير المدعوم `offer()`. يذكر التقرير الأدوات التي أُلغي اعتمادها في `removed`. وفي سطر الأوامر: `--pin-defs ... --guard-content --exact`.
 
+توقف أيضًا عند `report.changed`. إذا اختلف تعريف أداة واحدة عن التعريف المعتمد تُرفض الدفعة كلها: لا يُحفظ شيء ولا يُلغى شيء، ويبقى كل ما اعتُمد سابقًا معتمدًا. دع شخصًا يقرأ التعريفات الجديدة. ولقبولها ثبّت الدفعة من دون الأدوات التي تغيّرت، فينتهي اعتمادها القديم، ثم ثبّت الدفعة كاملة، وفي المرتين مع `exact=True`.
+
 تضم `selection.tools` التعريفات المتوافقة منفصلةً عن المدخل (اسم أداة صحيح و`inputSchema` كائن وحدود JSON مقبولة و`outputSchema` مدعوم)، وتسرد `selection.excluded` الأدوات المستبعدة مع سبب مختصر مثل تجاوز مخطط الإخراج أو تكرار الاسم. تظهر الأدوات غير المثبتة في `offer.report.new` ولا تُرسل إلى النموذج. ترفع المدخلات غير الكائنية أو غير القائمة الخطأ `ValueError`.
+
+تقرأ الجلسة كل ما يعرضه الخادم، وليس الأدوات المثبّتة فقط. وترفض القائمة كلها إذا كان في تعريف واحد اسم غير صحيح، أو غاب عنه `inputSchema`، أو تكرر اسمه، أو زاد عمقه على 64 مستوى، وكذلك إذا زادت القائمة على 1,024 أداة أو 2 ميبيبايت من JSON. يُحسب الحجم بصيغة JSON المكتوبة برموز ASCII، فيأخذ الحرف العربي ستة رموز. لا يكفي ترك هذه الأداة بلا تثبيت. عندها يذكر `selection.list_problem` المشكلة، ويكون فارغًا في غير ذلك. استبعد هذه الأدوات مما تعيده `list_tools`:
+
+```python
+def list_tools(cursor):
+    page = fetch_page(cursor)                           # طلبك أنت إلى الخادم
+    return {**page, "tools": list(select_session_tools(page["tools"]).tools)}
+```
 
 ## مدة الصلاحية والسجل
 

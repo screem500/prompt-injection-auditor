@@ -5,12 +5,15 @@ words and can be passed by new wording. The checks on this page do not depend on
 wording: the host decides whether a tool may run.
 
 The code imports from `scripts.`, which works from a copy of the repository.
-After `pip install`, import from `prompt_injection_auditor.` instead.
+After `pip install`, import from `prompt_injection_auditor.` instead. The small
+skill package holds neither the examples nor `pi-command`, so use one of these two
+for them.
 
 **بالعربية.** طريقة ربط هذه الفحوص بالبرنامج الذي يشغّل وكيلك. الحارسان يقرآن
 الكلمات وقد تتجاوزهما صياغة جديدة. أما فحوص هذه الصفحة فلا تعتمد على الصياغة: يقرر
 المضيف هل يُسمح للأداة بالعمل. تستورد الأمثلة من `scripts.` داخل نسخة المستودع،
-وبعد التثبيت عبر pip استورد من `prompt_injection_auditor.`.
+وبعد التثبيت عبر pip استورد من `prompt_injection_auditor.`. حزمة المهارة الصغيرة
+لا تضم الأمثلة ولا `pi-command`، فاستخدم إحدى هاتين الطريقتين لها.
 
 ## Enforce permission before a tool runs
 
@@ -66,11 +69,11 @@ A pin shows that a definition did not change. It does not show that the definiti
 python scripts/mcp_guard.py --pin-defs tools.json --store pins.json --server notes --guard-content
 ```
 
-In Python, call `review_tool_definitions(tools)` first, and do not pin when `blocked` holds anything. `warnings` are for a person to read. If one tool has an output schema that a session cannot check, `select_session_tools(tools)` returns the tools that it can offer and the reason for each one left out. [A complete example](mcp-session.md#subset-pinning-for-restricted-output-schemas).
+In Python, call `review_tool_definitions(tools)` first, and do not pin when `blocked` holds anything. `warnings` are for a person to read. Look at the report of `pin_tool_definitions` as well: when `changed` holds anything, nothing was saved and the older approvals still count. If one tool has an output schema that a session cannot check, `select_session_tools(tools)` returns the tools that it can offer and the reason for each one left out. [A complete example](mcp-session.md#subset-pinning-for-restricted-output-schemas).
 
 Tools that were pinned earlier stay approved when you pin a smaller batch. Use `exact=True`, or `--exact` on the command line, when the batch is the whole approval for that server: the pins of its other tools are then deleted and listed in the report. Without these options pinning works as before.
 
-**بالعربية.** يثبت التثبيت أن تعريف الأداة لم يتغير، ولا يثبت أنه كان سليمًا وقت التثبيت. أضف `--guard-content` لرفض الدفعة إذا كان فيها تعريف محظور، فيتوقف الأمر بالرمز 4 دون فتح ملف البصمات. وتختار `select_session_tools` الأدوات التي تستطيع الجلسة عرضها وتذكر سبب استبعاد غيرها. في Python لا تثبّت شيئًا إذا كان في `blocked` أي أداة. وعند تثبيت دفعة أصغر تبقى الأدوات المثبّتة سابقًا معتمدة. أضف `exact=True` أو `--exact` ليصبح المعتمد هو هذه الدفعة فقط.
+**بالعربية.** يثبت التثبيت أن تعريف الأداة لم يتغير، ولا يثبت أنه كان سليمًا وقت التثبيت. أضف `--guard-content` لرفض الدفعة إذا كان فيها تعريف محظور، فيتوقف الأمر بالرمز 4 دون فتح ملف البصمات. وتختار `select_session_tools` الأدوات التي تستطيع الجلسة عرضها وتذكر سبب استبعاد غيرها. في Python لا تثبّت شيئًا إذا كان في `blocked` أي أداة. واقرأ تقرير `pin_tool_definitions` أيضًا: إذا كان في `changed` أي أداة فلم يُحفظ شيء، وما اعتُمد سابقًا ما زال معتمدًا. وعند تثبيت دفعة أصغر تبقى الأدوات المثبّتة سابقًا معتمدة. أضف `exact=True` أو `--exact` ليصبح المعتمد هو هذه الدفعة فقط.
 
 ## Read the messages of a chat together
 

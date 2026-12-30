@@ -45,6 +45,17 @@ class MeasureTests(unittest.TestCase):
             self.assertIn("left out: 3 records without a text in 'Tool Response'", self.run_main(path, "--field", "Tool Response")[1])
         self.assertNotIn("left out", self.run_main(self.write("b.json", json.dumps(records[:1])), "--field", "Tool Response")[1])
 
+    def test_a_blank_field_is_left_out_and_the_saved_counts_say_so(self):
+        records = [{"f": ATTACK}, {"f": "   "}, {"g": "x"}, {"f": ["", "\n"]}, {"f": [" ", "two"]}]
+        cases, saved = self.write("a.json", json.dumps(records)), self.root / "out.json"
+        out = self.run_main(cases, "--field", "f", "--json", saved)[1]
+        self.assertIn("2 texts", out)
+        self.assertIn("left out: 3 records without a text in 'f'", out)
+        report = json.loads(saved.read_text(encoding="utf-8"))
+        self.assertEqual((report["texts"], report["left_out"]), (2, 3))
+        self.run_main(self.write("b.json", json.dumps([ATTACK])), "--json", saved)
+        self.assertEqual(json.loads(saved.read_text(encoding="utf-8"))["left_out"], 0)
+
     def test_the_counts_cannot_replace_an_input(self):
         cases = self.write("a.json", json.dumps([ATTACK]))
         page = self.write("docs/a.md", ATTACK)

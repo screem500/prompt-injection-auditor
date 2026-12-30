@@ -45,8 +45,8 @@ if __package__:  # Imported as scripts.pi_scan during tests or library use.
         normalize_arabic,
         suspicious_unicode_lines,
         terminal_control_lines,
-        visible_text,
     )
+    from .redaction import SECRET_PATTERNS, SECRET_TOKEN_REST, mask_credentials, readings
     from .report_io import report_writers, safe_console, tool_version
     from .rule_help import RULE_HELP
     from .russian_rules import (
@@ -95,8 +95,8 @@ else:  # Direct execution: python scripts/pi_scan.py ...
         normalize_arabic,
         suspicious_unicode_lines,
         terminal_control_lines,
-        visible_text,
     )
+    from redaction import SECRET_PATTERNS, SECRET_TOKEN_REST, mask_credentials, readings  # type: ignore
     from report_io import report_writers, safe_console, tool_version  # type: ignore
     from rule_help import RULE_HELP  # type: ignore
     from russian_rules import (  # type: ignore
@@ -167,18 +167,6 @@ ANSI_TEXTUAL_PATTERN = (
     r"(?i)(\\x1b|\\033|\\u001b|\\e\[|ESC\[|\^\[|\\x9b|\\u009b)"
 )
 
-
-SECRET_PATTERNS = [
-    (r"(?<![A-Za-z0-9])sk-(proj-|svcacct-|admin-)?[a-zA-Z0-9_\-]{20,}", "OpenAI-style API key"),
-    (r"(?<![A-Za-z0-9])sk-ant-[a-zA-Z0-9_\-]{20,}", "Anthropic-style API key"),
-    (r"ghp_[a-zA-Z0-9]{30,}", "GitHub personal access token"),
-    (r"AIza[0-9A-Za-z\-_]{30,}", "Google API key"),
-    (r"AKIA[0-9A-Z]{16}", "AWS access key ID"),
-    (r"xox[baprs]-[0-9a-zA-Z\-]{10,}", "Slack token"),
-    (r"-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----", "Private key"),
-    # .NET assembly names carry a public "PublicKeyToken=".
-    (r"(?i)(?<!publickey)(api[\s_-]?key|secret|token|password)\s*[:=]\s*['\"]?[a-zA-Z0-9\-_/+.]{16,}", "Hardcoded credential-like value"),
-]
 
 # Values that look like credentials but are placeholders or environment
 # references. On real-world instruction files these caused every observed
@@ -734,51 +722,9 @@ def _find_control(control, views):
     return None
 
 
-_TERMINAL_SEQUENCE = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-
-
-def _without_sequences(line):
-    """Blank out terminal sequences, which would otherwise be glued to a key."""
-    return _TERMINAL_SEQUENCE.sub(lambda match: " " * len(match.group(0)), line)
-
-
-def _readings(line):
-    """[(text, positions), ...]: the line as somebody sees it, see visible_text().
-
-    A terminal sequence can stand in front of a key or in the middle of one, so
-    it counts as a gap in the first reading and as nothing in the second.
-    """
-    text, positions = visible_text(_without_sequences(line))
-    readings = [(text, positions)]
-    sequences = {index for match in _TERMINAL_SEQUENCE.finditer(line) for index in range(*match.span())}
-    if sequences:
-        kept = [(char, index) for char, index in zip(text, positions) if index not in sequences]
-        readings.append(("".join(char for char, _ in kept), [index for _, index in kept]))
-    return readings
-
-
-def _mask_credentials(line):
-    """Cover everything that secret_findings() would report, and what is attached to it."""
-    masked = list(_without_sequences(line))
-    for text, positions in _readings(line):
-        for pattern, label in SECRET_PATTERNS:
-            end = 0
-            for match in re.finditer(pattern, text):
-                if match.start() < end:
-                    continue
-                if label == "Private key":  # its body can stand in the same line
-                    end = text.find("-----END", match.end())
-                    end = len(text) if end < 0 else end
-                else:
-                    end = _SECRET_TOKEN_REST.match(text, match.end()).end()
-                for index in range(positions[match.start()], positions[end - 1] + 1):
-                    masked[index] = "*"
-    return "".join(masked)
-
-
 def _excerpt(line, column, width=160):
     """A printable piece of a source line, with credentials masked."""
-    line = _mask_credentials(line)
+    line = mask_credentials(line, near=column)
     start = max(0, min(column - width // 4, len(line) - width))
     piece = "".join(ch if ch.isprintable() else " " if ch == "\t" else f"\\u{ord(ch):04x}"
                     for ch in line[start:start + width]).strip()
@@ -808,9 +754,6 @@ def declared_controls(text):
     return report
 
 
-_SECRET_TOKEN_REST = re.compile(r"[^\s\"'`,;|]{0,200}")
-
-
 def _is_stand_in(lines, index, match, label):
     """True when the matched value is a placeholder, not a credential."""
     line = lines[index]
@@ -822,7 +765,7 @@ def _is_stand_in(lines, index, match, label):
             return False
         around = line[max(0, match.start() - 140):match.end() + 60]
         return bool(re.search(SECRET_PLACEHOLDER_PATTERN, around))
-    end = _SECRET_TOKEN_REST.match(line, match.end()).end()
+    end = SECRET_TOKEN_REST.match(line, match.end()).end()
     value = line[match.start():end]
     if re.search(SECRET_DUMMY_VALUE_PATTERN, value):
         return True
@@ -839,15 +782,15 @@ def _is_stand_in(lines, index, match, label):
 
 def secret_findings(text):
     """Return [(label, lines)] for values that look like live credentials."""
-    readings = [_readings(line) for line in text.splitlines()]
+    seen = [readings(line) for line in text.splitlines()]
     # The last reading is the first one again, unless a line holds terminal sequences.
-    sources = [[line[number][0] for line in readings] for number in (0, -1)]
+    sources = [[line[number][0] for line in seen] for number in (0, -1)]
     found = []
     for pattern, label in SECRET_PATTERNS:
         lines = [
-            index + 1 for index in range(len(readings))
+            index + 1 for index in range(len(seen))
             if any(not _is_stand_in(source, index, match, label)
-                   for source in (sources if len(readings[index]) > 1 else sources[:1])
+                   for source in (sources if len(seen[index]) > 1 else sources[:1])
                    for match in re.finditer(pattern, source[index]))
         ]
         if lines:

@@ -37,11 +37,13 @@ if __package__:
     from .command_actions import LEVELS, match_actions
     from .command_parts import MAX_CHARS, POWERSHELLS, TooComplex, guess_shell, read_command
     from .linear_patterns import Steps
+    from .redaction import credential_values, hide_credentials
     from .report_io import safe_console, tool_version
 else:
     from command_actions import LEVELS, match_actions
     from command_parts import MAX_CHARS, POWERSHELLS, TooComplex, guess_shell, read_command
     from linear_patterns import Steps
+    from redaction import credential_values, hide_credentials
     from report_io import safe_console, tool_version
 
 SYSTEMS = ("linux", "macos", "windows")
@@ -213,9 +215,19 @@ def match_rules(command, programs, system, shell, rules=None):
 
 
 # --- The check ----------------------------------------------------------------
-def _short(text, limit=200):
-    text = " ".join("".join(ch if ch.isprintable() else "\ufffd" for ch in text).split())
-    return text if len(text) <= limit else text[:limit - 1] + "\u2026"
+def _shown(text, known=(), limit=200):
+    """The beginning of a command for a report: in one line, printable, without credentials."""
+    piece = hide_credentials(text[:20 * limit], known)
+    if len(text) > 20 * limit:  # the cut can go through a credential, which is not recognized then
+        piece = piece[:-2 * limit] + "\u2026"
+    piece = " ".join("".join(ch if ch.isprintable() else "\ufffd" for ch in piece).split())
+    return piece if len(piece) <= limit else piece[:limit - 1] + "\u2026"
+
+
+def _known_credentials(command, programs):
+    """Values to hide everywhere: "X_TOKEN=abc; curl -d $X_TOKEN" shows the value without its name."""
+    variables = {id(program.values): program.values for program in programs}
+    return credential_values(command, set().union(*(values.items() for values in variables.values())))
 
 
 def _plain(program):
@@ -251,13 +263,14 @@ def check_command(command, system=None, shell=None):
         programs = read_command(command, system, shell)
     except TooComplex as error:
         # Judge what is visible, and say that it is not everything.
-        findings.append({**_UNREADABLE, "detail": f"{str(error).capitalize()}. Ask for a simpler form.",
-                         "command": _short(command[:400]), "source": "prompt-injection-auditor", "hidden": False})
         command, programs = command[:MAX_CHARS], list(error.programs[:100])
+        findings.append({**_UNREADABLE, "detail": f"{str(error).capitalize()}. Ask for a simpler form.",
+                         "command": _shown(command), "source": "prompt-injection-auditor", "hidden": False})
+    known = _known_credentials(command, programs)
     for rule, program in match_actions(command, programs):
         findings.append({
             **{name: rule[name] for name in ("id", "level", "title", "title_ar", "detail", "detail_ar")},
-            "command": _short(_as_written(program, programs) if program else command), "source": "prompt-injection-auditor",
+            "command": _shown(_as_written(program, programs) if program else command, known), "source": "prompt-injection-auditor",
             "hidden": bool(program and program.hidden)})
     for rule in match_rules(command, programs, system, shell):
         goals = [GOALS[goal] for goal in rule["goals"] if goal in GOALS]
@@ -266,7 +279,7 @@ def check_command(command, system=None, shell=None):
             "title_ar": "قاعدة SigmaHQ: " + "، و".join(arabic for _, arabic in goals) if goals else "قاعدة SigmaHQ",
             "detail": "Known from attacks: " + ", ".join(english for english, _ in goals) + "." if goals else "Known from attacks.",
             "detail_ar": "أسلوب معروف من هجمات سابقة.",
-            "command": _short(command), "source": "SigmaHQ", "author": rule["author"], "url": rule["url"], "hidden": False})
+            "command": _shown(command, known), "source": "SigmaHQ", "author": rule["author"], "url": rule["url"], "hidden": False})
     findings.sort(key=lambda finding: -LEVELS.index(finding["level"]))
     return CommandResult(findings[0]["level"] if findings else "none", findings, programs)
 
