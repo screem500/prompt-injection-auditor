@@ -17,8 +17,8 @@ new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 Two outside reviews of this unreleased version found these mistakes. Each one was
 reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
-batch always stayed approved, and `check_output_channels` repeats the address that
-it warns about.
+batch always stayed approved, and some warnings of `check_output_channels` repeat
+the whole address.
 
 - The line that a report shows for a control hides every key that `PI-SECRET`
   finds. A key with an invisible character in it was found, but shown in the
