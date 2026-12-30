@@ -15,7 +15,7 @@ Run `python -m examples.scoped_mcp` from the project root. The example uses a te
 
 ## Subset pinning for restricted output schemas
 
-`select_session_tools(tools)` is an opt-in helper for hosts using `ToolSession`'s restricted result profile. If any pinned, unchanged tool has an `outputSchema` outside the supported profile, `ToolSession.offer()` fails closed for the whole catalog (`CatalogError`). Filtering before pinning avoids letting one tool disable every sibling tool:
+`select_session_tools(tools)` is an opt-in helper for hosts using `ToolSession`'s restricted result profile. If any pinned, unchanged tool has an `outputSchema` outside the supported profile, `ToolSession.offer()` fails closed for the whole catalog (`CatalogError`). Filtering before pinning avoids letting one tool disable every sibling tool. `server_tools` holds the tools of all pages:
 
 ```python
 from scripts.mcp_guard import review_tool_definitions, pin_tool_definitions
@@ -36,13 +36,16 @@ Stop at `report.changed` too. When one definition differs from the approved one,
 
 `selection.tools` holds detached, individually compatible definitions (valid tool name and `inputSchema` object, bounded JSON, supported `outputSchema`). `selection.excluded` lists omitted names and a short `reason` (including duplicate names). Unpinned server tools appear in `offer.report.new` and are never included in `offer.tools`. Non-object entries or non-list inputs raise `ValueError`.
 
-A session reads everything that the server lists, not only the pinned tools. It refuses the whole list when one definition has an invalid name, no `inputSchema`, the name of another tool or more than 64 levels, and when the list holds more than 1,024 tools or 2 MiB of JSON. The size counts as ASCII JSON, so an Arabic letter takes six characters. Leaving such a tool unpinned is not enough. `selection.list_problem` then says what is wrong, and is empty otherwise. Leave these tools out of what `list_tools` returns:
+A session reads everything that the server lists, not only the pinned tools. It refuses the whole list when one definition has an invalid name, no `inputSchema`, the name of another tool or more than 64 levels, and when the list holds more than 1,024 tools or 2 MiB of JSON. The size counts as ASCII JSON, so an Arabic letter takes six characters. Leaving such a tool unpinned is not enough. `selection.list_problem` then says what is wrong, and is empty otherwise. `select_session_pages` leaves these tools out of what the session reads. It counts names, number and size over all pages together, because two pages can each be fine and still be too much for one catalog:
 
 ```python
-def list_tools(cursor):
-    page = fetch_page(cursor)                           # your own request to the server
-    return {**page, "tools": list(select_session_tools(page["tools"]).tools)}
+from scripts.mcp_session import select_session_pages
+
+list_tools = select_session_pages(fetch_page)           # fetch_page(cursor): your own request for one page
+session.bind(server=scope, principal=user, list_tools=list_tools, call_tool=call_tool, authorize=authorize)
 ```
+
+Make one `list_tools` for each session.
 
 ## Freshness and records
 

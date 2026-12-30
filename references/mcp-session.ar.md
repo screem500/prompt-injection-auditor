@@ -15,7 +15,7 @@
 
 ## تثبيت مجموعة الأدوات المتوافقة فقط
 
-تُضيف `select_session_tools(tools)` خيارًا مساعدًا للمضيفين الذين يستخدمون نطاق النتائج المحدود في `ToolSession`. إذا كان `outputSchema` لأداة واحدة مثبّتة غير مدعوم، يتوقف `ToolSession.offer()` عن عرض القائمة كاملة ويرمي `CatalogError`. التصفية قبل التثبيت تمنع أداة واحدة من تعطيل بقية أدوات الخادم:
+تُضيف `select_session_tools(tools)` خيارًا مساعدًا للمضيفين الذين يستخدمون نطاق النتائج المحدود في `ToolSession`. إذا كان `outputSchema` لأداة واحدة مثبّتة غير مدعوم، يتوقف `ToolSession.offer()` عن عرض القائمة كاملة ويرمي `CatalogError`. التصفية قبل التثبيت تمنع أداة واحدة من تعطيل بقية أدوات الخادم. تضم `server_tools` أدوات كل الصفحات:
 
 ```python
 from scripts.mcp_guard import review_tool_definitions, pin_tool_definitions
@@ -36,13 +36,16 @@ if report.changed:                                      # لم يُحفظ شيء
 
 تضم `selection.tools` التعريفات المتوافقة منفصلةً عن المدخل (اسم أداة صحيح و`inputSchema` كائن وحدود JSON مقبولة و`outputSchema` مدعوم)، وتسرد `selection.excluded` الأدوات المستبعدة مع سبب مختصر مثل تجاوز مخطط الإخراج أو تكرار الاسم. تظهر الأدوات غير المثبتة في `offer.report.new` ولا تُرسل إلى النموذج. ترفع المدخلات غير الكائنية أو غير القائمة الخطأ `ValueError`.
 
-تقرأ الجلسة كل ما يعرضه الخادم، وليس الأدوات المثبّتة فقط. وترفض القائمة كلها إذا كان في تعريف واحد اسم غير صحيح، أو غاب عنه `inputSchema`، أو تكرر اسمه، أو زاد عمقه على 64 مستوى، وكذلك إذا زادت القائمة على 1,024 أداة أو 2 ميبيبايت من JSON. يُحسب الحجم بصيغة JSON المكتوبة برموز ASCII، فيأخذ الحرف العربي ستة رموز. لا يكفي ترك هذه الأداة بلا تثبيت. عندها يذكر `selection.list_problem` المشكلة، ويكون فارغًا في غير ذلك. استبعد هذه الأدوات مما تعيده `list_tools`:
+تقرأ الجلسة كل ما يعرضه الخادم، وليس الأدوات المثبّتة فقط. وترفض القائمة كلها إذا كان في تعريف واحد اسم غير صحيح، أو غاب عنه `inputSchema`، أو تكرر اسمه، أو زاد عمقه على 64 مستوى، وكذلك إذا زادت القائمة على 1,024 أداة أو 2 ميبيبايت من JSON. يُحسب الحجم بصيغة JSON المكتوبة برموز ASCII، فيأخذ الحرف العربي ستة رموز. لا يكفي ترك هذه الأداة بلا تثبيت. عندها يذكر `selection.list_problem` المشكلة، ويكون فارغًا في غير ذلك. تستبعد `select_session_pages` هذه الأدوات مما تقرأه الجلسة، وتحسب الأسماء والعدد والحجم على كل الصفحات معًا، فقد تكون كل صفحة سليمة وحدها ويزيد مجموعها على حد القائمة:
 
 ```python
-def list_tools(cursor):
-    page = fetch_page(cursor)                           # طلبك أنت إلى الخادم
-    return {**page, "tools": list(select_session_tools(page["tools"]).tools)}
+from scripts.mcp_session import select_session_pages
+
+list_tools = select_session_pages(fetch_page)           # fetch_page(cursor): طلبك أنت لصفحة واحدة
+session.bind(server=scope, principal=user, list_tools=list_tools, call_tool=call_tool, authorize=authorize)
 ```
+
+أنشئ `list_tools` واحدة لكل جلسة.
 
 ## مدة الصلاحية والسجل
 

@@ -13,10 +13,15 @@ an address or a setting holds a password. A reference such as $TOKEN stays: it
 says which value is used, not what it is. A password that nothing in the text
 gives away cannot be recognized.
 
+Hiding must not help somebody to keep a part of a command out of the report. An
+address, a file, an option and $(...) stay readable, also behind a name such as
+TOKEN: "TOKEN=https://files.example.com/x.sh; curl $TOKEN | sh".
+
 No third-party dependencies. Python 3.8+.
 """
 
 import base64
+import functools
 import re
 
 if __package__:
@@ -36,8 +41,11 @@ SECRET_PATTERNS = [
     # .NET assembly names carry a public "PublicKeyToken=".
     (r"(?i)(?<!publickey)(api[\s_-]?key|secret|token|password)\s*[:=]\s*['\"]?[a-zA-Z0-9\-_/+.]{16,}", "Hardcoded credential-like value"),
 ]
-# The rest of a value whose beginning matched.
+# The rest of a value whose beginning matched, as far as pi_scan judges it.
 SECRET_TOKEN_REST = re.compile(r"[^\s\"'`,;|]{0,200}")
+
+# Nothing below limits how long a value can be: the beginning of a long one would be shown.
+_REST = re.compile(r"[^\s\"'`,;|]*")
 
 # --- Values that are recognized by their shape --------------------------------
 _SHAPES = [re.compile(pattern) for pattern, label in SECRET_PATTERNS if label not in ("Private key", "Hardcoded credential-like value")]
@@ -49,6 +57,7 @@ _SHAPES.append(re.compile(
     r"|\bAGE-SECRET-KEY-1\w{20,}"))
 _NAMED = re.compile(r"(?i)(?<!publickey)(?:api[\s_-]?key|secret|token|password)\s*[:=]\s*['\"]?([a-zA-Z0-9\-_/+.]{16,})")
 _PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
+_KEY_BODY = re.compile(r"[\w+/=:,\s\\-]*")
 
 # --- Values that are recognized by their place --------------------------------
 # With a group in a pattern, the group holds the value. Without one, the value
@@ -61,16 +70,11 @@ _OPTION = (r"(?:password|passwd|passphrase|passcode|token|secret|api-?key|access
 _X_HEADER = r"x-(?=[\w-]*(?:key|token|secret|auth))[\w-]*"
 _HEADER = r"(?:(?:proxy-)?authorization|" + _X_HEADER + r"|api-?key|[\w-]*-token|(?:set-)?cookie)"
 _SCHEME = r"(?:(?:bearer|basic|token|digest|apikey|negotiate)(?:\s|\\ |%20)+)"
-_READS_IT = (r"(?:sudo\s+(?:-\w+\s+){0,5}-\w{0,8}S\b|[^|;&\n]{0,300}(?:--password-stdin|--with-token|--stdin\b|--passphrase-fd\s*=?0|-pass(?:in)?\s+stdin)"
-             r"|pw\s[^|;&\n]{0,200}\s-[hH]\s*0|kinit\b|cryptsetup\b|su\b)")
 _LAST_WORD = r"""("[^"]*"|'[^']*'|[^\s<>"'`()-][^\s<>"'`()]*)\s*(?=\Z|\d?[<>]|[)`])"""
 _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     # https://user:password@host. A lone name in front of the @ is a token when it is long.
     r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:([^\s/\"'`<>]+)@(?=[\w\[$*])",
     r"\b[a-z][a-z0-9+.-]{1,30}://([^\s/@:\"'`<>]{16,})(?::[^\s/@\"'`<>]*)?@(?=[\w\[$*])",
-    # name:password@host as an argument of its own
-    r"(?<![\w/.:@-])(?!(?:npm|jsr|workspace|file|git|docker|image|mailto|smtp|sip|xmpp|acct):)(?:[\w.-]{0,40}/)?[\w.-]{1,40}:([^\s\"'/]{3,200})"
-    r"@(?:(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}|\d{1,3}(?:\.\d{1,3}){3})(?=[\s\"':/]|\Z)",
     # "Authorization: Bearer x", up to the closing quote, and the same without quotes
     r"\"\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?([^\"\n]+)",
     r"'\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?([^'\n]+)",
@@ -84,7 +88,7 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?<![\w.-])(?!publickeytoken)[\w.-]*" + _NAME + r"\\?[\"']?(?:(?:={1,3}|=>|:=)(?=\S)|\s+(?:={1,3}|=>|:=)\s*|=\s+(?=[\"']))",
     r"(?<![\w.-])(?:[\w.-]*[_.-])?" + _SHORT_NAME + r"[\"']?=(?=\S)",
     r"[\"'][\w.-]*(?:" + _NAME + r"|pass|pwd)\\?[\"']\s*:\s*(?=\\?[\"'\d])",
-    r"(?<![\w.-])[\w.-]*" + _NAME + r"\s*:\s*(?:(?=[\"'])|(?=[^\s\"',;]{0,80}\d)(?=[^\s\"',;]{6}))",
+    r"(?<![\w.-])[\w.-]*" + _NAME + r"\s*:\s*(?:(?=[\"'])|(?=[^\s\"',;]{0,80}\d)(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80}))",
     r"--from-literal[=\s]+[\"']?[\w.-]+=",
     # set DB_PASSWORD=x y in cmd, setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
     r"(?:\A|[&|(\n])[ \t]{0,20}set[ \t]+\"?[\w.-]*(?:" + _NAME + "|" + _SHORT_NAME + r")=([^&|\n\"]+)",
@@ -102,8 +106,7 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"\bconvertto-securestring\s+(?:-string\s+)?(?!-)",
     r"(\"[^\"\n]*\"|'[^'\n]*')\s*\|\s*convertto-securestring\b",
     r"(?:/v|-name)\s+\"?(?!disable|enable|allow|force|no)[\w.-]{0,60}password\"?\s[^|&\n]{0,80}?(?:/d|-value)\s+",
-    # echo x | sudo -S rm y, echo x | docker login --password-stdin, sudo -S rm y <<< x
-    r"\b(?:echo|printf)\s+(?:-\w+\s+){0,3}(?:[\"']?%s(?:\\n)?[\"']?\s+)?(?=(?:\"[^\"\n]*\"|'[^'\n]*'|[^|;&\n\"']){0,200}\|\s*" + _READS_IT + ")",
+    # sudo -S rm y <<< x
     r"(?:--password-stdin|--with-token|--stdin|--passphrase-fd\s*=?0|\bsudo\s[^|;&<\n]{0,200}|\bchpasswd)\s*<<<\s*",
 )]
 # Options that mean a password in one program and something else in others.
@@ -120,12 +123,13 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"openssl", r"\s-[kK]\s+"),
     (r"openssl\s+passwd|mkpasswd", r"\s" + _LAST_WORD),
     (r"curl|https?|xh|ab|hey", r"\s(?:-[a-zA-Z]{0,8}[uUaA]|--user|--proxy-user|--auth)(?:=|\s*)[\"']?[^\s:\"'=]{0,80}:(?!\d{1,5}(?:\s|\Z)|//)"),
+    (r"curl|https?|xh|ab|hey", r"\s(?:-[a-zA-Z]{0,8}[uUaA]|--user|--proxy-user|--auth)(?:=|\s*)[\"']?([^\s:\"'=]{12,}):(?=[\"']?(?:\s|\Z))"),  # -u key:
     (r"curl", r"\s(?:-b|--cookie)(?:=|\s*)(?=[\"']?[\w.-]+=)"),
     (r"smbclient|rpcclient|smbget", r"\s(?:-U|--user)[=\s]*[\"']?[^\s%\"']+%"),
     (r"lftp|ncftp(?:put|get|ls)?", r"\s-u\s*[\"']?[^\s,\"']+,"),
     (r"net1?(?:\.exe)?\s+user", r"(?i)\buser\s+(?:\"[^\"]*\"|[^\s/]\S*)\s+(?![/*])"),
     (r"net1?(?:\.exe)?\s+use", r"\\\\\S+\s+(?![/*])"),
-    (r"htpasswd", r"\s-[a-zA-Z]{0,8}b[a-zA-Z]{0,8}\s(?:[^<>]{0,300}\s)?" + _LAST_WORD),
+    (r"htpasswd(?:\s+-\w+(?:\s+\d+)?){0,6}?\s+-[a-zA-Z]{0,8}b[a-zA-Z]{0,8}", r"\s" + _LAST_WORD),
     (r"chpasswd", r"(?:[\"']|(?<![\w/.:-]))[a-z_][\w.-]{0,31}:"),
     (r"(?:p?npm|yarn)\s+config", r"(?i)_(?:authtoken|auth|password)[\"']?\s+(?!-)"),
     (r"dscl", r"\s-passwd\s+\S+\s+"),
@@ -134,20 +138,32 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"[\w:.-]+\s+secrets?\s+(?:set|put|add|import)", r"\s(?:\w+=|-b\s*|--body[=\s]\s*)"),
     (r"heroku\s+config:set|vault\s+(?:kv\s+)?(?:put|patch|write)", r"\s[\w.-]+="),
 )]
+# corp/admin:password@host as an argument of its own, which some programs take
+_ARGUMENT = re.compile(r"[^\s\"']+")
+_ACCOUNT = re.compile(r"(?:--?[\w-]+=)?(?!(?:npm|jsr|workspace|file|git|docker|image|mailto|smtp|sip|xmpp|acct):)(?:[\w.-]{0,40}/)?[\w.-]{1,40}:(?!//)", re.IGNORECASE)
+_AT_HOST = re.compile(r"@(?:(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}|\d{1,3}(?:\.\d{1,3}){3})(?![\w-]|\.\w)", re.IGNORECASE)
+# echo x | sudo -S rm y, echo x | docker login --password-stdin
+_READS_IT = re.compile(r"\|\s*(?:sudo\s+(?:-\w+\s+){0,5}-\w{0,8}S\b|[^|;&\n]*(?:--password-stdin|--with-token|--stdin\b|--passphrase-fd\s*=?0|-pass(?:in)?\s+stdin)"
+                       r"|pw\s[^|;&\n]*\s-[hH]\s*0|kinit\b|cryptsetup\b|su\b)", re.IGNORECASE)
+_SAYS_IT = re.compile(r"\b(?:echo|printf)\s+(?:-\w+\s+){0,3}(?:[\"']?%s(?:\\n)?[\"']?\s+)?(?=\S)", re.IGNORECASE)
 # One command of a line. A separator inside quotes does not end it.
 _COMMAND = re.compile(r"""(?:"[^"\n]*"|'[^'\n]*'|[^|;&\n"'])+|["']""")
 
-# $TOKEN, $(pass show x), %TOKEN%, <token>, {{ token }} and *** give nothing away.
-_REFERENCE = re.compile(r"(?:\$\{?[\w:.]+(?::?-|:?\?[^}]*)?\}?|\$|\$[({]{1,2}.*|`.*|%\w+%|<[^<>]*>?|\{\{.*|\*+|\.{3}|\\"
-                        r"|true|false|null|none|yes|no|include|omit|same-origin|new-object|convertto-securestring|read-host|import-clixml|invoke-(?:restmethod|webrequest)"
+# $TOKEN, %TOKEN%, <token>, {{ token }} and *** give nothing away.
+_REFERENCE = re.compile(r"(?:\$\{?[\w:.]+(?::?-|:?\?[^}]*)?\}?|\$|\$\{\{.*|%\w+%|<[^<>]*>?|\{\{.*|\*+|\.{3}|\\"
+                        r"|true|false|null|none|yes|no|include|omit|same-origin|(?:bearer|basic|token|digest)\s*"
+                        r"|new-object|convertto-securestring|read-host|import-clixml|invoke-(?:restmethod|webrequest)"
                         r"|get-(?:credential|content|secret|random|item\w*|azkeyvaultsecret))\Z", re.DOTALL | re.IGNORECASE)
 _DEFAULT = re.compile(r"\$\{\w+:?[-=]\w")  # ${TOKEN:-this is a value}
 _SOURCE = re.compile(r"(?:id|type|src|source|env|file|fd)[=:]|stdin\b", re.IGNORECASE)  # --secret id=x, -passin file:x
-_FILE = re.compile(r"(?:~|\.{1,2}|[A-Za-z]:|/[\w.-]+)[\\/][\w .\\/-]*\Z|[\w./-]+\.(?:pem|key|json|ya?ml|txt|p12|pfx|env)\Z")
-_CAN_BE_A_FILE = re.compile(r"(?i)private-?_?key|credential|pwd|auth|(?:\A|\s)[-/][\w-]*[\s=:]*\Z")
+# What runs inside of a value, and values that are no secret: whoever reads the report needs them.
+_RUNS = re.compile(r"\$\(|`[a-z~./][^`]*(?:`|\Z)", re.IGNORECASE)
+_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]{1,30}://[^\s/?#\"'`<>]+", re.IGNORECASE)
+_FILE_OR_OPTION = re.compile(r"(?:(?:~|\.{1,2}|[A-Za-z]:|/[\w.-]+)[\\/]|[\\/~]\Z)[\w .\\/~*?{}$-]*\Z|--?[A-Za-z][A-Za-z-]*\Z|[\w./-]+\.(?:pem|key|json|ya?ml|txt|p12|pfx|env)\Z")
+_FOLDER = re.compile(r"[\\/][\w.-]+\Z")  # a password can begin with "/" as well
+_HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,24}(?::\d+)?(?:/\S*)?\Z", re.IGNORECASE)
 
 _TERMINAL_SEQUENCE = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-_NEAR = 4000  # more than the longest usual key on both sides of what a report shows
 _ENCODED = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}")
 
 
@@ -171,6 +187,7 @@ def readings(line):
     return found
 
 
+@functools.lru_cache(maxsize=4)
 def _open_quotes(text):
     """For every place where the quote that is open there begins, as a shell reads it, or -1."""
     states, quote, begin, escaped = [], "", -1, False
@@ -221,12 +238,36 @@ def _private_keys(text):
     end = 0
     for match in _PRIVATE_KEY.finditer(text):
         if match.start() >= end:
-            end = text.find("-----END", match.end())
-            end = len(text) if end < 0 else end
+            last = _KEY_BODY.match(text, match.end()).end()
+            end = text.find("-----END", match.end(), last)
+            end = last if end < 0 else end
             yield match.start(), end
 
 
-def _by_place(text):
+def _accounts(text):
+    """corp/admin:password@host. The password can hold an "@" itself."""
+    for word in _ARGUMENT.finditer(text) if "@" in text else ():
+        account, hosts = _ACCOUNT.match(word.group(0)), list(_AT_HOST.finditer(word.group(0)))
+        if account and hosts and hosts[-1].start() >= account.end() + 3:
+            start, end = word.start() + account.end(), word.start() + hosts[-1].start()
+            if "/" not in text[start:end]:
+                yield start, end
+
+
+def _spoken(text):
+    """What echo or printf gives to a program that reads a password."""
+    last = 0
+    for reader in _READS_IT.finditer(text):
+        command = None
+        for command in _COMMAND.finditer(text, last, reader.start()):
+            pass
+        last = reader.start() + 1
+        said = command and _SAYS_IT.search(text, command.start(), command.end())
+        if said:
+            yield said.end(), said.end() + len(text[said.end():command.end()].rstrip())
+
+
+def _matches(text):
     """(match of a pattern, where the text of the match begins), pattern by pattern."""
     for pattern in _ANYWHERE:
         for match in pattern.finditer(text):
@@ -238,6 +279,26 @@ def _by_place(text):
                 if program.search(command):
                     for match in option.finditer(command):
                         yield match, start
+
+
+def _by_place(text):
+    """(start, end, the text that gave it away) for everything where a password is expected."""
+    for start, end in (*_accounts(text), *_spoken(text)):
+        yield start, end, ""
+    pattern, hidden = None, 0
+    for match, moved in _matches(text):
+        if match.re is not pattern:
+            pattern, hidden = match.re, 0
+        start, end = (moved + place for place in match.span(pattern.groups))
+        if not pattern.groups:
+            start = end
+        if start < hidden:  # "token=token=token=..." is one value
+            continue
+        if not pattern.groups:
+            begin = _open_quotes(text)[start]
+            end = _value_end(text, start, text[begin] if begin >= 0 else "", begin >= moved + match.start())
+        hidden = max(end, hidden)
+        yield start, end, match.group(0)
 
 
 def _decoded(blob):
@@ -256,77 +317,87 @@ def _spans(text, depth=2):
     for match in _ENCODED.finditer(text) if depth else ():  # echo Y3VybCAtdSBs... | base64 -d | sh
         if any(next(_spans(inner, depth - 1), None) for inner in _decoded(match.group(0))):
             yield match.span()
-    for pattern in _SHAPES:
+    for pattern in (*_SHAPES, _NAMED):
+        hidden = 0
         for match in pattern.finditer(text):
-            yield match.start(), SECRET_TOKEN_REST.match(text, match.end()).end()
-    for match in _NAMED.finditer(text):
-        if not _REFERENCE.match(match.group(1)):
-            yield match.start(1), SECRET_TOKEN_REST.match(text, match.end()).end()
-    quotes, pattern, hidden = None, None, 0
-    for match, moved in _by_place(text):
-        if match.re is not pattern:
-            pattern, hidden = match.re, 0
-        start, end = (moved + place for place in match.span(pattern.groups))
-        if not pattern.groups:
-            start = end
-        if start < hidden:  # "token=token=token=..." is one value
-            continue
-        if not pattern.groups:
-            quotes = quotes or _open_quotes(text)
-            begin = quotes[start]
-            end = _value_end(text, start, text[begin] if begin >= 0 else "", begin >= moved + match.start())
-        hidden = max(end, hidden)
+            start = match.start(pattern.groups)
+            if start >= hidden and not _REFERENCE.match(match.group(pattern.groups)):
+                hidden = _REST.match(text, match.end()).end()
+                yield start, hidden
+    for start, end, before in _by_place(text):
         if text[start:start + 2] in ("\\'", '\\"'):  # leave the quotes
             start += 2
         elif text[start:start + 1] in _QUOTED:
             end -= end - start > 1 and text[end - 1] == text[start]
             start += 1
         value = text[start:end]
-        literal = False
-        if value.startswith("$") and text[start - 1:start] == "'":  # '$ecret' is a password, "$ecret" the name of one
-            quotes = quotes or _open_quotes(text)
-            literal = quotes[start - 1] < 0
-        if not (_REFERENCE.match(value) and not _DEFAULT.match(value) and not literal or _SOURCE.match(value)
-                or _FILE.match(value) and _CAN_BE_A_FILE.search(match.group(0))):
+        # '$ecret' is a password, "$ecret" the name of one
+        literal = value.startswith("$") and text[start - 1:start] == "'" and _open_quotes(text)[start - 1] < 0
+        runs = None if literal else _RUNS.search(value)
+        if runs:  # "x$(curl ... | sh)"
+            end = start + runs.start()
+            value = text[start:end]
+        if _REFERENCE.match(value) and not _DEFAULT.match(value) and not literal or _SOURCE.match(value):
+            continue
+        address = _ADDRESS.match(value)
+        if address:
+            start += address.end()
+        if _random(text[start:end]) or not address and not _FILE_OR_OPTION.match(value):
             yield start, end
 
 
+def _random(value):
+    """Whether a part of it looks like a key: small letters, capital letters and digits in one run."""
+    return any(len(run) >= 10 and re.search("[a-z]", run) and re.search("[A-Z]", run) and re.search("[0-9]", run) for run in re.findall("[A-Za-z0-9]+", value))
+
+
+def _needed(value):
+    """An address, a file, a host or an option. A report that hides them does not say what a command does."""
+    return any(pattern.match(value) for pattern in (_ADDRESS, _FILE_OR_OPTION, _FOLDER, _HOST))
+
+
 def _tells(value):
-    """Whether a value is so particular that it can be hidden wherever it stands."""
-    return len(value) >= 6 and (len(value) >= 12 or any(char.isdigit() for char in value)) and not value.isspace()
+    """Whether a value can be hidden wherever it stands, because it is no word and no name."""
+    kinds = all(re.search(kind, value) for kind in ("[a-z]", "[A-Z]", "[0-9]"))
+    return (len(value) >= 8 and kinds or len(value) >= 20 and bool(re.search("[0-9]", value))) and not _needed(value)
 
 
 _SECRET_NAME = re.compile(rf"(?:{_NAME}|(?:\A|[_.-]){_SHORT_NAME})\Z", re.IGNORECASE)
 
 
-def credential_values(text, assigned=()):
-    """The credentials in a text, to hide them in another text that repeats them.
-
-    ``assigned`` holds variables as (name, value) pairs. The names tell which of
-    them are credentials.
-    """
-    values = {text[start:end] for start, end in credential_spans(text)}
-    values.update(value for name, value in assigned if _SECRET_NAME.search(name))
-    return {value for value in values if _tells(value)}
+def credential_values(text):
+    """The credentials in a text, to hide them in another text that repeats them."""
+    return {value for value in (text[start:end] for start, end in credential_spans(text)) if _tells(value)}
 
 
-def credential_spans(line, near=None, known=()):
+def named_credentials(variables):
+    """The values of variables such as X_TOKEN, for a text that has the values in place of the names."""
+    return {value for name, value in variables if len(value) >= 3 and _SECRET_NAME.search(name) and not _needed(value) and not _RUNS.search(value)}
+
+
+def hide_words(text, words):
+    """The text with "****" for each of these words, where it stands alone."""
+    for word in sorted((word for word in words if not re.fullmatch(r"[\w-]+", word)), key=len, reverse=True):
+        text = text.replace(word, "****")
+    return re.sub(r"[\w-]+", lambda match: "****" if match.group(0) in words else match.group(0), text)
+
+
+def credential_spans(line, known=()):
     """Where credentials stand in the line, as sorted (start, end) without overlap.
 
-    ``near`` limits the search in a very long line to the neighbourhood of one
-    place. ``known`` holds values that are hidden wherever they stand.
+    ``known`` holds values that are hidden wherever they stand. Pass the whole
+    line and cut it afterwards: a part of a value is not recognized.
     """
-    first, last = (0, len(line)) if near is None else (max(0, near - _NEAR), near + _NEAR)
-    found = [(positions[start], positions[end - 1] + 1) for text, positions in readings(line) for start, end in _private_keys(text)]
-    for text, positions in readings(line[first:last]):
-        spans = {(start, end) for start, end in _spans(text) if end > start}
+    found = []
+    for text, positions in readings(line):
+        spans = {(start, end) for start, end in (*_private_keys(text), *_spans(text)) if end > start}
         # The same value can stand elsewhere in the line, with nothing that gives it away.
         for value in {text[start:end] for start, end in spans if _tells(text[start:end])}.union(known):
             place = text.find(value)
             while place >= 0:
                 spans.add((place, place + len(value)))
                 place = text.find(value, place + len(value))
-        found += [(first + positions[start], first + positions[end - 1] + 1) for start, end in spans]
+        found += [(positions[start], positions[end - 1] + 1) for start, end in spans]
     merged = []
     for start, end in sorted(found):
         if merged and start <= merged[-1][1]:
@@ -344,9 +415,10 @@ def _replace(text, spans, cover):
     return "".join(parts) + text[last:]
 
 
-def mask_credentials(line, near=None):
+@functools.lru_cache(maxsize=8)  # several findings can show the same long line
+def mask_credentials(line):
     """The line with a star for every character of a credential, so that positions stay."""
-    return _replace(without_sequences(line), credential_spans(line, near), lambda length: "*" * length)
+    return _replace(without_sequences(line), credential_spans(line), lambda length: "*" * length)
 
 
 def hide_credentials(text, known=()):

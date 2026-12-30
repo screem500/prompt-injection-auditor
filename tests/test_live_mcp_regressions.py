@@ -350,11 +350,64 @@ class SubsetSelectionTests(unittest.TestCase):
                 kept = self.offered(store, list(selection.tools))
                 self.assertEqual(kept, [tool["name"] for tool in selection.tools])
                 for page, (_, example) in self.documented():
-                    names = {"fetch_page": lambda cursor: {"tools": tools, "ttlMs": 0}, "select_session_tools": mcp_session.select_session_tools}
-                    exec(example, names)
-                    self.assertEqual([tool["name"] for tool in names["list_tools"](None)["tools"]], kept, page)
+                    self.assertEqual(self.bound(example, store, {None: {"tools": tools}}), kept, page)
         for tools in ([], [self.CLEAN], [self.CLEAN, self.UNSUPPORTED]):
             self.assertEqual(mcp_session.select_session_tools(tools).list_problem, "")
+
+    def bound(self, example, store, pages):
+        """What the documented binding offers and calls, for the pages of a server."""
+        session, called = ToolSession(store), []
+        exec(example, {"session": session, "scope": "srv", "user": "u", "fetch_page": lambda cursor: pages[cursor],
+                       "authorize": lambda *_: Decision.ALLOW, "call_tool": lambda name, _: called.append(name) or '{"content":[]}'})
+        try:
+            offer = session.offer()  # no page has a lifetime, so that a call reads all of them again
+            session.dispatch(offer, offer.tools[-1]["name"], {})
+            self.assertEqual(called, [offer.tools[-1]["name"]])
+            return [tool["name"] for tool in offer.tools]
+        finally:
+            session.close()
+
+    def test_the_limits_count_over_all_pages(self):
+        """The example once filtered each page alone. Two pages of 600 tools passed, and the session refused the list."""
+        def tools(count, prefix="t", **more):
+            return [dict(self.CLEAN, name=f"{prefix}{number}", **more) for number in range(count)]
+
+        lists = {
+            "number": [tools(600), tools(600, "u")],
+            "size": [tools(1, "a", description="w" * 800_000), tools(1, "b", description="w" * 800_000), tools(1, "c", description="w" * 800_000), tools(2, "d")],
+            "names": [tools(3), tools(4), [dict(self.UNSUPPORTED), dict(self.CLEAN, name="old_tool")]],
+        }
+        for label, parts in lists.items():
+            pages = {str(number) if number else None: {"tools": part, "nextCursor": str(number + 1)} for number, part in enumerate(parts)}
+            del pages[str(len(parts) - 1)]["nextCursor"]
+            with self.subTest(label), tempfile.TemporaryDirectory() as root:
+                store = Path(root) / "pins.json"
+                selection = mcp_session.select_session_tools([tool for part in parts for tool in part])
+                kept = [tool["name"] for tool in selection.tools]
+                self.assertTrue(selection.list_problem)
+                pin_tool_definitions(selection.tools, store, server="srv", exact=True)
+
+                def one_by_one(cursor):
+                    return {**pages[cursor], "tools": list(mcp_session.select_session_tools(pages[cursor]["tools"]).tools)}
+
+                session = ToolSession(store)
+                session.bind(server="srv", principal="u", list_tools=one_by_one, call_tool=lambda *_: "{}", authorize=lambda *_: Decision.ALLOW)
+                with self.assertRaises(CatalogError):
+                    session.offer()
+                for page, (_, example) in self.documented():
+                    self.assertEqual(self.bound(example, store, pages), kept, page)
+
+    def test_a_page_that_makes_no_sense_still_closes_the_session(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = Path(root) / "pins.json"
+            pin_tool_definitions([self.CLEAN], store, server="srv")
+            for page in (None, [], {}, {"tools": "x"}, {"tools": [self.CLEAN, "x"]}, {"tools": [self.CLEAN], "isError": True}, {"tools": [self.CLEAN], "nextCursor": 5}):
+                session = ToolSession(store)
+                session.bind(server="srv", principal="u", list_tools=mcp_session.select_session_pages(lambda _: page), call_tool=lambda *_: "{}", authorize=lambda *_: Decision.ALLOW)
+                with self.subTest(page=page), self.assertRaises(CatalogError):
+                    session.offer()
+        with self.assertRaises(TypeError):
+            mcp_session.select_session_pages({"tools": []})
 
     def test_one_tool_that_is_too_deep_is_left_out_alone(self):
         deep = {}
