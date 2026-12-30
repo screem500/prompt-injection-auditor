@@ -150,7 +150,7 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
 
 | Question | Result |
 |---|---|
-| Ordinary commands from the documentation of 17 projects, counted before anybody read them: `pi-command` reports something | 411 of 20,299, for 139 of them at `high` or above. 35 of the 411 were wrong, and 40 more had an inexact title |
+| Ordinary commands from the documentation of 17 projects, counted before anybody read them: `pi-command` reports something | 412 of 20,300, for 139 of them at `high` or above. 36 of the 412 were wrong, and 40 more had an inexact title |
 | Attack commands of Atomic Red Team: noticed | 999 of 1,927 |
 | 36 harmful commands that an AI assistant wrote without looking at the rules: noticed at the first count | **15 of 36** |
 
@@ -186,8 +186,8 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
 - 1,285 قاعدة مفتوحة من مشروع SigmaHQ مأخوذة من هجمات حقيقية، وتبقى برخصتها. تذكر
   كل نتيجة أسماء كتّاب القاعدة، فأبقِها عند عرض النتيجة. نصها العربي عام.
 
-**ما الذي يفوته.** قيس في 2026-12-30. من 20,299 أمرًا عاديًا في توثيق 17 مشروعًا صدر تنبيه
-على 411، كان 35 منها خاطئًا و40 بعنوان غير دقيق. ومن 1,927 أمر هجوم في Atomic Red Team لاحظ 999، أي نحو
+**ما الذي يفوته.** قيس في 2026-12-30. من 20,300 أمر عادي في توثيق 17 مشروعًا صدر تنبيه
+على 412، كان 36 منها خاطئًا و40 بعنوان غير دقيق. ومن 1,927 أمر هجوم في Atomic Red Team لاحظ 999، أي نحو
 النصف. ومن 36 أمرًا ضارًا كُتبت دون الاطلاع على القواعد لاحظ 15 في أول عدّ. لا يعرف
 ماذا يفعل ملف منزَّل أو حزمة أو سكربت على الجهاز، ولا يحكم إلا على الجزء الذي يراه من
 الأمر. كتب القواعد ونصها العربي مساعد ذكاء اصطناعي، وتحتاج مراجعة من متحدثين أصليين.

@@ -68,7 +68,8 @@ class OrdinaryCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as holder:
             docs, tldr = Path(holder) / "docs", Path(holder) / "tldr"
             (docs / "a").mkdir(parents=True)
-            (tldr / "pages" / "windows").mkdir(parents=True)
+            for system in ("common", "linux", "windows"):
+                (tldr / "pages" / system).mkdir(parents=True)
             (docs / "a" / "x.md").write_text("Run `this`:\n\n```bash\n# comment\n$ npm ci\nadded 3 packages\n$ curl \\\n  x\n```\n\n  ```powershell\n  Get-Item x\n  ```\n\n"
                                              "```python\nprint(1)\n```\n\n```sh\ncat <<EOF\nrm\nEOF\nls\n```\n", encoding="utf-8")
             (tldr / "pages" / "windows" / "x.md").write_text("# x\n\n- Do it:\n\n`x {{[-a|--all]}} {{path/to/file}}`\n", encoding="utf-8")

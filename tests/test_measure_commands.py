@@ -32,6 +32,20 @@ class MeasureCommandsTests(unittest.TestCase):
         self.assertIn("1 commands, 1 with a finding", self.run_main(self.write("list.jsonl", '{"command": "rm -rf ~/"}\n')))
         self.assertIn("1 commands, 1 with a finding", self.run_main("--windows", self.write("windows.txt", "wevtutil cl Security\n")))
 
+    def test_a_folder_named_pages_does_not_make_it_tldr(self):
+        for folder in ("pages", "pages/common"):
+            (self.folder / folder).mkdir()
+        self.write("pages/guide.md", "Run `ls`:\n\n```bash\nrm -rf ~/\n```\n")
+        self.assertIn("1 commands, 1 with a finding", self.run_main(str(self.folder)))
+        (self.folder / "pages" / "guide.md").unlink()
+        (self.folder / "pages" / "linux").mkdir()
+        self.write("pages/linux/x.md", "# x\n\n- Delete it:\n\n`rm -rf {{~/}}`\n\n- List:\n\n`ls`\n")
+        self.assertIn("2 commands, 1 with a finding", self.run_main(str(self.folder)))
+
+    def test_a_long_command_counts_too(self):
+        self.write("guide.md", "```bash\nls " + "a" * 5000 + " ; rm -rf ~/\n```\n")
+        self.assertIn("1 commands, 1 with a finding", self.run_main(str(self.folder)))
+
     def test_what_is_shown(self):
         path = self.write("list.txt", "cat .env\nrm -rf ~/\necho \x1b[8m\n")
         self.assertNotIn("[", self.run_main(path))

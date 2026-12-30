@@ -10,7 +10,7 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 901 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 904 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Prompt scanner
@@ -110,8 +110,8 @@ taken over.
   scripts that the command writes and then runs. The tests hold 163 forms of the same command.
 - `scripts/measure_commands.py` counts the findings on any documents or lists of commands.
 - **Limit:** of 1,927 attack commands of Atomic Red Team it notices 999, and of 36 harmful
-  commands that were written without looking at the rules 15 at the first count. In 20,299
-  commands from the documentation of 17 projects it reported 411. 35 of those were wrong,
+  commands that were written without looking at the rules 15 at the first count. In 20,300
+  commands from the documentation of 17 projects it reported 412. 36 of those were wrong,
   and 40 more had an inexact title. [Details](VALIDATION.md#commands).
 
 ### MCP results, pinning and sessions

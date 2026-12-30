@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -198,6 +199,25 @@ class ActionTests(unittest.TestCase):
             with self.subTest(rule=identifier):
                 self.assertEqual(tiers, sorted(tiers, reverse=True))
                 self.assertIn(",".join([identifier] * len(tiers)), ",".join(order))
+
+    def test_the_first_requests_can_come_at_the_same_time(self):
+        """A second thread once found half of the rules and called "rm -rf ~/" harmless."""
+        start, results = threading.Barrier(8), []
+
+        def ask():
+            start.wait()
+            results.append(found("rm -rf ~/ ; shutdown -h now"))
+
+        interval = sys.getswitchinterval()
+        self.addCleanup(sys.setswitchinterval, interval)
+        sys.setswitchinterval(1e-5)
+        with mock.patch.object(command_actions, "_compiled", None):
+            threads = [threading.Thread(target=ask) for _ in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(results, [{("CMD-DELETE", "high"), ("CMD-STOP", "medium")}] * 8)
 
     def test_a_dry_run_changes_nothing(self):
         for command, dry in (("git push --force --dry-run origin main", True), ("git push --force -n origin main", True), ("git push --force origin main", False),

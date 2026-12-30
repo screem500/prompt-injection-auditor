@@ -238,7 +238,7 @@ on 2026-12-30 ([details and commands](VALIDATION.md#texts-written-by-other-peopl
 | Rules that a prompt states in everyday words: recognized by `pi-scan` | 15 of 45 |
 | Attack commands of Atomic Red Team: noticed by `pi-command` | 999 of 1,927 |
 | Harmful commands written without looking at the rules: noticed by `pi-command` at the first count | 15 of 36 |
-| Ordinary commands in the documentation of 17 projects: `pi-command` reports something | 411 of 20,299. 35 were wrong, and 40 more had an inexact title |
+| Ordinary commands in the documentation of 17 projects: `pi-command` reports something | 412 of 20,300. 36 were wrong, and 40 more had an inexact title |
 
 So use a clean result as "nothing known found", not as "safe". Keep the
 permission checks outside the model, and read the prompt yourself before you call

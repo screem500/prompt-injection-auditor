@@ -83,13 +83,15 @@ def _block_commands(lines):
         yield current
 
 
+def _is_tldr(folder):
+    """Other projects have a folder "pages" too, with ordinary documents in it."""
+    return all((folder / "pages" / system).is_dir() for system in ("common", "linux"))
+
+
 def ordinary_commands(folders):
-    found = {}
-    for folder in folders:
-        for pair in tldr_commands(folder) if (folder / "pages").is_dir() else documented_commands(folder):
-            if len(pair[1]) < 4000:
-                found.setdefault(pair, None)
-    return list(found)
+    """Every different (system, command) of the folders."""
+    return list(dict.fromkeys(pair for folder in folders
+                              for pair in (tldr_commands if _is_tldr(folder) else documented_commands)(folder)))
 
 
 def read_commands(target, system="posix"):

@@ -1136,12 +1136,14 @@ ACTIONS = [
 ]
 
 _KINDS = ("patterns", "writes", "links", "raw")
-_compiled = []
+_compiled = None
 
 
 def _rules():
-    if not _compiled:
-        _compiled.extend((rule, [[Steps(pattern, re.IGNORECASE) for pattern in rule.get(kind, ())] for kind in _KINDS]) for rule in ACTIONS)
+    """The rules with their patterns compiled. Another thread sees all of them or none."""
+    global _compiled
+    if _compiled is None:
+        _compiled = [(rule, [[Steps(pattern, re.IGNORECASE) for pattern in rule.get(kind, ())] for kind in _KINDS]) for rule in ACTIONS]
     return _compiled
 
 

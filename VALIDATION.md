@@ -332,18 +332,18 @@ these documents.
 
 | Documentation | Commands | With a finding | From `high` on |
 |---|---|---|---|
-| Redis, goose, Astro, Laravel, Gemini CLI, Hugo, Codex, aider | 9,598 | 214 (2.2%) | 55 (0.6%) |
+| Redis, goose, Astro, Laravel, Gemini CLI, Hugo, Codex, aider | 9,599 | 215 (2.2%) | 55 (0.6%) |
 | InfluxDB, pnpm, Flutter, Podman, Traefik, Strapi, React Native, SvelteKit, Ansible | 10,701 | 197 (1.8%) | 84 (0.8%) |
 
-The AI assistant that wrote the rules then read the 411 findings one by one, twice.
-**35 were wrong**, for example a public signing key taken for a secret one, a program that
+The AI assistant that wrote the rules then read the 412 findings one by one, twice.
+**36 were wrong**, for example a public signing key taken for a secret one, a program that
 writes its own log, and a request to `whoami.docker.localhost` that never leaves the
 device. **40 more had an inexact title**: 29 times `npx -y` was called a package "from an
 unusual place", although it comes from the usual store and only leaves out a question. The
 other 336 say what the command does: an installer in the form `curl ... | sh`,
 `kubectl delete namespace`, a line added to `~/.bashrc`.
 
-After the corrections the same commands give 389 findings, 124 of them from `high` on. Four
+After the corrections the same commands give 390 findings, 124 of them from `high` on. Five
 are still wrong. The number to expect on other commands is the first one.
 
 **Harmful commands.**
@@ -468,8 +468,8 @@ miss one.
 - **الروسية:** لم يلاحظ الحارسان أي هجوم من 24 صياغة جديدة كُتبت بعد اكتمال
   الأنماط. تعرف القواعد الروسية العبارات الشائعة وقليلًا غيرها. ولم تغيّر أي قرار
   في 3,999 صفحة توثيق روسية.
-- **الأوامر (قيست في 2026-12-30):** من 20,299 أمرًا عاديًا في توثيق 17 مشروعًا أصدر
-  `pi-command` تنبيهًا على 411 (2.0%). بعد قراءتها كلها تبيّن أن 35 منها خاطئة و40
+- **الأوامر (قيست في 2026-12-30):** من 20,300 أمر عادي في توثيق 17 مشروعًا أصدر
+  `pi-command` تنبيهًا على 412 (2.0%). بعد قراءتها كلها تبيّن أن 36 منها خاطئة و40
   بعنوان غير دقيق. ومن 36 أمرًا ضارًا كُتبت دون الاطلاع على القواعد لاحظ 15 في أول عدّ.
   ومن 1,927 أمر هجوم في Atomic Red Team لاحظ 999. نحو نصف أوامر الهجوم المعروفة يمر
   دون تنبيه.
