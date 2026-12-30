@@ -1101,6 +1101,7 @@ class PinReport:
     changed: list = field(default_factory=list)    # dicts: name, old_digest, new_digest, pinned_at
     new: list = field(default_factory=list)        # presented but never pinned
     missing: list = field(default_factory=list)    # pinned but not presented
+    removed: list = field(default_factory=list)    # no longer approved, see exact=True
 
 
 def _pin_key(server, name):
@@ -1277,16 +1278,20 @@ def _prepare_pins(tools, server):
     return prepared
 
 
-def pin_tool_definitions(tools, store_path, server=""):
+def pin_tool_definitions(tools, store_path, server="", *, exact=False):
     """Record the current digest of every tool definition in `tools`
     (dicts, JSON strings, or a list of them) into `store_path`, scoped to
     `server`. Unchanged entries retain their approval timestamps. If any
     definition changed, the entire batch remains unsaved and the PinReport
-    lists pending additions in `new` instead of `pinned`."""
-    return _commit_pins(_prepare_pins(tools, server), store_path, server)
+    lists pending additions in `new` instead of `pinned`.
+
+    Without `exact`, tools that an earlier batch approved stay approved. With
+    `exact=True` this batch is the whole approval for `server`: pins of its
+    other tools are deleted and listed in `removed`."""
+    return _commit_pins(_prepare_pins(tools, server), store_path, server, exact=exact)
 
 
-def _commit_pins(prepared, store_path, server, source_path=None):
+def _commit_pins(prepared, store_path, server, source_path=None, exact=False):
     report = PinReport(server=server)
     # The lock covers load -> modify -> save so concurrent pin operations
     # serialize instead of last-writer-wins.
@@ -1315,9 +1320,14 @@ def _commit_pins(prepared, store_path, server, source_path=None):
                     "name": name, "old_digest": pin.get("digest"),
                     "new_digest": digest, "pinned_at": pin.get("pinned_at"),
                 })
+        if exact and not report.changed:
+            wanted = {_pin_key(server, name) for name in prepared}
+            for key in [key for key, pin in store["pins"].items()
+                        if (pin.get("server") or "") == server and key not in wanted]:
+                report.removed.append(store["pins"].pop(key).get("name", key))
         if report.changed:
             report.new, report.pinned = report.pinned, []
-        elif report.pinned or (not prepared and not os.path.lexists(store_path)):
+        elif report.pinned or report.removed or (not prepared and not os.path.lexists(store_path)):
             # An empty first approval can explicitly initialize a new store.
             _save_pin_store(store_path, store)
     return report
@@ -1383,6 +1393,8 @@ def _print_pin_report(report, action):
         print(f"  [?] new, not pinned: {_safe_path_key(name)}")
     for name in report.missing:
         print(f"  [-] pinned but not presented: {_safe_path_key(name)}")
+    for name in report.removed:
+        print(f"  [-] no longer approved: {_safe_path_key(name)}")
 
 
 def _run_pin_mode(argv):
@@ -1404,12 +1416,16 @@ def _run_pin_mode(argv):
                         help="also exit 2 for missing tools during verification")
     parser.add_argument("--guard-content", action="store_true",
                         help="with --pin-defs, refuse BLOCK tool definitions (exit 4) before writing")
+    parser.add_argument("--exact", action="store_true",
+                        help="with --pin-defs, also end the approval of every other tool of this --server")
     args = parser.parse_args(argv)
     pin = args.pin_defs is not None
     if pin and args.require_complete:
         parser.error("--require-complete requires --verify-defs")
     if args.guard_content and not pin:
         parser.error("--guard-content requires --pin-defs")
+    if args.exact and not pin:
+        parser.error("--exact requires --pin-defs")
     if not args.store:
         parser.error("--store requires a nonempty path")
 
@@ -1426,7 +1442,7 @@ def _run_pin_mode(argv):
             report = None
         elif pin:
             report = _commit_pins(_prepare_pins(tools, args.server), args.store,
-                                  args.server, source_path=args.pin_defs)
+                                  args.server, source_path=args.pin_defs, exact=args.exact)
         else:
             report = verify_tool_pins(tools, args.store, server=args.server)
     except (OSError, ValueError, TypeError, RecursionError) as exc:

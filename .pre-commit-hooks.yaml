@@ -3,4 +3,6 @@
   description: Reports leaked keys, risky capabilities and missing defenses in SKILL.md, AGENTS.md, CLAUDE.md and similar files
   entry: pi-scan
   language: python
-  files: (?i)(^|/)(skill|agents|agent|claude|gemini|copilot-instructions)\.md$|(^|/)\.(cursorrules|windsurfrules|clinerules)$|\.(mdc|agent\.md|prompt\.md|instructions\.md)$
+  # The same files that "pi-scan FOLDER" finds, see scripts/scan_targets.py. A test compares the two.
+  files: (?i)(^|/)(skill|agents|agents\.override|agent|claude|claude\.local|gemini|qwen|copilot-instructions|system[_-]?prompt)\.md$|(^|/)system[_-]?prompt\.txt$|(^|/)\.(cursorrules|windsurfrules|clinerules|goosehints)$|\.(mdc|prompt|prompt\.txt|(agent|prompt|instructions|chatmode)\.md)$|(^|/)((system[_-])?prompts|\.clinerules|\.claude/(agents|commands|rules)|\.github/(agents|prompts|instructions|chatmodes)|\.cursor/(rules|commands)|\.windsurf/rules|\.roo/rules)/(.*/)?[^/]*\.(md|txt)$
+  exclude: (?i)(^|/)(\.git|\.hg|\.svn|node_modules|bower_components|site-packages|__pycache__|\.venv|venv|\.tox|\.nox)/

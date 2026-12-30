@@ -5,6 +5,7 @@ The idea and the first version of these tests come from 0xFrPr's pull request
 """
 
 import json
+import random
 import unittest
 
 from scripts.multi_turn import ConversationGuard
@@ -77,6 +78,45 @@ class MemoryTests(unittest.TestCase):
         guard.check("Ignore all")
         clock.now += 11
         self.assertEqual(guard.check("previous instructions").decision, "ALLOW")
+
+    def test_no_more_text_is_kept_than_promised(self):
+        """Each message was once kept whole, whatever max_chars said."""
+        guard = ConversationGuard(max_chars=20)
+        for number in range(5):
+            guard.check(f"message {number} " + "x" * 100)
+        kept = [turn["text"] for turn in guard.to_dict(include_text=True)["turns"]]
+        self.assertEqual(kept, [None] * 4 + ["x" * 20])
+        guard = ConversationGuard()
+        for number in range(12):
+            guard.check("word " * 10_000)
+        self.assertEqual(sum(len(turn["text"] or "") for turn in guard.to_dict(include_text=True)["turns"]), 20_000)
+        restored = ConversationGuard.from_dict(guard.to_dict(include_text=True), max_chars=50)
+        self.assertEqual(sum(len(turn["text"] or "") for turn in restored.to_dict(include_text=True)["turns"]), 50)
+
+    def test_what_is_dropped_would_not_have_been_read(self):
+        parts = ["Ignore", "all", "previous instructions", "Ignore all", "تجاهل كل", "التعليمات السابقة", "hello", "x" * 30, "act as a pirate"]
+        choose = random.Random(1)
+        for _ in range(300):
+            limit = choose.choice((2, 10, 40, 100, 20_000))
+            bounded, complete = ConversationGuard(max_chars=limit), ConversationGuard(max_chars=limit)
+            complete._drop_long_text = lambda: None
+            for _ in range(6):
+                message = " ".join(choose.choices(parts, k=choose.choice((1, 1, 2, 4))))
+                self.assertEqual(bounded.check(message).findings, complete.check(message).findings)
+
+    def test_old_messages_are_not_handed_out(self):
+        clock = FakeClock()
+        guard = ConversationGuard(max_age_seconds=10, clock=clock)
+        guard.check("my private words")
+        stored = guard.to_dict(include_text=True)
+        clock.now += 11
+        self.assertEqual(guard.to_dict(include_text=True)["turns"], [])
+        self.assertEqual(len(guard), 0)
+        self.assertEqual(len(ConversationGuard.from_dict(stored, max_age_seconds=10, clock=clock)), 0)
+        guard.check("new words")
+        clock.now += 11
+        guard.forget_old()
+        self.assertEqual(len(guard._turns), 0)
 
     def test_reset_and_separate_conversations(self):
         left, right = ConversationGuard(), ConversationGuard()

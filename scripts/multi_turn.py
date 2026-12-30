@@ -51,9 +51,11 @@ def _signals(findings):
 class ConversationGuard:
     """Bounded memory of one conversation. Never share one between users.
 
-    max_turns, max_age_seconds and max_chars limit what is remembered. The
-    text of the messages stays in this object and leaves it only through
-    to_dict(include_text=True).
+    max_turns, max_age_seconds and max_chars limit what is remembered: of long
+    messages only the end is kept, max_chars in total. The text stays in this
+    object and leaves it only through to_dict(include_text=True). An object
+    cannot act by itself, so messages that grew too old go at the next call.
+    Call forget_old() for a chat that is idle, and reset() when it ends.
     """
 
     def __init__(self, warn_at=30, block_at=60, *, max_turns=12, max_age_seconds=1800,
@@ -71,15 +73,30 @@ class ConversationGuard:
 
     def __len__(self):
         """How many messages are remembered."""
+        self.forget_old()
         return len(self._turns)
 
     def reset(self):
         """Forget everything, for example when a new topic starts."""
         self._turns.clear()
 
-    def _forget_old(self, now):
-        while self._turns and now - self._turns[0][0] > self.max_age_seconds:
+    def forget_old(self):
+        """Drop the messages that are older than max_age_seconds."""
+        self._drop_before(self._clock() - self.max_age_seconds)
+
+    def _drop_before(self, oldest):
+        while self._turns and self._turns[0][0] < oldest:
             self._turns.popleft()
+
+    def _drop_long_text(self):
+        """Keep max_chars in total. check() would not read more than that anyway."""
+        left = self.max_chars
+        for place in range(len(self._turns) - 1, -1, -1):
+            when, text, signals = self._turns[place]
+            if text is not None:
+                text = text[-left:] if left > 0 else None
+                left -= len(text or "") + 1
+                self._turns[place] = (when, text, signals)
 
     def _recent_messages(self, latest):
         """The remembered messages that still fit, and the new one."""
@@ -96,7 +113,7 @@ class ConversationGuard:
         if not isinstance(text, str):
             raise TypeError("the message must be a string")
         now = self._clock()
-        self._forget_old(now)
+        self._drop_before(now - self.max_age_seconds)
         alone = shield_input(text, self.warn_at, self.block_at)
         findings, score, signals = list(alone.findings), alone.score, _signals(alone.findings)
 
@@ -131,6 +148,7 @@ class ConversationGuard:
         if decision != BLOCK:
             # The host drops a blocked message, so the model never reads it.
             self._turns.append((now, text, signals))
+            self._drop_long_text()
         return ConversationResult(decision, score, findings, alone)
 
     def to_dict(self, include_text=False):
@@ -140,6 +158,7 @@ class ConversationGuard:
         ask for it. Without it a restored guard still counts signals, but it
         cannot join a new message to the ones before.
         """
+        self.forget_old()
         return {"version": _SCHEMA, "turns": [
             {"time": when, "signals": signals, "text": text if include_text else None}
             for when, text, signals in self._turns]}
@@ -156,4 +175,6 @@ class ConversationGuard:
                     or not isinstance(signals, dict) or not all(type(weight) is int for weight in signals.values()):
                 raise ValueError("malformed turn in a stored conversation")
             guard._turns.append((when, text, dict(signals)))
+        guard.forget_old()
+        guard._drop_long_text()
         return guard

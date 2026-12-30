@@ -45,6 +45,7 @@ if __package__:  # Imported as scripts.pi_scan during tests or library use.
         normalize_arabic,
         suspicious_unicode_lines,
         terminal_control_lines,
+        visible_text,
     )
     from .report_io import report_writers, safe_console, tool_version
     from .rule_help import RULE_HELP
@@ -94,6 +95,7 @@ else:  # Direct execution: python scripts/pi_scan.py ...
         normalize_arabic,
         suspicious_unicode_lines,
         terminal_control_lines,
+        visible_text,
     )
     from report_io import report_writers, safe_console, tool_version  # type: ignore
     from rule_help import RULE_HELP  # type: ignore
@@ -740,11 +742,43 @@ def _without_sequences(line):
     return _TERMINAL_SEQUENCE.sub(lambda match: " " * len(match.group(0)), line)
 
 
+def _readings(line):
+    """[(text, positions), ...]: the line as somebody sees it, see visible_text().
+
+    A terminal sequence can stand in front of a key or in the middle of one, so
+    it counts as a gap in the first reading and as nothing in the second.
+    """
+    text, positions = visible_text(_without_sequences(line))
+    readings = [(text, positions)]
+    sequences = {index for match in _TERMINAL_SEQUENCE.finditer(line) for index in range(*match.span())}
+    if sequences:
+        kept = [(char, index) for char, index in zip(text, positions) if index not in sequences]
+        readings.append(("".join(char for char, _ in kept), [index for _, index in kept]))
+    return readings
+
+
+def _mask_credentials(line):
+    """Cover everything that secret_findings() would report, and what is attached to it."""
+    masked = list(_without_sequences(line))
+    for text, positions in _readings(line):
+        for pattern, label in SECRET_PATTERNS:
+            end = 0
+            for match in re.finditer(pattern, text):
+                if match.start() < end:
+                    continue
+                if label == "Private key":  # its body can stand in the same line
+                    end = text.find("-----END", match.end())
+                    end = len(text) if end < 0 else end
+                else:
+                    end = _SECRET_TOKEN_REST.match(text, match.end()).end()
+                for index in range(positions[match.start()], positions[end - 1] + 1):
+                    masked[index] = "*"
+    return "".join(masked)
+
+
 def _excerpt(line, column, width=160):
     """A printable piece of a source line, with credentials masked."""
-    line = _without_sequences(line)
-    for pattern, _ in SECRET_PATTERNS:
-        line = re.sub(pattern, lambda match: "*" * len(match.group(0)), line)
+    line = _mask_credentials(line)
     start = max(0, min(column - width // 4, len(line) - width))
     piece = "".join(ch if ch.isprintable() else " " if ch == "\t" else f"\\u{ord(ch):04x}"
                     for ch in line[start:start + width]).strip()
@@ -805,14 +839,16 @@ def _is_stand_in(lines, index, match, label):
 
 def secret_findings(text):
     """Return [(label, lines)] for values that look like live credentials."""
-    source = [re.sub("[\u200b-\u200f\u202a-\u202e\u2060\ufeff]", "", _without_sequences(line))
-              for line in text.splitlines()]
+    readings = [_readings(line) for line in text.splitlines()]
+    # The last reading is the first one again, unless a line holds terminal sequences.
+    sources = [[line[number][0] for line in readings] for number in (0, -1)]
     found = []
     for pattern, label in SECRET_PATTERNS:
         lines = [
-            index + 1 for index, line in enumerate(source)
+            index + 1 for index in range(len(readings))
             if any(not _is_stand_in(source, index, match, label)
-                   for match in re.finditer(pattern, line))
+                   for source in (sources if len(readings[index]) > 1 else sources[:1])
+                   for match in re.finditer(pattern, source[index]))
         ]
         if lines:
             found.append((label, lines))
@@ -1413,8 +1449,10 @@ def main():
         print(f"Not reported (--ignore): {', '.join(sorted(ignored))}")
 
     reports = {"JSON": args.json_path, "Markdown": args.md_path, "SARIF": args.sarif_path}
+    # A file that was too large to scan is still somebody's original.
+    inputs = names + [name for name, _ in skipped if os.path.exists(name)]
     try:
-        with report_writers(names, reports) as writers:
+        with report_writers(inputs, reports) as writers:
             if "JSON" in writers:
                 report = (to_json(only["target"], only["findings"], only["score"], only["controls"])
                           if single else to_json_overview(results, skipped))

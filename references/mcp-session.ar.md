@@ -22,11 +22,15 @@ from scripts.mcp_guard import review_tool_definitions, pin_tool_definitions
 from scripts.mcp_session import select_session_tools
 
 selection = select_session_tools(server_tools)          # أدوات منفصلة وأسباب الاستبعاد
-review = review_tool_definitions(selection.tools)       # مراجعة المحتوى مسؤولية المضيف
-pin_tool_definitions(selection.tools, store_path, server=scope)
+review = review_tool_definitions(selection.tools)       # يقرأ الصياغة ولا يقرر شيئًا
+if review.blocked:                                      # لا تعتمد أي أداة من هذا الخادم
+    raise ValueError(f"blocked tools: {[item['name'] for item in review.blocked]}")
+pin_tool_definitions(selection.tools, store_path, server=scope, exact=True)
 ```
 
-تضم `selection.tools` التعريفات المتوافقة منفصلةً عن المدخل (اسم أداة صحيح و`inputSchema` كائن وحدود JSON مقبولة و`outputSchema` مدعوم)، وتسرد `selection.excluded` الأدوات المستبعدة مع سبب مختصر مثل تجاوز مخطط الإخراج أو تكرار الاسم. تظهر الأدوات غير المثبتة في `offer.report.new` ولا تُرسل إلى النموذج. ترفع المدخلات غير الكائنية أو غير القائمة الخطأ `ValueError`، ويظل فحص محتوى الأدوات المختارة مسؤولية المضيف قبل التثبيت.
+تثبيت البصمة يعني اعتماد الأداة، لذلك توقف عند `review.blocked`، ودع شخصًا يقرأ الأدوات المذكورة في `review.warnings`. يجعل `exact=True` هذه الدفعة هي كل المعتمد في النطاق. ومن دونه تبقى الأداة التي ثبّتتها دفعة سابقة معتمدة، حتى لو استُبعدت أو حُظرت الآن، وقد يعطّل مخطط إخراجها غير المدعوم `offer()`. يذكر التقرير الأدوات التي أُلغي اعتمادها في `removed`. وفي سطر الأوامر: `--pin-defs ... --guard-content --exact`.
+
+تضم `selection.tools` التعريفات المتوافقة منفصلةً عن المدخل (اسم أداة صحيح و`inputSchema` كائن وحدود JSON مقبولة و`outputSchema` مدعوم)، وتسرد `selection.excluded` الأدوات المستبعدة مع سبب مختصر مثل تجاوز مخطط الإخراج أو تكرار الاسم. تظهر الأدوات غير المثبتة في `offer.report.new` ولا تُرسل إلى النموذج. ترفع المدخلات غير الكائنية أو غير القائمة الخطأ `ValueError`.
 
 ## مدة الصلاحية والسجل
 

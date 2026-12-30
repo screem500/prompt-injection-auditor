@@ -9,8 +9,38 @@ second. The scanner takes whole folders, installs with pip and runs as a GitHub
 Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attacks
 split over several messages. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 843 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 857 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
+
+### Corrections of 2026-12-30
+
+An outside review of this unreleased version found these mistakes. Each one was
+reproduced first and has a test now. v2.12.1 does not have them, except that
+pins of an earlier batch always stayed approved.
+
+- The line that a report shows for a control hides every key that `PI-SECRET`
+  finds. A key with an invisible character in it was found, but shown in the
+  terminal, in JSON and in Markdown. Finding and hiding now read a line in the same
+  way, a soft hyphen or a color code inside a key no longer hides it, and the rest
+  of the value after the key and the body of a private key are covered too.
+- A report can no longer take the place of an instruction file that a folder scan
+  left out, such as one over a million bytes. `scripts/measure_guards.py --json`
+  refuses to replace its own input as well.
+- The documented example for `select_session_tools` stops at `review.blocked`. It
+  used to pin the blocked tools with the others. A test runs the example.
+- New: `pin_tool_definitions(..., exact=True)` and `--pin-defs ... --exact` make a
+  batch the whole approval for a server. Tools that an earlier batch pinned lose
+  their approval and are listed in `removed`. Without the option pinning works as
+  before.
+- `select_session_tools` leaves out one tool with too deeply nested JSON instead of
+  failing for all of them.
+- `ConversationGuard` keeps 20,000 characters in total, as documented. It used to
+  keep every message whole. `to_dict()` no longer hands out messages that are too
+  old, and `forget_old()` clears an idle chat. No decision changes.
+- `scripts/measure_guards.py --field NAME` counts that field only and says how many
+  records do not have it. The published counts are not affected.
+- The pre-commit hook chooses the same files as a folder scan. It missed `prompts/`,
+  `.claude/agents/`, `system_prompt.md` and others.
 
 ### Prompt scanner
 
