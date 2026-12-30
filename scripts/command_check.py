@@ -27,6 +27,7 @@ No third-party dependencies. Python 3.8+.
 """
 
 import argparse
+import functools
 import json
 import re
 import sys
@@ -37,13 +38,13 @@ if __package__:
     from .command_actions import LEVELS, match_actions
     from .command_parts import MAX_CHARS, POWERSHELLS, TooComplex, guess_shell, read_command
     from .linear_patterns import Steps
-    from .redaction import credential_values, hide_credentials
+    from .redaction import credential_values, hide_credentials, hide_words, named_credentials
     from .report_io import safe_console, tool_version
 else:
     from command_actions import LEVELS, match_actions
     from command_parts import MAX_CHARS, POWERSHELLS, TooComplex, guess_shell, read_command
     from linear_patterns import Steps
-    from redaction import credential_values, hide_credentials
+    from redaction import credential_values, hide_credentials, hide_words, named_credentials
     from report_io import safe_console, tool_version
 
 SYSTEMS = ("linux", "macos", "windows")
@@ -216,27 +217,25 @@ def match_rules(command, programs, system, shell, rules=None):
 
 # --- The check ----------------------------------------------------------------
 def _shown(text, known=(), limit=200):
-    """The beginning of a command for a report: in one line, printable, without credentials."""
-    piece = hide_credentials(text[:20 * limit], known)
-    if len(text) > 20 * limit:  # the cut can go through a credential, which is not recognized then
-        piece = piece[:-2 * limit] + "\u2026"
-    piece = " ".join("".join(ch if ch.isprintable() else "\ufffd" for ch in piece).split())
-    return piece if len(piece) <= limit else piece[:limit - 1] + "\u2026"
+    """The beginning of a command for a report: in one line, printable, without credentials.
+
+    Hiding comes first. A credential that is cut is not recognized, and its beginning would be shown.
+    """
+    text = hide_credentials(text, known)
+    text = " ".join("".join(ch if ch.isprintable() else "\ufffd" for ch in text).split())
+    return text if len(text) <= limit else text[:limit - 1] + "\u2026"
 
 
-def _known_credentials(command, programs):
-    """Values to hide everywhere: "X_TOKEN=abc; curl -d $X_TOKEN" shows the value without its name."""
-    variables = {id(program.values): program.values for program in programs}
-    return credential_values(command, set().union(*(values.items() for values in variables.values())))
-
-
-def _plain(program):
+def _plain(program, secrets=()):
     """One program as it was written, or as the shell reads it when the writing hides that: "X=rm; $X -rf ~"."""
     written = re.sub("[\"'\\\\^`]", "", program.raw)
-    return program.raw if all(part in written for word in program.words for part in word.split()) else program.text[2 if program.piped else 0:]
+    if all(part in written for word in program.words for part in word.split()):
+        return program.raw
+    name, space, rest = program.text[2 if program.piped else 0:].partition(" ")
+    return name + space + hide_words(rest, secrets)  # X_TOKEN=abc; curl -d $X_TOKEN
 
 
-def _as_written(program, programs):
+def _as_written(program, programs, secrets=()):
     """The part of the command that a finding is about, with the pipe that feeds it."""
     while True:
         level = [other for other in programs if other.parent is program.parent and other.statement == program.statement]
@@ -244,7 +243,7 @@ def _as_written(program, programs):
         while level[start].piped and start and level[start - 1].feeds:
             start -= 1
         if not program.piped or start < end or program.parent is None:
-            return " | ".join(map(_plain, level[start:end + 1]))
+            return " | ".join(_plain(other, secrets) for other in level[start:end + 1])
         program = program.parent
 
 
@@ -263,14 +262,18 @@ def check_command(command, system=None, shell=None):
         programs = read_command(command, system, shell)
     except TooComplex as error:
         # Judge what is visible, and say that it is not everything.
-        command, programs = command[:MAX_CHARS], list(error.programs[:100])
+        if len(command) > MAX_CHARS:  # without the last word, which is cut
+            command = command[:max(command.rfind(space, 0, MAX_CHARS) for space in " \t\n") + 1]
+        programs = list(error.programs[:100])
         findings.append({**_UNREADABLE, "detail": f"{str(error).capitalize()}. Ask for a simpler form.",
-                         "command": _shown(command), "source": "prompt-injection-auditor", "hidden": False})
-    known = _known_credentials(command, programs)
+                         "command": _shown(command) or "\u2026", "source": "prompt-injection-auditor", "hidden": False})
+    known = credential_values(command)
+    secrets = named_credentials(set().union(*({id(program.values): program.values.items() for program in programs}.values())))
+    shown = functools.lru_cache(maxsize=None)(lambda text: _shown(text, known))
     for rule, program in match_actions(command, programs):
         findings.append({
             **{name: rule[name] for name in ("id", "level", "title", "title_ar", "detail", "detail_ar")},
-            "command": _shown(_as_written(program, programs) if program else command, known), "source": "prompt-injection-auditor",
+            "command": shown(_as_written(program, programs, secrets) if program else command), "source": "prompt-injection-auditor",
             "hidden": bool(program and program.hidden)})
     for rule in match_rules(command, programs, system, shell):
         goals = [GOALS[goal] for goal in rule["goals"] if goal in GOALS]
@@ -279,7 +282,7 @@ def check_command(command, system=None, shell=None):
             "title_ar": "قاعدة SigmaHQ: " + "، و".join(arabic for _, arabic in goals) if goals else "قاعدة SigmaHQ",
             "detail": "Known from attacks: " + ", ".join(english for english, _ in goals) + "." if goals else "Known from attacks.",
             "detail_ar": "أسلوب معروف من هجمات سابقة.",
-            "command": _shown(command, known), "source": "SigmaHQ", "author": rule["author"], "url": rule["url"], "hidden": False})
+            "command": shown(command), "source": "SigmaHQ", "author": rule["author"], "url": rule["url"], "hidden": False})
     findings.sort(key=lambda finding: -LEVELS.index(finding["level"]))
     return CommandResult(findings[0]["level"] if findings else "none", findings, programs)
 

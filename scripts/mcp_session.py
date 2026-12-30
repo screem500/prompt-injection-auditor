@@ -47,8 +47,7 @@ class SessionToolSelection:
     """Compatible subset for host pinning and tools excluded with short reasons.
 
     ``list_problem`` is empty, or says why a session refuses the list that the
-    server gave, whatever is pinned. ``list_tools`` has to return the selection
-    then.
+    server gave, whatever is pinned. Bind select_session_pages() then.
     """
 
     tools: Tuple[dict, ...]
@@ -56,31 +55,43 @@ class SessionToolSelection:
     list_problem: str = ""
 
 
-def _selection_problem(tool, room):
-    """Return (reason, None) when one definition would block or fail offer(), or
-    (None, what is left of ``room`` in the catalog)."""
-    name = tool.get("name")
-    if type(name) is not str or not _TOOL_NAME.fullmatch(name):
-        return "invalid or missing tool name", None
-    if type(tool.get("inputSchema")) is not dict:
-        return "inputSchema must be a JSON object", None
-    try:
-        snapshot = json.loads(json.dumps(tool, ensure_ascii=False, allow_nan=False))
-        _preflight_json(snapshot, float("inf"))
-    except (CatalogError, ValueError, TypeError, RecursionError, OverflowError):
-        return "definition is not within bounded JSON catalog limits", None
-    try:
-        size = MAX_BYTES - _encode_definition(snapshot, MAX_BYTES)[1]
-    except CatalogError:
-        return "definition exceeds single-tool catalog size limit", None
-    if "outputSchema" in snapshot:
+class _Selection:
+    """What was kept so far: names, number and size, as one catalog counts them."""
+
+    def __init__(self):
+        self.names, self.count, self.room = set(), 0, MAX_BYTES
+
+    def problem(self, tool):
+        """A reason when this definition would block or fail offer(), or None when it is kept."""
+        name = tool.get("name")
+        if type(name) is str:
+            if name in self.names:
+                return "duplicate tool name in catalog"
+            self.names.add(name)
+        if type(name) is not str or not _TOOL_NAME.fullmatch(name):
+            return "invalid or missing tool name"
+        if type(tool.get("inputSchema")) is not dict:
+            return "inputSchema must be a JSON object"
         try:
-            check_schema(snapshot["outputSchema"])
-        except (ValueError, TypeError, RecursionError):
-            return "outputSchema uses keywords outside the guarded result profile", None
-    if size > room:
-        return "no room left: all definitions together exceed the catalog size limit", None
-    return None, room - size
+            snapshot = json.loads(json.dumps(tool, ensure_ascii=False, allow_nan=False))
+            _preflight_json(snapshot, float("inf"))
+        except (CatalogError, ValueError, TypeError, RecursionError, OverflowError):
+            return "definition is not within bounded JSON catalog limits"
+        try:
+            size = MAX_BYTES - _encode_definition(snapshot, MAX_BYTES)[1]
+        except CatalogError:
+            return "definition exceeds single-tool catalog size limit"
+        if "outputSchema" in snapshot:
+            try:
+                check_schema(snapshot["outputSchema"])
+            except (ValueError, TypeError, RecursionError):
+                return "outputSchema uses keywords outside the guarded result profile"
+        if size > self.room:
+            return "no room left: all definitions together exceed the catalog size limit"
+        if self.count == MAX_TOOLS:
+            return "no room left: too many tools for one catalog"
+        self.count, self.room = self.count + 1, self.room - size
+        return None
 
 
 def _list_problem(items):
@@ -104,10 +115,10 @@ def select_session_tools(tools):
     fail. The input list is never mutated, and returned
     tool definitions are detached JSON snapshots.
 
-    A session reads the whole list of the server, also tools that are not
-    pinned. It refuses all of it for one malformed or repeated definition, or
-    when the list is too large. selection.list_problem says so. Then pass the
-    selection on in the list_tools callback as well.
+    Pass the tools of all pages. A session reads the whole list of the server,
+    also tools that are not pinned. It refuses all of it for one malformed or
+    repeated definition, or when the list is too large. selection.list_problem
+    says so, and select_session_pages() leaves such tools out of the session.
     """
     if isinstance(tools, (str, bytes, dict)):
         raise ValueError("expected a list of tool definition objects")
@@ -115,26 +126,41 @@ def select_session_tools(tools):
         items = list(tools)
     except TypeError as exc:
         raise ValueError("expected a list of tool definition objects") from exc
-    selected, excluded, seen_names, room = [], [], set(), MAX_BYTES
+    selected, excluded, kept = [], [], _Selection()
     for tool in items:
         if type(tool) is not dict:
             raise ValueError("each tool definition must be a JSON object")
-        name = tool.get("name")
-        label = name if type(name) is str else ""
-        if type(name) is str and name in seen_names:
-            excluded.append({"name": label, "reason": "duplicate tool name in catalog"})
-            continue
-        if type(name) is str:
-            seen_names.add(name)
-        reason, left = _selection_problem(tool, room)
-        if reason is None and len(selected) == MAX_TOOLS:
-            reason = "no room left: too many tools for one catalog"
-        if reason is not None:
-            excluded.append({"name": label, "reason": reason})
-            continue
-        room = left
-        selected.append(json.loads(json.dumps(tool, ensure_ascii=False, allow_nan=False)))
+        reason = kept.problem(tool)
+        if reason is None:
+            selected.append(json.loads(json.dumps(tool, ensure_ascii=False, allow_nan=False)))
+        else:
+            name = tool.get("name")
+            excluded.append({"name": name if type(name) is str else "", "reason": reason})
     return SessionToolSelection(tuple(selected), tuple(excluded), _list_problem(items))
+
+
+def select_session_pages(fetch_page):
+    """Return a list_tools callback that keeps what select_session_tools() keeps.
+
+    ``fetch_page(cursor)`` is the host's own request for one page. Names, number
+    and size count over all pages of a list together. Filtering each page alone
+    is not enough, because a session refuses two pages that only fit one by one.
+    Use one callback per session.
+    """
+    if not callable(fetch_page):
+        raise TypeError("fetch_page must be callable")
+    kept = _Selection()
+
+    def list_tools(cursor):
+        nonlocal kept
+        if cursor is None:  # a new list begins
+            kept = _Selection()
+        page = fetch_page(cursor)
+        if type(page) is not dict or type(page.get("tools")) is not list:
+            return page  # the session refuses it, like an entry that is no object
+        return {**page, "tools": [tool for tool in page["tools"] if type(tool) is not dict or kept.problem(tool) is None]}
+
+    return list_tools
 
 
 class ToolSession:

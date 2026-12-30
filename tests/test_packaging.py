@@ -125,6 +125,8 @@ class SkillPackageTests(unittest.TestCase):
     def test_every_link_in_the_package_leads_somewhere(self):
         """Seven links once led to examples and pages that the package leaves out."""
         online = set()
+        # A release leads to its own files, also when main has changed since.
+        self.assertTrue(build_skill.ONLINE.endswith("/blob/main/" if __version__ == "unreleased" else f"/blob/v{__version__}/"))
         with tempfile.TemporaryDirectory() as folder:
             build_skill.build(folder)
             for page in (Path(folder) / build_skill.NAME).rglob("*.md"):

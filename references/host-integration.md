@@ -69,7 +69,7 @@ A pin shows that a definition did not change. It does not show that the definiti
 python scripts/mcp_guard.py --pin-defs tools.json --store pins.json --server notes --guard-content
 ```
 
-In Python, call `review_tool_definitions(tools)` first, and do not pin when `blocked` holds anything. `warnings` are for a person to read. Look at the report of `pin_tool_definitions` as well: when `changed` holds anything, nothing was saved and the older approvals still count. If one tool has an output schema that a session cannot check, `select_session_tools(tools)` returns the tools that it can offer and the reason for each one left out. [A complete example](mcp-session.md#subset-pinning-for-restricted-output-schemas).
+In Python, call `review_tool_definitions(tools)` first, and do not pin when `blocked` holds anything. `warnings` are for a person to read. Look at the report of `pin_tool_definitions` as well: when `changed` holds anything, nothing was saved and the older approvals still count. If one tool has an output schema that a session cannot check, `select_session_tools(tools)` returns the tools that it can offer and the reason for each one left out. Pass it the tools of all pages. [A complete example](mcp-session.md#subset-pinning-for-restricted-output-schemas).
 
 Tools that were pinned earlier stay approved when you pin a smaller batch. Use `exact=True`, or `--exact` on the command line, when the batch is the whole approval for that server: the pins of its other tools are then deleted and listed in the report. Without these options pinning works as before.
 

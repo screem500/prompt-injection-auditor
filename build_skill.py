@@ -23,9 +23,12 @@ import sys
 import zipfile
 from pathlib import Path
 
+from scripts import __version__
+
 ROOT = Path(__file__).resolve().parent
 NAME = "prompt-injection-auditor"
-ONLINE = "https://github.com/screem500/prompt-injection-auditor/blob/main/"
+# The files of this version. A release has a tag, everything else is on main.
+ONLINE = f"https://github.com/screem500/prompt-injection-auditor/blob/{'main' if __version__ == 'unreleased' else 'v' + __version__}/"
 SCRIPTS = (
     "__init__", "action_gate", "deobfuscation", "language_rules", "mcp_catalog", "mcp_guard",
     "mcp_results", "mcp_schema", "mcp_session", "multi_turn", "normalization", "pi_scan",

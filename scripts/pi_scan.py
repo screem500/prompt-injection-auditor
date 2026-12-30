@@ -724,7 +724,7 @@ def _find_control(control, views):
 
 def _excerpt(line, column, width=160):
     """A printable piece of a source line, with credentials masked."""
-    line = mask_credentials(line, near=column)
+    line = mask_credentials(line)
     start = max(0, min(column - width // 4, len(line) - width))
     piece = "".join(ch if ch.isprintable() else " " if ch == "\t" else f"\\u{ord(ch):04x}"
                     for ch in line[start:start + width]).strip()
