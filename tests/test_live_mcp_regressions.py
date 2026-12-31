@@ -498,6 +498,44 @@ class SubsetSelectionTests(unittest.TestCase):
             self.assertEqual(read(one, "2", "x", "y"), ["b", "x"])
             self.assertEqual(read(one, "3", "x", "y"), ["c"])
 
+    def test_a_page_that_is_asked_for_again(self):
+        """After a list that stopped, a host that keeps cursors as text lost a tool when it asked twice (sixth review)."""
+        both, asked = self.named("a", "b"), []
+
+        def fetch_page(cursor):
+            asked.append(cursor)
+            first, second = both if len(asked) > 1 else both[::-1]
+            return {"tools": [first], "nextCursor": "2"} if cursor is None else {"tools": [second]}
+
+        for keep in (str, copy.deepcopy, lambda cursor: json.loads(json.dumps(cursor)), lambda cursor: "2"):
+            asked.clear()
+            list_tools = mcp_session.select_session_pages(fetch_page)
+            list_tools(None)  # this list stops here
+            cursor = keep(list_tools(None)["nextCursor"])
+            for _ in range(3):
+                self.assertEqual([tool["name"] for tool in list_tools(cursor)["tools"]], ["b"])
+            self.assertEqual(asked, [None, None, "2", "2", "2"])
+
+    def test_the_mark_of_a_cursor(self):
+        """A cursor says which list it belongs to, and the server gets its own one back."""
+        asked = []
+
+        def fetch_page(cursor):
+            asked.append(cursor)
+            return {"tools": self.named("a"), "nextCursor": following}
+
+        for following in ("", "2", "page 2~00000000.1", "ص٢", "x" * 4096):
+            asked.clear()
+            list_tools = mcp_session.select_session_pages(fetch_page)
+            first, second = (list_tools(None)["nextCursor"] for _ in range(2))
+            self.assertEqual((type(first), first.startswith(following)), (str, True))
+            self.assertEqual(first == second, len(following) == 4096)  # there is no room for a mark
+            self.assertEqual(list_tools(first)["nextCursor"], first)  # so a session sees a server that turns in a circle
+            for _ in range(70):
+                list_tools(None)
+            self.assertEqual([tool["name"] for tool in list_tools(first)["tools"]], [] if len(following) == 4096 else ["a"])  # forgotten, and the server still understands it
+            self.assertEqual(set(asked), {None, following})
+
     def test_random_lists_over_random_threads(self):
         """Whatever overlaps or stops in the middle: each list counts for itself, as long as the host passes the cursor on."""
         random, now = Random(5), []
@@ -512,13 +550,16 @@ class SubsetSelectionTests(unittest.TestCase):
                 list_tools = mcp_session.select_session_pages(fetch_page)
                 lists = [[random.choices("abcdef", k=random.randint(0, 4)) for _ in range(random.randint(1, 4))] for _ in range(4)]
                 order = [number for number, pages in enumerate(lists) for _ in range(random.randint(1, len(pages)))]
+                keep = random.choice((str, copy.deepcopy))
                 random.shuffle(order)
                 cursors, seen, place = [None] * 4, [set() for _ in lists], [0] * 4
                 for number in order:
                     names, last = lists[number][place[number]], place[number] == len(lists[number]) - 1
                     now.append((names, None if last else ("2", "3", "")[place[number]]))
                     page = random.choice((one, two, three)).submit(list_tools, cursors[number]).result(60)
-                    page = copy.deepcopy(page) if random.random() < 0.3 else page
+                    if random.random() < 0.3:  # ask for the same page again
+                        page = random.choice((one, two, three)).submit(list_tools, cursors[number]).result(60)
+                    page = {**page, **({"nextCursor": keep(page["nextCursor"])} if "nextCursor" in page else {})}
                     expected = [name for index, name in enumerate(names) if name not in seen[number] and name not in names[:index]]
                     self.assertEqual([tool["name"] for tool in page["tools"]], expected)
                     seen[number].update(names)

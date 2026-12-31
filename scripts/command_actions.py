@@ -1188,19 +1188,24 @@ def _any(patterns, texts):
 
 def match_actions(command, programs):
     """Return [(rule, the program or None), ...], each action once."""
+    return [(rule, hits[0] if hits else None) for rule, hits in match_programs(command, programs)]
+
+
+def match_programs(command, programs):
+    """Return [(rule, [program, ...]), ...], each action once, with everything in the command that does it.
+
+    The first program is the one that the rule was chosen for. Without a program, the rule is about the text.
+    """
     seen = [(program, changes_nothing(program), {"": _call(program), "CMD-SEND-OUT": _without_sign_in(program), "CMD-READ-SECRET": _without_sign_in(program, writes=False)},
              [tidy(" ".join(program.env + [_call(program)]))] if program.env else [], written_files(program), link_targets(program)) for program in programs]
-    found, reported = [], set()
+    found = {}
     for rule, (patterns, writes, links, raw) in _rules():
-        if rule["id"] in reported:
-            continue
         can_be_tried = rule["id"] in _CAN_BE_TRIED
-        hit = next((program for program, harmless, calls, variables, files, targets in seen
-                    if not (harmless and can_be_tried) and (_any(patterns, [calls.get(rule["id"], calls[""])] + variables) or _any(writes, files) or _any(links, targets))
-                    and not ("unless" in rule and rule["unless"](program, programs))), None)
-        if hit is None and "check" in rule:
-            hit = next(iter(rule["check"](programs)), None)
-        if hit is not None or _any(raw, (command,)):
-            reported.add(rule["id"])
-            found.append((rule, hit))
-    return found
+        hits = [program for program, harmless, calls, variables, files, targets in seen
+                if not (harmless and can_be_tried) and (_any(patterns, [calls.get(rule["id"], calls[""])] + variables) or _any(writes, files) or _any(links, targets))
+                and not ("unless" in rule and rule["unless"](program, programs))]
+        if "check" in rule:
+            hits += rule["check"](programs)
+        if hits or rule["id"] not in found and _any(raw, (command,)):
+            found.setdefault(rule["id"], (rule, []))[1].extend(hits)
+    return [(rule, list({id(program): program for program in hits}.values())) for rule, hits in found.values()]

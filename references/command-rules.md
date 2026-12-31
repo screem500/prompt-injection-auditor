@@ -164,14 +164,22 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
   passwords and keys. The tool knows common keys, and the places where a command, a
   header, an address or a setting holds a password. It cannot recognize a password that
   nothing around it gives away, so look at a report before you publish it. Addresses,
-  files and options stay readable, whatever the variable is called that holds them.
+  files and options stay readable, whatever the variable is called that holds them. In
+  a place where only a password can stand everything is hidden, unless a finding is
+  about it.
   What is hidden ends where the shell ends the word, so a trick in a password cannot
   cover the rest of the command.
 - A long command is shown in a shorter form, with `…` where something is missing. Its
   beginning, the addresses, the programs and the files come first. The text has up to 200
   characters. It gets longer, up to 1,600, when the reason for the finding or one of the
-  addresses would be missing. A rule of SigmaHQ is about the whole command, but of a long
-  one the report shows the program that the rule is about, if there is one.
+  addresses would be missing. A line below it says that something is missing, and whether
+  the reason is. A rule of SigmaHQ is about the whole command, but of a long one the
+  report shows the program that the rule is about, if there is one.
+- When several programs in the command do the same, a finding shows up to ten of them.
+  In the JSON output, `command` is the first one, `also` holds the others, and `left_out`
+  says how many are missing. `shortened` says whether a text is, and `reason_shown` is
+  `false` when the part that the finding is about did not fit in, and `null` when the
+  tool cannot tell.
 - A finding is not an accusation. Installing Rust with `curl ... | sh` gets one, because it
   does run whatever the address returns.
 - An AI assistant wrote the rules and their Arabic text. Native speakers still need to
@@ -206,12 +214,14 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
 
 يعرض كل تنبيه الجزء المعني من الأمر، ويضع `****` مكان كلمات السر والمفاتيح. لا يستطيع
 أن يعرف كلمة سر لا يدل عليها شيء في الأمر، فاقرأ التقرير قبل أن تنشره. تبقى الروابط
-والملفات والخيارات ظاهرة مهما كان اسم المتغير الذي يحملها. وينتهي الإخفاء عند نهاية
+والملفات والخيارات ظاهرة مهما كان اسم المتغير الذي يحملها. أما المكان المخصص لكلمة السر
+وحدها فيُخفى كل ما فيه، إلا إذا كان هو سبب التنبيه. وينتهي الإخفاء عند نهاية
 الكلمة نفسها، فلا تستطيع حيلة داخل كلمة السر أن تغطي بقية الأمر.
 
 يُعرض الأمر الطويل مختصرًا، وتظهر `…` مكان الجزء المحذوف. الأولوية لبداية الأمر والروابط
 والبرامج والملفات. طول النص 200 حرف على الأكثر، ويزيد حتى 1,600 إذا كان سبب التنبيه أو
-أحد الروابط سيغيب عنه. وتخص قواعد SigmaHQ الأمر كله، لكن التقرير يعرض من الأمر الطويل
-البرنامج الذي تعنيه القاعدة إن وُجد.
+أحد الروابط سيغيب عنه. ويذكر سطر تحته أن النص مختصر، وهل غاب عنه سبب التنبيه. وتخص
+قواعد SigmaHQ الأمر كله، لكن التقرير يعرض من الأمر الطويل البرنامج الذي تعنيه القاعدة إن
+وُجد. وإذا فعل أكثر من برنامج في الأمر الشيء نفسه، يعرض التنبيه حتى عشرة منها.
 
 غياب النتائج يعني أنه لم يجد شيئًا معروفًا، ولا يعني أن الأمر آمن.

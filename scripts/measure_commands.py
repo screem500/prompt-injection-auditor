@@ -106,12 +106,12 @@ def read_commands(target, system="posix"):
 
 
 def count_findings(commands):
-    """[(level, title, what the report shows), ...] for the strongest finding of each command that has one."""
+    """[(level, findings), ...] for each command that has a finding, with the strongest one first."""
     found = []
     for system, command in commands:
         result = check_command(command, "windows" if system == "windows" else "linux")
         if result.findings:
-            found.append((result.level, result.findings[0]["title"], result.findings[0]["command"]))
+            found.append((result.level, result.findings))
     return found
 
 
@@ -119,7 +119,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Count the findings of pi-command on commands that you supply")
     parser.add_argument("target", nargs="+", help="a folder of documents, or a file with one command per line")
     parser.add_argument("--windows", action="store_true", help="the commands of a file are meant for Windows")
-    parser.add_argument("--show", choices=LEVELS, help="also print what a report shows for the commands with a finding from this level on")
+    parser.add_argument("--show", choices=LEVELS, help="also print what a report shows for the findings from this level on")
     args = parser.parse_args(argv)
     for target in args.target:
         try:
@@ -127,12 +127,13 @@ def main(argv=None):
         except (OSError, ValueError, KeyError) as error:
             parser.error(f"cannot read {target}: {error}")
         found = count_findings(commands)
-        strong = sum(LEVELS.index(level) >= LEVELS.index("high") for level, _, _ in found)
+        strong = sum(LEVELS.index(level) >= LEVELS.index("high") for level, _ in found)
         share = 100 / max(len(commands), 1)
         print(f"{target}: {len(commands):,} commands, {len(found):,} with a finding ({len(found) * share:.1f}%), {strong:,} from high on ({strong * share:.1f}%)")
-        for level, title, shown in found if args.show else ():
-            if LEVELS.index(level) >= LEVELS.index(args.show):
-                print(f"  [{level}] {title}: {ascii(shown)[1:-1]}")
+        for finding in (finding for _, findings in found for finding in findings) if args.show else ():
+            if LEVELS.index(finding["level"]) >= LEVELS.index(args.show):
+                for shown in (finding["command"], *finding["also"]):
+                    print(f"  [{finding['level']}] {finding['title']}: {ascii(shown)[1:-1]}")
     return 0
 
 
