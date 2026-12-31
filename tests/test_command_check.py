@@ -573,6 +573,9 @@ class CommandLineTests(unittest.TestCase):
                     self.assertIs(finding["reason_shown"], True)
                     self.assertEqual(len([shown for shown in finding["also"] if reason in shown]), 1, finding["also"])
                     self.assertIn(reason, "".join(findings_text(result, "ar")))
+        # The shell inside reads the text inside, and the rest of the command is not needed.
+        finding = check_command('wsl bash -c "cd /tmp; wget https://get.example/a.deb; sudo dpkg -i a.deb"', "windows").findings[0]
+        self.assertEqual([finding["command"], *finding["also"]], ["dpkg -i a.deb", "cd /tmp; wget https://get.example/a.deb; sudo dpkg -i a.deb"])
 
     def test_a_report_says_when_something_is_missing(self):
         result = check_command(f"rm -rf ~/ {'x ' * 300}", "linux")
@@ -586,7 +589,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("(نص مختصر: لا يظهر فيه الجزء الذي يخص هذا التنبيه)", findings_text(result, "ar")[0])
         result = check_command("echo hi\n" * 3000 + "echo \u202etxt.sh", "linux")  # too long to look for the reason
         finding, = (finding for finding in result.findings if finding["id"] == "CMD-DISPLAY")
-        self.assertIsNone(finding["reason_shown"])
+        self.assertEqual((finding["reason_shown"], result.findings[0]["id"], result.findings[0]["reason_shown"]), (None, "CMD-UNREADABLE", True))
         for language, says in (("en", "(the part that this is about may be missing)"), ("ar", "(قد لا يظهر هنا الجزء الذي يخص هذا التنبيه)")):
             self.assertIn(says, findings_text(result, language)[result.findings.index(finding)])
 
@@ -618,6 +621,19 @@ class CommandLineTests(unittest.TestCase):
         code, text = self.run_main("echo \x1b]0;x\x07 \u202e; rm -rf ~", "--system", "linux")
         self.assertEqual(code, 1)
         self.assertNotRegex(text, "[\x00-\x09\x0b-\x1f\x7f\u202a-\u202e]")
+        # A long command is cut in several ways. A line break in it could look like the next finding.
+        for rest in ("x " * 300, "echo hello\n" * 100, " ".join(f"https://host{number}.example/{'a' * 20}" for number in range(200))):
+            findings = check_command(f"echo \x1b]0;x\x07 \u202e\n[low] x; rm -rf ~/ {rest}", "linux").findings
+            self.assertLessEqual({"CMD-DISPLAY", "CMD-DELETE"}, {finding["id"] for finding in findings})
+            for shown in (shown for finding in findings for shown in (finding["command"], *finding["also"])):
+                with self.subTest(rest=rest[:20], shown=shown[:60]):
+                    self.assertTrue(shown.isprintable())
+
+    def test_a_line_break_stays_with_the_program_behind_it(self):
+        words = [word for number in range(40) for word in ("\n", f"program{number} ", "some ", "words ", "and more")]
+        shown = command_check._printable(command_check._shown(words))
+        self.assertIn("\ufffdprogram39", shown)
+        self.assertNotIn("\ufffd \u2026", shown)
 
     def test_the_command_is_never_run(self):
         # The modules cannot start anything: they import no way to do it.
