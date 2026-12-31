@@ -176,10 +176,11 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
   the reason is. A rule of SigmaHQ is about the whole command, but of a long one the
   report shows the program that the rule is about, if there is one.
 - When several programs in the command do the same, a finding shows up to ten of them.
-  In the JSON output, `command` is the first one, `also` holds the others, and `left_out`
-  says how many are missing. `shortened` says whether a text is, and `reason_shown` is
-  `false` when the part that the finding is about did not fit in, and `null` when the
-  tool cannot tell.
+  When the reason stands around a program, as in `sudo echo > /var/log/x`, the command
+  around it is shown as well. In the JSON output, `command` is the first text, `also` holds
+  the others, and `left_out` says how many programs are missing. `shortened` says whether a
+  text is, and `reason_shown` is `false` when the part that the finding is about did not fit
+  in, and `null` when the tool cannot tell.
 - A finding is not an accusation. Installing Rust with `curl ... | sh` gets one, because it
   does run whatever the address returns.
 - An AI assistant wrote the rules and their Arabic text. Native speakers still need to
@@ -222,6 +223,7 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
 والبرامج والملفات. طول النص 200 حرف على الأكثر، ويزيد حتى 1,600 إذا كان سبب التنبيه أو
 أحد الروابط سيغيب عنه. ويذكر سطر تحته أن النص مختصر، وهل غاب عنه سبب التنبيه. وتخص
 قواعد SigmaHQ الأمر كله، لكن التقرير يعرض من الأمر الطويل البرنامج الذي تعنيه القاعدة إن
-وُجد. وإذا فعل أكثر من برنامج في الأمر الشيء نفسه، يعرض التنبيه حتى عشرة منها.
+وُجد. وإذا فعل أكثر من برنامج في الأمر الشيء نفسه، يعرض التنبيه حتى عشرة منها. وإذا كان
+سبب التنبيه خارج البرنامج نفسه، كما في `sudo echo > /var/log/x`، يظهر معه الأمر الذي يحيط به.
 
 غياب النتائج يعني أنه لم يجد شيئًا معروفًا، ولا يعني أن الأمر آمن.

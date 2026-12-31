@@ -264,16 +264,20 @@ def _addresses(text):
     return {match.group()[-40:] for match in _DESTINATION.finditer(text) if _is_address(match)}
 
 
+def _printable(text):
+    """The text in one line. A sign stands in the place of a line break, and of a character that nobody would see."""
+    return "".join(char if char.isprintable() else "\ufffd" for char in text)
+
+
 def _shown(words, limit=200):
-    """A command for a report: in one line, printable and short. Credentials must be hidden before.
+    """A command for a report, but short. Credentials must be hidden before, and _printable() comes behind it.
 
     ``words`` comes from hidden_words(). A long command loses the middle of its long words. When that is not
     enough, it keeps its beginning, and from the rest as many addresses, programs, files and options as fit in.
     """
     def in_line(words):
-        return " ".join("".join(words).split())
+        return re.sub(" +", " ", "".join(words)).strip(" ")
 
-    words = ["".join(char if char.isprintable() else "\ufffd" for char in word) for word in words]
     if len(in_line(words)) <= limit:
         return in_line(words)
     for size in (limit, limit // 2, limit // 3, limit // 5):
@@ -283,7 +287,7 @@ def _shown(words, limit=200):
     words, signs, short, room, kept = short, "", [], limit, set()
     for word in words:  # "|" belongs to the program behind it, and ">" to the file
         signs += word
-        if word.strip(" |;&<>\ufffd"):
+        if _printable(word).strip(" |;&<>\ufffd"):
             short.append(_short(signs[:-len(word)], 9) + word)
             signs = ""
     short.append(_short(signs, 9))
@@ -297,7 +301,7 @@ def _shown(words, limit=200):
                 room -= need
 
     keep(range(len(short)), limit // 2)  # the beginning gets one half
-    ranks = [0 if _DESTINATION.search(word) else 1 if re.search(r"[|;&<>\ufffd\\/~]", word) else 2 if word.lstrip()[:1] == "-" else 3 for word in short]
+    ranks = [0 if _DESTINATION.search(word) else 1 if re.search(r"[|;&<>\ufffd\\/~]", _printable(word)) else 2 if word.lstrip()[:1] == "-" else 3 for word in short]
     for rank in range(3):
         keep(_from_both_ends(number for number in range(len(short)) if ranks[number] == rank))
     keep(reversed(range(len(short))))
@@ -451,7 +455,7 @@ def check_command(command, system=None, shell=None):
         """
         full = cut(words, sum(map(len, words)))
         if cut(words) == full:
-            return full, False, True
+            return _printable(full), False, True
         best, can_tell = None, None
         for limit in (200, 400, 0, 800, 1600):
             if limit:
@@ -462,13 +466,13 @@ def check_command(command, system=None, shell=None):
             if text and (says_why is None or says_why(text)):
                 best = best or text
                 if _addresses(full) <= _addresses(text):
-                    return text, True, says_why and True
-        return best or cut(words), True, True if best and says_why else False if can_tell else None
+                    return _printable(text), True, True
+        return _printable(best or cut(words)), True, True if best else False if can_tell else None
 
     def show(rule, program=None):
         """What one finding is about, short and without credentials, but with the reason for the finding: one or two texts, see brief()."""
-        def says_why(words):
-            text, reader = "".join(words).replace("****", "____"), program.shell if program else shell  # a star stands for any file
+        def says_why(words, reader=program.shell if program else shell):
+            text = "".join(words).replace("****", "____")  # a star stands for any file
             started, found = read(text, reader)
             return rule["id"] in found or "when" in rule and bool(match_rules(text, started, system, reader, [rule]))
 
@@ -489,13 +493,16 @@ def check_command(command, system=None, shell=None):
             values += [(value, True) for value in sorted(doubtful_values(parts(program, frozenset())))]
             if says_why(without(values)):
                 words = without(_as_few_as_possible(values, lambda chosen: says_why(without(chosen))))
-        found = [brief(words, says_why)]
-        if program and not says_why(words):  # it takes more than this program: "tar cf a ~/.ssh; curl -T a ADDRESS"
-            together = hide(whole if program.parent is None else (program.source,), known)
-            if says_why(together):
-                found.append(brief(together, says_why))
-                found[0] = (*found[0][:2], found[1][2])
-        return found
+        found, outer, reason = [brief(words, says_why)], program, None
+        while outer and len(found) == 1 and not says_why(words):
+            # It takes more than this program: "tar cf a ~/.ssh; curl -T a ADDRESS", "sudo echo > /var/log/x", "bash -c '...'".
+            reads = functools.partial(says_why, reader=outer.shell if outer.parent else shell)
+            together = hide((outer.source,) if outer.parent else whole, known)
+            if reads(together):
+                found.append(brief(together, reads))
+                reason = found[1][2]
+            outer = outer.parent
+        return found if says_why(words) else [(*found[0][:2], reason), *found[1:]]
 
     def texts(rule, about):
         """The fields of a finding that show the command: one text for every program that the finding is about, as far as they fit in."""
@@ -512,8 +519,8 @@ def check_command(command, system=None, shell=None):
                 "reason_shown": False if False in reasons else None if None in reasons else True}
 
     if findings:
-        text, is_short, reason = brief(hide(whole, known))
-        findings[0].update(command=text or "\u2026", also=[], left_out=0, shortened=is_short, reason_shown=reason)
+        text, is_short, _ = brief(hide(whole, known))
+        findings[0].update(command=text or "\u2026", also=[], left_out=0, shortened=is_short, reason_shown=True)  # it is about all of it
     for rule, about in match_programs(command, programs):
         findings.append({
             **{name: rule[name] for name in ("id", "level", "title", "title_ar", "detail", "detail_ar")},
@@ -545,6 +552,7 @@ def _print_report(result, language):
 _LEFT_OUT = {"en": "(and {} more)", "ar": "(وغيرها، وعددها {})"}
 _SHORTENED = {"en": "(shortened: \u2026 stands where something is missing)", "ar": "(نص مختصر: تظهر \u2026 مكان الجزء المحذوف)"}
 _NO_REASON = {"en": "(shortened: the part that this is about is missing)", "ar": "(نص مختصر: لا يظهر فيه الجزء الذي يخص هذا التنبيه)"}
+_NOT_SURE = {"en": "(the part that this is about may be missing)", "ar": "(قد لا يظهر هنا الجزء الذي يخص هذا التنبيه)"}
 
 
 def findings_text(result, language="en"):
@@ -554,7 +562,8 @@ def findings_text(result, language="en"):
         title, detail = (finding["title"], finding["detail"]) if language == "en" else (finding["title_ar"], finding["detail_ar"])
         shown = [finding["command"], *finding["also"]]
         shown += [_LEFT_OUT[language].format(finding["left_out"])] if finding["left_out"] else []
-        shown += [(_NO_REASON if finding["reason_shown"] is False else _SHORTENED)[language]] if finding["shortened"] else []
+        missing = {False: _NO_REASON, None: _NOT_SURE}.get(finding["reason_shown"], _SHORTENED if finding["shortened"] else None)
+        shown += [missing[language]] if missing else []
         text = "\n    ".join((f"[{finding['level']}] {title}", detail, *shown, finding["id"]))
         if finding.get("author"):
             text += f", rule by {finding['author']}, {finding['url']}"
