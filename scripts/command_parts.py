@@ -114,7 +114,7 @@ class TooComplex(ValueError):
 class Program:
     """One program that the command would start."""
 
-    __slots__ = ("words", "raw", "parent", "shell", "piped", "writes", "reads", "env", "statement", "hidden", "feeds", "owner", "input", "folder", "values")
+    __slots__ = ("words", "raw", "parent", "shell", "piped", "writes", "reads", "env", "statement", "hidden", "feeds", "owner", "input", "folder", "values", "begin", "cuts")
 
     def __init__(self, words, raw, parent, shell, piped, writes, reads, env, statement, hidden):
         self.words, self.raw, self.parent, self.shell = words, raw, parent, shell
@@ -128,6 +128,8 @@ class Program:
         self.input = ""             # text that the command gives it to read
         self.folder = ""            # where "cd" in the same command went before
         self.values = {}            # NAME -> value, for the variables that the command sets
+        self.begin = -1             # where "raw" begins in the text that was read
+        self.cuts = ()              # where the words in "raw" end
 
     @property
     def name(self):
@@ -136,12 +138,33 @@ class Program:
         return re.sub(r"\.(?:exe|com|cmd|bat)\Z", "", name)
 
     @property
+    def written(self):
+        """The program as it was written, in one line and cut into words."""
+        ends = (*self.cuts, len(self.raw))
+        return [self.raw[begin:end].replace("\n", " ") for begin, end in zip((0, *ends), ends)]
+
+    @property
+    def understood(self):
+        """The same as the shell reads it: NAME=value, the name of the program, its words and redirections."""
+        parts = [name + sign + _quoted(value) for name, sign, value in (item.partition("=") for item in self.env)]
+        parts += [self.name and _quoted(self.name)] + [_quoted(word) for word in self.words[1:]]
+        parts += [f"> {_quoted(target)}" for target in self.writes]
+        parts += [f"<<< {_quoted(source[2:])}" if source.startswith("<<") else f"< {_quoted(source)}" for source in self.reads]
+        return [" " * bool(number) + part.replace("\n", " ") for number, part in enumerate(parts)]
+
+    @property
     def text(self):
-        """The program with its words and redirections, quotes removed."""
-        parts = ["|"] if self.piped else []
-        parts += self.env + [self.name] + self.words[1:]
-        parts += [f"> {target}" for target in self.writes] + [f"< {source}" for source in self.reads]
-        return " ".join(parts)
+        """The program with its words and redirections, as the shell reads them."""
+        return "".join(self.understood)
+
+
+def _quoted(word):
+    """A word in quotes, if somebody could take it for more than one word, or for none."""
+    if word and not re.search(r"[\s;|&<>()\"'`]", word):
+        return word
+    if '"' not in word and not word.endswith("\\"):
+        return f'"{word}"'
+    return f"'{word}'" if "'" not in word else '"' + re.sub(r'(["\\])', r"\\\1", word) + '"'
 
 
 class _Reader:
@@ -188,7 +211,7 @@ class _Reader:
         posix, power, dos = shell == "sh", shell == "powershell", shell == "cmd"
         escape = "\\" if posix else "`" if power else "^"
         size, level, first = len(src), [], len(self.programs)
-        words, word, start = [], None, i
+        words, word, start, cuts = [], None, i, []
         writes, reads, redirect, number, lead, waiting, line = [], [], "", "", 0, [], []
         piped, parens, told, masked, said, groups = False, 0, None, False, [], []
         if statement is None:
@@ -230,7 +253,7 @@ class _Reader:
             redirect = ""
 
         def end_program(stop, pipes=False, group=False):
-            nonlocal words, writes, reads, redirect, lead, start, piped, own_statement, first, told, masked
+            nonlocal words, writes, reads, redirect, lead, start, piped, own_statement, first, told, masked, cuts
             end_word()
             redirect = ""
             if words or writes or reads:
@@ -247,6 +270,9 @@ class _Reader:
                             source.owner = source.owner or program
                 found = self._program(words, src[start:stop].strip(), parent, shell, piped, writes, reads,
                                       own_statement, hidden, depth)
+                for program in found:
+                    program.begin = src.index(program.raw, start)
+                    program.cuts = tuple(cut - program.begin for cut in cuts if 0 < cut - program.begin < len(program.raw))
                 level.extend(found)
                 for program in inside * bool(found):
                     program.owner = program.owner or found[0]
@@ -271,7 +297,7 @@ class _Reader:
             elif not pipes:
                 told = None
             first = len(self.programs)
-            words, writes, reads, lead = [], [], [], 0
+            words, writes, reads, lead, cuts = [], [], [], 0, []
             piped = pipes
             if not (pipes or group or parens or statement is not None):
                 self.statement += 1
@@ -313,6 +339,7 @@ class _Reader:
         while i < size:
             ch = src[i]
             if ch in " \t\r" or items and ch == "\n":
+                cuts.append(i)
                 end_word()
                 i += 1
             elif ch == "\n":
@@ -358,6 +385,7 @@ class _Reader:
                     self.files[_base(src[i:end])] = text
                 i = end
             elif ch in "<>" or (ch == "&" and src[i + 1:i + 2] == ">"):
+                cuts.append(i)
                 i += ch == "&"
                 number = "".join(word or ())
                 if number.isdigit():
@@ -963,8 +991,12 @@ class _Reader:
             return
         if depth > MAX_DEPTH:
             raise TooComplex("the command nests too deeply")
-        self._program(list(env) + words, " ".join(words), program, program.shell, program.piped, program.writes,
-                      program.reads, program.statement, program.hidden, depth + 1)
+        cuts = []
+        for word in words[:-1]:
+            cuts.append(cuts[-1] + 1 + len(word) if cuts else len(word))
+        for inner in self._program(list(env) + words, " ".join(words), program, program.shell, program.piped, program.writes,
+                                   program.reads, program.statement, program.hidden, depth + 1):
+            inner.cuts = tuple(cuts)
 
 
 # -- small helpers --------------------------------------------------------------

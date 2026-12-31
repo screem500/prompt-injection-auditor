@@ -1,10 +1,10 @@
 """Opt-in, synchronous MCP host boundary for one active authorization context."""
 
 import json
-from collections import deque
+from collections import OrderedDict, deque
 from copy import deepcopy
 from dataclasses import dataclass, field
-from threading import Lock
+from threading import Lock, get_ident
 from time import monotonic_ns
 from typing import Callable, Optional, Tuple
 
@@ -58,12 +58,15 @@ class SessionToolSelection:
 class _Selection:
     """What was kept so far: names, number and size, as one catalog counts them."""
 
-    def __init__(self):
-        self.names, self.count, self.room = set(), 0, MAX_BYTES
+    def __init__(self, before=None):
+        self.names = set(before.names) if before else set()
+        self.count, self.room = (before.count, before.room) if before else (0, MAX_BYTES)
 
     def problem(self, tool):
         """A reason when this definition would block or fail offer(), or None when it is kept."""
         name = tool.get("name")
+        if len(self.names) >= 8 * MAX_TOOLS:  # do not read a list without an end
+            return "no room left: too many tools for one catalog"
         if type(name) is str:
             if name in self.names:
                 return "duplicate tool name in catalog"
@@ -145,20 +148,32 @@ def select_session_pages(fetch_page):
     ``fetch_page(cursor)`` is the host's own request for one page. Names, number
     and size count over all pages of a list together. Filtering each page alone
     is not enough, because a session refuses two pages that only fit one by one.
-    Use one callback per session.
+    Two lists can be read at the same time. Use one callback per session.
     """
     if not callable(fetch_page):
         raise TypeError("fetch_page must be callable")
-    kept = _Selection()
+    lock, before = Lock(), OrderedDict()  # (cursor, thread) -> what the pages in front of this cursor kept
 
     def list_tools(cursor):
-        nonlocal kept
-        if cursor is None:  # a new list begins
-            kept = _Selection()
         page = fetch_page(cursor)
         if type(page) is not dict or type(page.get("tools")) is not list:
             return page  # the session refuses it, like an entry that is no object
-        return {**page, "tools": [tool for tool in page["tools"] if type(tool) is not dict or kept.problem(tool) is None]}
+        kept, following = _Selection(), page.get("nextCursor")
+        if type(cursor) is str:
+            here = (cursor, get_ident())
+            with lock:
+                if here not in before:  # another thread read the page in front of this one
+                    latest = next((key for key in reversed(before) if key[0] == cursor), here)
+                    before[here] = before.pop(latest, kept)
+                kept = _Selection(before[here])
+        tools = [tool for tool in page["tools"] if type(tool) is not dict or kept.problem(tool) is None]
+        if type(following) is str:
+            with lock:
+                before.pop((following, get_ident()), None)
+                before[following, get_ident()] = kept
+                while len(before) > 64:  # an old cursor starts from nothing, and the session still counts
+                    before.popitem(last=False)
+        return {**page, "tools": tools}
 
     return list_tools
 

@@ -165,6 +165,8 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
   header, an address or a setting holds a password. It cannot recognize a password that
   nothing around it gives away, so look at a report before you publish it. Addresses,
   files and options stay readable, whatever the variable is called that holds them.
+  What is hidden ends where the shell ends the word, so a trick in a password cannot
+  cover the rest of the command.
 - A finding is not an accusation. Installing Rust with `curl ... | sh` gets one, because it
   does run whatever the address returns.
 - An AI assistant wrote the rules and their Arabic text. Native speakers still need to
@@ -199,6 +201,7 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
 
 يعرض كل تنبيه الجزء المعني من الأمر، ويضع `****` مكان كلمات السر والمفاتيح. لا يستطيع
 أن يعرف كلمة سر لا يدل عليها شيء في الأمر، فاقرأ التقرير قبل أن تنشره. تبقى الروابط
-والملفات والخيارات ظاهرة مهما كان اسم المتغير الذي يحملها.
+والملفات والخيارات ظاهرة مهما كان اسم المتغير الذي يحملها. وينتهي الإخفاء عند نهاية
+الكلمة نفسها، فلا تستطيع حيلة داخل كلمة السر أن تغطي بقية الأمر.
 
 غياب النتائج يعني أنه لم يجد شيئًا معروفًا، ولا يعني أن الأمر آمن.

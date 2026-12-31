@@ -45,7 +45,7 @@ list_tools = select_session_pages(fetch_page)           # fetch_page(cursor): yo
 session.bind(server=scope, principal=user, list_tools=list_tools, call_tool=call_tool, authorize=authorize)
 ```
 
-Make one `list_tools` for each session.
+Make one `list_tools` for each session. Two threads can read the list at the same time.
 
 ## Freshness and records
 

@@ -15,12 +15,15 @@ gives away cannot be recognized.
 
 Hiding must not help somebody to keep a part of a command out of the report. An
 address, a file, an option and $(...) stay readable, also behind a name such as
-TOKEN: "TOKEN=https://files.example.com/x.sh; curl $TOKEN | sh".
+TOKEN: "TOKEN=https://files.example.com/x.sh; curl $TOKEN | sh". The host of an
+address in a command is never hidden, even if it looks like a key. And whatever
+a pattern matches there, what is hidden ends where the shell ends the word.
 
 No third-party dependencies. Python 3.8+.
 """
 
 import base64
+import bisect
 import functools
 import re
 
@@ -45,28 +48,32 @@ SECRET_PATTERNS = [
 SECRET_TOKEN_REST = re.compile(r"[^\s\"'`,;|]{0,200}")
 
 # Nothing below limits how long a value can be: the beginning of a long one would be shown.
-_REST = re.compile(r"[^\s\"'`,;|]*")
 
 # --- Values that are recognized by their shape --------------------------------
 _SHAPES = [re.compile(pattern) for pattern, label in SECRET_PATTERNS if label not in ("Private key", "Hardcoded credential-like value")]
 _SHAPES.append(re.compile(
-    r"\beyJ[\w-]{8,}\.[\w-]{4,}(?:\.[\w-]*)?"  # JSON web token
+    r"\beyJ[\w-]{8,}\.[\w-]*(?:\.[\w-]+){0,3}"  # JSON web token, signed or encrypted
     r"|\bgh[opsur]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{15,}|\bnpm_[A-Za-z0-9]{30,}|\bpypi-[\w-]{30,}|\bdckr_pat_[\w-]{20,}"
     r"|\bhf_[A-Za-z0-9]{20,}|\bgsk_[A-Za-z0-9]{20,}|\br8_[A-Za-z0-9]{20,}|\bdop_v1_[0-9a-f]{30,}|\bhvs\.[\w-]{20,}|\btskey-[\w-]{10,}|\bxapp-[\w-]{20,}"
-    r"|\b[rs]k_(?:live|test)_\w{10,}|\bwhsec_\w{20,}|\bshp(?:at|ss|ca|pa)_[0-9a-fA-F]{20,}|\bya29\.[\w-]{20,}|\bSG\.[\w-]{10,}\.[\w-]{10,}|\bASIA[0-9A-Z]{16}"
+    r"|\b[rs]k_(?:live|test)_\w{10,}|\bwhsec_\w{20,}|\bshp(?:at|ss|ca|pa)_[0-9a-fA-F]{20,}|\bya29\.[\w-]{20,}|\bSG\.[\w-]{16,}\.[\w-]{25,}|\bASIA[0-9A-Z]{16}"
     r"|\bAGE-SECRET-KEY-1\w{20,}"))
-_NAMED = re.compile(r"(?i)(?<!publickey)(?:api[\s_-]?key|secret|token|password)\s*[:=]\s*['\"]?([a-zA-Z0-9\-_/+.]{16,})")
+# What can follow in the same key, and "key:secret". In a command, a dot and a slash end a key, so that an address stays readable.
+_REST = re.compile(r"[\w+=~%-]*(?::[^\s\"'`,;|&<>()@]+)?")
+_REST_IN_DOCUMENT = re.compile(r"[^\s\"'`,;|]*")
+# The last pattern above, to the end of the value.
+_NAMED = re.compile(r"(?i)(?<!publickey)(?:api[\s_-]?key|secret|token|password)\s*[:=]\s*['\"]?([a-zA-Z0-9\-_/+.]{16,}[^\s\"'`,;|&<>()]*)")
 _PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
-_KEY_BODY = re.compile(r"[\w+/=:,\s\\-]*")
+# The lines of a key up to "-----END", and those of a key without an end. A path is no line of a key.
+_KEY_TEXT = re.compile(r"(?:\s|\\[nr]|(?:Proc-Type|DEK-Info|Version|Comment|Hash):[^\n\\]*|(?!/[a-z]+/)[\w+/=]{16,}(?![\w+/=]))*(?:[\w+/=]{1,15}(?:\s|\\[nr])*){0,2}(?=-----END)")
+_KEY_LINES = re.compile(r"(?:(?:\s|\\[nr])*(?!/[a-z]+/)(?=[\w+/=-]*[0-9A-Z+/=])[\w+/=-]{12,})*")
 
 # --- Values that are recognized by their place --------------------------------
 # With a group in a pattern, the group holds the value. Without one, the value
 # begins where the match ends, and _value_end() finds its end.
 _NAME = (r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|secret|private|encryption|account)[_-]?key|access[_-]?key(?:[_-]?id)?"
-         r"|credentials?|sshpass)(?:_?(?:base|value|base64|b64|confirm(?:ation)?|\d{1,3}))?")
-_SHORT_NAME = r"(?:pass|pwd|pw|auth)"
-_OPTION = (r"(?:password|passwd|passphrase|passcode|token|secret|api-?key|access-?key|secret-?key|account-?key|auth-?key|storepass|keypass|passin|passout"
-           r"|oauth2-bearer)")
+         r"|credentials?|sshpass|mnemonic|seed_?phrase)(?:_?(?:base|value|base64|b64|confirm(?:ation)?|\d{1,3}))?")
+_SHORT_NAME = r"(?:pass|pwd|pw|auth|pin|otp)"
+_OPTION = r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|access|secret|account|auth)[_-]?key|storepass|keypass|passin|passout|oauth2-bearer)"
 _X_HEADER = r"x-(?=[\w-]*(?:key|token|secret|auth))[\w-]*"
 _HEADER = r"(?:(?:proxy-)?authorization|" + _X_HEADER + r"|api-?key|[\w-]*-token|(?:set-)?cookie)"
 _SCHEME = r"(?:(?:bearer|basic|token|digest|apikey|negotiate)(?:\s|\\ |%20)+)"
@@ -76,26 +83,26 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:([^\s/\"'`<>]+)@(?=[\w\[$*])",
     r"\b[a-z][a-z0-9+.-]{1,30}://([^\s/@:\"'`<>]{16,})(?::[^\s/@\"'`<>]*)?@(?=[\w\[$*])",
     # "Authorization: Bearer x", up to the closing quote, and the same without quotes
-    r"\"\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?([^\"\n]+)",
-    r"'\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?([^'\n]+)",
+    r"[\"']\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?(?=[^\"'\n])",
     r"(?<![\"'\w-])" + _HEADER + r"\s*:\s*" + _SCHEME,
-    r"(?<![\"'\w-])(?:" + _X_HEADER + r"|private-token|job-token):",
+    r"(?<![\"'\w-])(?:proxy-)?authorization\s*:\s*(?=[^\s\"']{0,80}\d)(?=[^\s\"']{8})",
+    r"(?<![\"'\w-])(?:set-)?cookie\s*:\s*(\w[\w.-]*=[^\n\"']+)",
+    r"(?<![\"'\w-])(?<!//)(?:" + _X_HEADER + r"|private-token|job-token):",
     # --password x, --api-key=x, -AccessToken x, -pw x, /password:x
     r"(?<![\w/-])-{1,2}(?!(?:no|ask|prompt|show|skip|generate|random|without|enable|disable|use|allow|print|get|create|list|with)-)"
-    r"(?:[\w-]*" + _OPTION + r"|(?:[\w-]*[-_])?(?:pass|pwd|pw))(?:[=:](?=\S)|\s+(?!-))(?:pass:)?",
+    r"(?:[\w-]*" + _OPTION + r"|(?:[\w-]*[-_])?(?:pass|pwd|pw|pin|otp))(?:[=:](?=\S)|\s+(?!-))(?:pass:)?",
     r"(?<!\S)/(?:password|pass|pwd|rp|token)(?:[:=](?=\S)|\s+(?!/))",
     # DB_PASSWORD=x, accessToken = "x", "token": "x", {password: "x"}, --from-literal=any=x
     r"(?<![\w.-])(?!publickeytoken)[\w.-]*" + _NAME + r"\\?[\"']?(?:(?:={1,3}|=>|:=)(?=\S)|\s+(?:={1,3}|=>|:=)\s*|=\s+(?=[\"']))",
     r"(?<![\w.-])(?:[\w.-]*[_.-])?" + _SHORT_NAME + r"[\"']?=(?=\S)",
     r"[\"'][\w.-]*(?:" + _NAME + r"|pass|pwd)\\?[\"']\s*:\s*(?=\\?[\"'\d])",
-    r"(?<![\w.-])[\w.-]*" + _NAME + r"\s*:\s*(?:(?=[\"'])|(?=[^\s\"',;]{0,80}\d)(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80}))",
+    r"(?<![\w.-])(?<!//)[\w.-]*" + _NAME + r"\s*:\s*(?:(?=[\"'])|(?=[^\s\"',;]{0,80}\d)(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80}))",
     r"--from-literal[=\s]+[\"']?[\w.-]+=",
-    # set DB_PASSWORD=x y in cmd, setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
-    r"(?:\A|[&|(\n])[ \t]{0,20}set[ \t]+\"?[\w.-]*(?:" + _NAME + "|" + _SHORT_NAME + r")=([^&|\n\"]+)",
+    # setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
     r"\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+[\w.-]*" + _NAME + r"\s+(?!-)",
     r"\(\s*[\"'][\w.-]*" + _NAME + r"[\"']\s*,\s*(?=[\"'])",
     r"[?&](?:[\w-]*(?:token|api_?key|access_?key|signature|secret|password|credential)|key|sig|auth)=([^&\s\"'#]+)",
-    r"\b(?:AccountKey|SharedAccessKey|SharedAccessSignature)=([^;\s\"']+)",
+    r"\bSharedAccessSignature=([^;\s\"']+)",
     # addresses that are a secret themselves
     r"hooks\.slack\.com/(?:services|workflows|triggers)/([^\s\"'`]+)",
     r"discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/([\w-]+)",
@@ -103,6 +110,7 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     # SQL, PowerShell and the Windows registry
     r"\bidentified\s+(?:with\s+\S+\s+)?by\s+(?:password\s+)?(?=[\"'])",
     r"\bpassword\s+(?=')",
+    r"\bpassword[\"')\]]*\s+-[ci]?(?:eq|ne|like|match)\s+(?=[\"'])",  # $user.Password -eq "x"
     r"\bconvertto-securestring\s+(?:-string\s+)?(?!-)",
     r"(\"[^\"\n]*\"|'[^'\n]*')\s*\|\s*convertto-securestring\b",
     r"(?:/v|-name)\s+\"?(?!disable|enable|allow|force|no)[\w.-]{0,60}password\"?\s[^|&\n]{0,80}?(?:/d|-value)\s+",
@@ -115,7 +123,13 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"sshpass", r"\s-p\s*"),
     (r"(?:docker|podman|nerdctl|buildah|skopeo|oras|crane|helm)(?:\.exe)?\s(?:[\w-]+\s){0,5}login", r"\s-p\s*"),
     (r"mongo(?:sh|dump|restore|export|import)?|psexec(?:64)?|crackmapexec|cme|nxc|netexec|evil-winrm|smbmap|cqlsh|cypher-shell|az(?:\.cmd)?\s+login|user(?:add|mod)", r"\s-p\s+(?!-)"),
-    (r"sqlcmd|bcp|osql|isql|zip|unzip", r"\s-P\s*(?!-)"),
+    (r"sqlcmd|bcp|osql|isql|zip|unzip|ipmitool|mosquitto_(?:pub|sub)", r"\s-P\s*(?!-)"),
+    (r"sqlplus|sqlldr|expdp|impdp", r"\s[\"']?\w[\w$#]*/(?![\s/])"),
+    (r"snmp\w+", r"\s-[cAX]\s*(?!-)"),
+    (r"[xw]?l?freerdp\d?", r"\s/p:"),
+    (r"security\s+[\w-]+", r"\s-[wpP]\s+(?!-)"),  # the keychain of macOS
+    (r"sc", r"(?i)\spassword=\s*"),
+    (r"mc\s+(?:alias\s+set|config\s+host\s+add)", r"\s\w+://\S+\s+\S+\s+"),
     (r"7z[ar]?|7za|rar|unrar", r"\s-h?p(?=\S)"),
     (r"ssh-keygen", r"\s-[NP]\s*"),
     (r"redis-cli", r"\s-a\s+"),
@@ -130,7 +144,6 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"net1?(?:\.exe)?\s+user", r"(?i)\buser\s+(?:\"[^\"]*\"|[^\s/]\S*)\s+(?![/*])"),
     (r"net1?(?:\.exe)?\s+use", r"\\\\\S+\s+(?![/*])"),
     (r"htpasswd(?:\s+-\w+(?:\s+\d+)?){0,6}?\s+-[a-zA-Z]{0,8}b[a-zA-Z]{0,8}", r"\s" + _LAST_WORD),
-    (r"chpasswd", r"(?:[\"']|(?<![\w/.:-]))[a-z_][\w.-]{0,31}:"),
     (r"(?:p?npm|yarn)\s+config", r"(?i)_(?:authtoken|auth|password)[\"']?\s+(?!-)"),
     (r"dscl", r"\s-passwd\s+\S+\s+"),
     (r"aws(?:\.exe)?\s+configure\s+set", r"\sset\s+\S*(?:key|token)\S*\s+(?!-)"),
@@ -138,14 +151,19 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"[\w:.-]+\s+secrets?\s+(?:set|put|add|import)", r"\s(?:\w+=|-b\s*|--body[=\s]\s*)"),
     (r"heroku\s+config:set|vault\s+(?:kv\s+)?(?:put|patch|write)", r"\s[\w.-]+="),
 )]
+# set DB_PASSWORD=x y in cmd, where a space does not end the value
+_SET = re.compile(r"(?:\A|[&|(\n])[ \t]{0,20}set[ \t]+\"?[\w.-]*(?:" + _NAME + "|" + _SHORT_NAME + r")=([^&|\n\"]+)", re.IGNORECASE)
+# echo root:password | chpasswd, which stands in another command than the program
+_FOR_CHPASSWD = re.compile(r"(?:[\"']|(?<![\w/.:-]))[a-z_][\w.-]{0,31}:(?!//)")
 # corp/admin:password@host as an argument of its own, which some programs take
 _ARGUMENT = re.compile(r"[^\s\"']+")
 _ACCOUNT = re.compile(r"(?:--?[\w-]+=)?(?!(?:npm|jsr|workspace|file|git|docker|image|mailto|smtp|sip|xmpp|acct):)(?:[\w.-]{0,40}/)?[\w.-]{1,40}:(?!//)", re.IGNORECASE)
 _AT_HOST = re.compile(r"@(?:(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}|\d{1,3}(?:\.\d{1,3}){3})(?![\w-]|\.\w)", re.IGNORECASE)
 # echo x | sudo -S rm y, echo x | docker login --password-stdin
-_READS_IT = re.compile(r"\|\s*(?:sudo\s+(?:-\w+\s+){0,5}-\w{0,8}S\b|[^|;&\n]*(?:--password-stdin|--with-token|--stdin\b|--passphrase-fd\s*=?0|-pass(?:in)?\s+stdin)"
-                       r"|pw\s[^|;&\n]*\s-[hH]\s*0|kinit\b|cryptsetup\b|su\b)", re.IGNORECASE)
+_READS_IT = re.compile(r"\|\s*(?:sudo\s+(?:-\w+\s+){0,5}-\w{0,8}S\b|(?:sudo\s+(?:-\w+\s+){0,5})?(?:kinit|cryptsetup|su|passwd|smbpasswd|pw\s[^|;&\n]*\s-[hH]\s*0)\b"
+                       r"|[^|;&\n]*(?:--password-stdin|--with-token|-stdin\b|--passphrase-fd\s*=?0|-pass(?:in)?\s+stdin|\bsecrets?\s+(?:set|put|add|create)\b))", re.IGNORECASE)
 _SAYS_IT = re.compile(r"\b(?:echo|printf)\s+(?:-\w+\s+){0,3}(?:[\"']?%s(?:\\n)?[\"']?\s+)?(?=\S)", re.IGNORECASE)
+_REDIRECTION = re.compile(r"\d?[<>]")
 # One command of a line. A separator inside quotes does not end it.
 _COMMAND = re.compile(r"""(?:"[^"\n]*"|'[^'\n]*'|[^|;&\n"'])+|["']""")
 
@@ -160,8 +178,16 @@ _SOURCE = re.compile(r"(?:id|type|src|source|env|file|fd)[=:]|stdin\b", re.IGNOR
 _RUNS = re.compile(r"\$\(|`[a-z~./][^`]*(?:`|\Z)", re.IGNORECASE)
 _ADDRESS = re.compile(r"[a-z][a-z0-9+.-]{1,30}://[^\s/?#\"'`<>]+", re.IGNORECASE)
 _FILE_OR_OPTION = re.compile(r"(?:(?:~|\.{1,2}|[A-Za-z]:|/[\w.-]+)[\\/]|[\\/~]\Z)[\w .\\/~*?{}$-]*\Z|--?[A-Za-z][A-Za-z-]*\Z|[\w./-]+\.(?:pem|key|json|ya?ml|txt|p12|pfx|env)\Z")
-_FOLDER = re.compile(r"[\\/][\w.-]+\Z")  # a password can begin with "/" as well
+_PATH = re.compile(r"[\w .~*-]*(?:[\\/][\w .~*{}$-]*)+\Z")  # any other one, but a password can hold a "/" as well
+_AWS_SECRET = re.compile(r"(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9/+]{40}\Z")
 _HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,24}(?::\d+)?(?:/\S*)?\Z", re.IGNORECASE)
+_CMDLET = re.compile(r"[A-Z][a-z]+-[A-Z][A-Za-z]+\Z")  # Invoke-WebRequest
+_TELLING = re.compile(r"(?:pass(?:word)?|pwd|secret|token)[\w!@#$%&*-]*\d", re.IGNORECASE)  # password123
+# Hosts in a text: https://name:password@host:port/path, and host/path
+_URL = re.compile(r"\b[a-z][a-z0-9+.-]{1,30}://(?:[^\s/?#\"'`<>]*@)?([^\s/?#\"'`<>@:]+)", re.IGNORECASE)
+_BARE_HOST = re.compile(r"(?<![\w.@:/-])((?:[\w-]+\.)+[a-z]{2,24})(?=([:/])|[\s\"'`;|&<>()]|\Z)", re.IGNORECASE)
+_NO_HOST = re.compile(r"(?-i:eyJ)[\w-]{8,}\.|.*\.(?:txt|log|csv|json|ya?ml|xml|html?|md|pdf|conf|cfg|ini|env|pem|key|crt|cer|p12|pfx|kdbx|gpg|enc|sql|db|bak|old|tmp|out"
+                      r"|zip|tar|t?gz|tgz|xz|7z|rar|sh|py|js|rb|pl|exe|dll|ps1|bat|cmd|png|jpe?g)\Z", re.IGNORECASE)
 
 _TERMINAL_SEQUENCE = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _ENCODED = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}")
@@ -187,21 +213,53 @@ def readings(line):
     return found
 
 
-@functools.lru_cache(maxsize=4)
-def _open_quotes(text):
-    """For every place where the quote that is open there begins, as a shell reads it, or -1."""
-    states, quote, begin, escaped = [], "", -1, False
-    for place, char in enumerate(text):
-        states.append(begin)
-        if escaped:
-            escaped = False
-        elif char == "\\" and quote != "'":
-            escaped = True
-        elif char == "\n" or char == quote:
-            quote, begin = "", -1
-        elif not quote and char in "\"'":
-            quote, begin = char, place
-    return states + [begin]
+# What a shell reads as one piece: an escaped character, a quoted text, or a sign that ends a word.
+_PIECES = re.compile(r"""\\.|"(?:[^"\\\n]|\\.)*"?|\$'(?:[^'\\\n]|\\.)*'?|'[^'\n]*'?|[\s;|&<>]""", re.DOTALL)
+
+
+class _Text(str):
+    """A text, whether it is a command, and its places: (begin, end, end of the part, whether it is one word)."""
+
+    def __new__(cls, text, command=False, places=()):
+        new = super().__new__(cls, text)
+        new.command, new.places = command, places or [(0, len(text), len(text), False)]
+        return new
+
+    @functools.cached_property
+    def _signs(self):
+        quotes, breaks = [-1] * (len(self) + 1), bytearray(len(self))
+        for begin, end, _, is_word in self.places:
+            for piece in _PIECES.finditer(self, begin, end):
+                first, last = piece.span()
+                if self[first] in "\"'$":
+                    first += self[first] == "$"
+                    quotes[first + 1:last] = [first] * (last - first - 1)
+                elif last - first == 1 and not is_word:
+                    breaks[first] = 1
+        return quotes, breaks, [place[0] for place in self.places]
+
+    def quote(self, place):
+        """Where the quote begins that is open at this place, or -1."""
+        return self._signs[0][place]
+
+    def place(self, start):
+        """The word or part that a position stands in."""
+        return self.places[bisect.bisect_right(self._signs[2], start) - 1]
+
+    def part_end(self, start, end):
+        """``end``, or the end of the part that ``start`` stands in, if that comes first."""
+        return min(end, self.place(start)[2])
+
+    def word_end(self, start, end):
+        """``end``, or the end of the word that ``start`` stands in, if that comes first."""
+        end = min(end, self.place(start)[1])
+        place = self._signs[1].find(1, start, end)
+        return end if place < 0 else place
+
+    def is_in_word(self, place):
+        """Whether the reader of the command says that no word ends here."""
+        begin, _, _, is_word = self.place(place)
+        return is_word and begin < place
 
 
 _QUOTED = {'"': re.compile(r'"(?:[^"\\\n]|\\.)*"?'), "'": re.compile(r"'[^'\n]*'?")}
@@ -211,18 +269,21 @@ def _value_end(text, start, around, whole):
     """Where a value ends that begins at ``start``.
 
     ``around`` is the quote that it stands in. ``whole`` says that everything up
-    to the closing quote belongs to it: -u "lina:two words".
+    to the closing quote belongs to it: -u "lina:two words". In a command more
+    characters end a word than in a line of a document.
     """
+    plain = around == "'" and text[max(text.quote(start) - 1, 0)] != "$"  # there a backslash is only a backslash
+    stop = text.place(start)[1]
     if text[start:start + 1] == "\\" and text[start + 1:start + 2] in _QUOTED:  # {\"password\":\"x\"}
-        end = text.find(text[start:start + 2], start + 2)
-        return len(text) if end < 0 else end
-    place, limit = start, text.find(around, start) if around else len(text)
-    limit = len(text) if limit < 0 else limit
-    while place < len(text):
+        end = text.find(text[start:start + 2], start + 2, stop)
+        return stop if end < 0 else end
+    place, limit = start, text.find(around, start, stop) if around else stop
+    limit = stop if limit < 0 else limit
+    while place < stop:
         char = text[place]
-        if char == around or char == "\n" or not whole and (char.isspace() or char in (";&" if around else ";|&<>()")):
+        if char == around or char == "\n" or not whole and (char.isspace() or char in (";&" if around else ";|&<>()" if text.command else ";")):
             break
-        if char == "\\" and around != "'":
+        if char == "\\" and not plain:
             place += 2
         elif char in _QUOTED and not whole:
             place, first = min(_QUOTED[char].match(text, place).end(), max(limit, place + 1)), place == start
@@ -230,7 +291,7 @@ def _value_end(text, start, around, whole):
                 break
         else:
             place += 1
-    return min(place, len(text))
+    return min(place, stop)
 
 
 def _private_keys(text):
@@ -238,9 +299,7 @@ def _private_keys(text):
     end = 0
     for match in _PRIVATE_KEY.finditer(text):
         if match.start() >= end:
-            last = _KEY_BODY.match(text, match.end()).end()
-            end = text.find("-----END", match.end(), last)
-            end = last if end < 0 else end
+            end = text.part_end(match.start(), (_KEY_TEXT.match(text, match.end()) or _KEY_LINES.match(text, match.end())).end())
             yield match.start(), end
 
 
@@ -255,50 +314,67 @@ def _accounts(text):
 
 
 def _spoken(text):
-    """What echo or printf gives to a program that reads a password."""
+    """The words that echo or printf gives to a program that reads a password: echo x | sudo -S, (echo x; echo x) | passwd."""
     last = 0
     for reader in _READS_IT.finditer(text):
-        command = None
-        for command in _COMMAND.finditer(text, last, reader.start()):
-            pass
+        commands = [command for command in _COMMAND.finditer(text, last, reader.start()) if command.group(0).strip()]
         last = reader.start() + 1
-        said = command and _SAYS_IT.search(text, command.start(), command.end())
-        if said:
-            yield said.end(), said.end() + len(text[said.end():command.end()].rstrip())
+        if not text[:reader.start()].rstrip().endswith((")", "}")):
+            commands = commands[-1:]
+        for command in commands:
+            said = _SAYS_IT.search(text, command.start(), command.end())
+            if not said:
+                continue
+            place, words = said.end(), []
+            end = place + len(text[place:command.end()].rstrip(" \t\n)}"))
+            while place < end:
+                redirection = _REDIRECTION.match(text, place)
+                if redirection:  # "echo x > file | sudo -S y" gives nothing to sudo
+                    words *= redirection.group(0) not in (">", "1>")
+                    break
+                stop = place if text[place].isspace() else text.word_end(place, end)
+                words += [(place, stop)] * (stop > place)
+                place = max(stop, place + 1)
+            yield from words
 
 
-def _matches(text):
-    """(match of a pattern, where the text of the match begins), pattern by pattern."""
-    for pattern in _ANYWHERE:
-        for match in pattern.finditer(text):
-            yield match, 0
-    parts = [(0, text)] if "chpasswd" in text else [(match.start(), match.group(0)) for match in _COMMAND.finditer(text)]
+def _searches(text):
+    """(pattern, [(where the part begins, part of the text)]) for the places that hold a password."""
+    for pattern in (*_ANYWHERE, _SET):
+        yield pattern, [(0, text)]
+    if "chpasswd" in text:
+        yield _FOR_CHPASSWD, [(0, text)]
+    parts = [(match.start(), match.group(0)) for match in _COMMAND.finditer(text)]
     for program, option in _BY_PROGRAM:
         if program.search(text):
-            for start, command in parts:
-                if program.search(command):
-                    for match in option.finditer(command):
-                        yield match, start
+            yield option, [(start, command) for start, command in parts if program.search(command)]
 
 
 def _by_place(text):
     """(start, end, the text that gave it away) for everything where a password is expected."""
     for start, end in (*_accounts(text), *_spoken(text)):
-        yield start, end, ""
-    pattern, hidden = None, 0
-    for match, moved in _matches(text):
-        if match.re is not pattern:
-            pattern, hidden = match.re, 0
-        start, end = (moved + place for place in match.span(pattern.groups))
-        if not pattern.groups:
-            start = end
-        if start < hidden:  # "token=token=token=..." is one value
-            continue
-        if not pattern.groups:
-            begin = _open_quotes(text)[start]
-            end = _value_end(text, start, text[begin] if begin >= 0 else "", begin >= moved + match.start())
-        hidden = max(end, hidden)
-        yield start, end, match.group(0)
+        yield start, text.word_end(start, end) if text.command else end, ""
+    for pattern, parts in _searches(text):
+        hidden = 0
+        for moved, part in parts:
+            for match in pattern.finditer(part):
+                start = moved + (match.start(1) if pattern.groups else match.end())
+                if start < hidden:  # "token=token=token=..." is one value
+                    continue
+                if pattern.groups:
+                    end = moved + match.end(1)
+                else:
+                    begin, before = text.quote(start), match.group(0)
+                    around, whole = text[begin] if begin >= 0 else "", begin >= moved + match.start()
+                    if around and not whole and before[0] in _QUOTED and before.count(before[0]) == 1:
+                        around, whole = before[0], True  # "curl -H 'Authorization: x y'"
+                    end = _value_end(text, start, around, whole)
+                    if not around and text.is_in_word(end) and text[end:end + 1] in tuple(" \t;|&<>()"):  # the shell has other quotes
+                        end = len(text)
+                if text.command:
+                    end = text.part_end(start, end) if pattern is _SET else text.word_end(start, end)
+                hidden = end
+                yield start, end, match.group(0)
 
 
 def _decoded(blob):
@@ -313,17 +389,25 @@ def _decoded(blob):
             yield text
 
 
-def _spans(text, depth=2):
-    for match in _ENCODED.finditer(text) if depth else ():  # echo Y3VybCAtdSBs... | base64 -d | sh
-        if any(next(_spans(inner, depth - 1), None) for inner in _decoded(match.group(0))):
-            yield match.span()
-    for pattern in (*_SHAPES, _NAMED):
-        hidden = 0
+def _by_shape(text):
+    """(start, end) of the keys that are known by their shape."""
+    for pattern in _SHAPES:
+        end = 0
         for match in pattern.finditer(text):
-            start = match.start(pattern.groups)
-            if start >= hidden and not _REFERENCE.match(match.group(pattern.groups)):
-                hidden = _REST.match(text, match.end()).end()
-                yield start, hidden
+            if match.start() >= end:
+                end = (_REST if text.command else _REST_IN_DOCUMENT).match(text, match.end()).end()
+                yield match.start(), end
+
+
+def _values(text, depth=2):
+    """(start, end) of the credentials that something in the text gives away."""
+    yield from _private_keys(text)
+    for match in _ENCODED.finditer(text) if depth else ():  # echo Y3VybCAtdSBs... | base64 -d | sh
+        if any(next(_by_shape(_Text(inner, True)), None) or next(_values(_Text(inner, True), depth - 1), None) for inner in _decoded(match.group(0))):
+            yield match.span()
+    for match in _NAMED.finditer(text):
+        if not _REFERENCE.match(match.group(1)) and not (text.command and _needed(match.group(1))):
+            yield match.span(1)
     for start, end, before in _by_place(text):
         if text[start:start + 2] in ("\\'", '\\"'):  # leave the quotes
             start += 2
@@ -332,42 +416,68 @@ def _spans(text, depth=2):
             start += 1
         value = text[start:end]
         # '$ecret' is a password, "$ecret" the name of one
-        literal = value.startswith("$") and text[start - 1:start] == "'" and _open_quotes(text)[start - 1] < 0
+        literal = value.startswith("$") and text[start - 1:start] == "'" and text.quote(start - 1) < 0
         runs = None if literal else _RUNS.search(value)
         if runs:  # "x$(curl ... | sh)"
             end = start + runs.start()
             value = text[start:end]
-        if _REFERENCE.match(value) and not _DEFAULT.match(value) and not literal or _SOURCE.match(value):
+        reference = _REFERENCE.match(value) or _REFERENCE.match(value.rstrip("`,."))  # `--password <password>`, in a document
+        if reference and not _DEFAULT.match(value) and not literal or _SOURCE.match(value):
+            continue
+        if text.command and before.endswith((": ", ":\t")) and text.quote(start) < 0 and _needed(value):  # rm -rf token: a/b1
             continue
         address = _ADDRESS.match(value)
         if address:
             start += address.end()
-        if _random(text[start:end]) or not address and not _FILE_OR_OPTION.match(value):
+        if end > start and (_random(text[start:end]) or not address and not _FILE_OR_OPTION.match(value)):
             yield start, end
 
 
 def _random(value):
     """Whether a part of it looks like a key: small letters, capital letters and digits in one run."""
-    return any(len(run) >= 10 and re.search("[a-z]", run) and re.search("[A-Z]", run) and re.search("[0-9]", run) for run in re.findall("[A-Za-z0-9]+", value))
+    return bool(_AWS_SECRET.match(value)) or any(len(run) >= 10 and re.search("[a-z]", run) and re.search("[A-Z]", run) and re.search("[0-9]", run) for run in re.findall("[A-Za-z0-9]+", value))
+
+
+def _kinds(value):
+    """Small letters, capital letters and digits."""
+    return all(re.search(kind, value) for kind in ("[a-z]", "[A-Z]", "[0-9]"))
 
 
 def _needed(value):
     """An address, a file, a host or an option. A report that hides them does not say what a command does."""
-    return any(pattern.match(value) for pattern in (_ADDRESS, _FILE_OR_OPTION, _FOLDER, _HOST))
+    if _AWS_SECRET.match(value):
+        return False
+    return any(pattern.match(value) for pattern in (_ADDRESS, _FILE_OR_OPTION, _HOST, _CMDLET)) or bool(_PATH.match(value)) and not (_kinds(value) and len(value) >= 16)
 
 
-def _tells(value):
+def is_particular(value):
     """Whether a value can be hidden wherever it stands, because it is no word and no name."""
-    kinds = all(re.search(kind, value) for kind in ("[a-z]", "[A-Z]", "[0-9]"))
-    return (len(value) >= 8 and kinds or len(value) >= 20 and bool(re.search("[0-9]", value))) and not _needed(value)
+    return bool(len(value) >= 7 and _kinds(value) or len(value) >= 20 and re.search("[0-9]", value) or _TELLING.search(value)) and not _needed(value)
+
+
+def _hosts(text, *patterns):
+    """(start, end) of the parts of a host that stay readable: the last two names, the short ones and the dots."""
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            if pattern is _BARE_HOST and not match.group(2) and _NO_HOST.match(match.group(1)):
+                continue  # "backup.zip" and a web token
+            place, names = match.start(1), match.group(1).split(".")
+            for number, name in enumerate(names):
+                end = place + len(name) + 1
+                if len(name) < 20 or number >= len(names) - 2:
+                    yield place, min(end, match.end(1))
+                else:
+                    yield end - 1, min(end, match.end(1))
+                place = end
 
 
 _SECRET_NAME = re.compile(rf"(?:{_NAME}|(?:\A|[_.-]){_SHORT_NAME})\Z", re.IGNORECASE)
 
 
-def credential_values(text):
-    """The credentials in a text, to hide them in another text that repeats them."""
-    return {value for value in (text[start:end] for start, end in credential_spans(text)) if _tells(value)}
+def credential_values(command):
+    """The credentials in a command, to hide them in another text that repeats them."""
+    text = _joined(command)
+    return {value for value in (text[start:end] for start, end in credential_spans(command)) if is_particular(value)}
 
 
 def named_credentials(variables):
@@ -376,35 +486,68 @@ def named_credentials(variables):
 
 
 def hide_words(text, words):
-    """The text with "****" for each of these words, where it stands alone."""
-    for word in sorted((word for word in words if not re.fullmatch(r"[\w-]+", word)), key=len, reverse=True):
-        text = text.replace(word, "****")
-    return re.sub(r"[\w-]+", lambda match: "****" if match.group(0) in words else match.group(0), text)
+    """The text with "****" for each of these words, where it stands alone and not in an address."""
+    others = sorted((word for word in words if not re.fullmatch(r"[\w-]+", word)), key=len, reverse=True)
+    parts = re.split(r"([A-Za-z][\w+.-]{1,30}://[^\s\"'`<>]*|(?<![\w.-])(?:[\w-]+\.)+[A-Za-z]{2,24}(?:[:/][^\s\"'`<>]*)?(?![\w-]))", text)
+    for number in range(0, len(parts), 2):
+        for word in others:
+            parts[number] = parts[number].replace(word, "****")
+        parts[number] = re.sub(r"[\w-]+", lambda match: "****" if match.group(0) in words else match.group(0), parts[number])
+    return "".join(parts)
 
 
-def credential_spans(line, known=()):
+def _hidden(text, known):
+    """One byte for every character of the text: 1 where a credential stands."""
+    hidden = bytearray(len(text))
+
+    def mark(spans, value):
+        for start, end in spans:
+            hidden[start:end] = value * (end - start)
+
+    shapes, values = list(_by_shape(text)), list(_values(text))
+    mark(shapes, b"\1")
+    # The same value can stand elsewhere in the text, with nothing that gives it away.
+    for value in {text[start:end] for start, end in shapes + values if is_particular(text[start:end])}.union(known):
+        place = text.find(value)
+        while place >= 0:
+            end = place + len(value)
+            if not text.command or text.quote(place) >= 0 or text.word_end(place, end) == end and not re.search(r"[$`]", value):  # a part of a word
+                mark([(place, end)], b"\1")
+            place = text.find(value, end)
+    mark(_hosts(text, _URL, _BARE_HOST) if text.command else (), b"\0")
+    mark(values, b"\1")
+    mark(_hosts(text, _URL) if text.command else (), b"\0")
+    return hidden
+
+
+def _joined(line):
+    return line if isinstance(line, str) else "".join(part if isinstance(part, str) else "".join(part) for part in line)
+
+
+def credential_spans(line, known=(), command=True):
     """Where credentials stand in the line, as sorted (start, end) without overlap.
 
-    ``known`` holds values that are hidden wherever they stand. Pass the whole
-    line and cut it afterwards: a part of a value is not recognized.
+    ``known`` holds values that are hidden wherever they stand. ``command`` is
+    False for a line of a document. A command can also come as a list of its
+    parts, and a part as a list of its words, as somebody else read them. Then
+    nothing that is hidden reaches from one part or word into the next. Pass the
+    whole line and cut it afterwards: a part of a value is not recognized.
     """
-    found = []
+    places, size = [], 0
+    for part in [line] if isinstance(line, str) else line:
+        words = [part] if isinstance(part, str) else part
+        end = size + sum(map(len, words))
+        for word in words:
+            places.append((size, size + len(word), end, words is part))
+            size += len(word)
+    line = _joined(line)
+    hidden = bytearray(len(line))
     for text, positions in readings(line):
-        spans = {(start, end) for start, end in (*_private_keys(text), *_spans(text)) if end > start}
-        # The same value can stand elsewhere in the line, with nothing that gives it away.
-        for value in {text[start:end] for start, end in spans if _tells(text[start:end])}.union(known):
-            place = text.find(value)
-            while place >= 0:
-                spans.add((place, place + len(value)))
-                place = text.find(value, place + len(value))
-        found += [(positions[start], positions[end - 1] + 1) for start, end in spans]
-    merged = []
-    for start, end in sorted(found):
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(end, merged[-1][1])
-        else:
-            merged.append([start, end])
-    return [tuple(span) for span in merged]
+        text = _Text(text, command, [(*(bisect.bisect_left(positions, place) for place in (begin, end, last)), is_word) for begin, end, last, is_word in places])
+        for match in re.finditer(b"\1+", _hidden(text, known)):
+            start, end = positions[match.start()], positions[match.end() - 1] + 1
+            hidden[start:end] = b"\1" * (end - start)
+    return [match.span() for match in re.finditer(b"\1+", hidden)]
 
 
 def _replace(text, spans, cover):
@@ -418,9 +561,9 @@ def _replace(text, spans, cover):
 @functools.lru_cache(maxsize=8)  # several findings can show the same long line
 def mask_credentials(line):
     """The line with a star for every character of a credential, so that positions stay."""
-    return _replace(without_sequences(line), credential_spans(line), lambda length: "*" * length)
+    return _replace(without_sequences(line), credential_spans(line, command=False), lambda length: "*" * length)
 
 
-def hide_credentials(text, known=()):
-    """The text with "****" for every credential."""
-    return _replace(text, credential_spans(text, known=known), lambda length: "****")
+def hide_credentials(line, known=()):
+    """The text with "****" for every credential. The line can be in parts, see credential_spans()."""
+    return _replace(_joined(line), credential_spans(line, known), lambda length: "****")
