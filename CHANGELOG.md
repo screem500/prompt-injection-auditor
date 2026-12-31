@@ -10,12 +10,12 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 969 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 989 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Corrections of 2026-12-30 and 2026-12-31
 
-Four outside reviews of this unreleased version found these mistakes. Each one was
+Five outside reviews of this unreleased version found these mistakes. Each one was
 reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
 batch always stayed approved, and some warnings of `check_output_channels` repeat
 the whole address.
@@ -34,13 +34,20 @@ the whole address.
   shows a password that stands in an address or a setting. Both use the new
   `scripts/redaction.py`, which hides a value of any length before a report cuts the
   text. Its tests go through every form of every key, because a change of 2026-12-30
-  showed OpenAI-style keys of the oldest form again. A password that nothing in the
-  text gives away cannot be recognized. No finding changes.
+  showed OpenAI-style keys of the oldest form again. A password of one to five digits
+  after `curl --user` is hidden too, and no longer taken for a port. A password that
+  nothing in the text gives away cannot be recognized. No finding changes.
 - Hiding cannot keep a danger out of a report. Addresses, files, options and `$(...)`
   stay readable, also behind a name such as `TOKEN`. What is hidden ends where the
   shell ends the word: a quote inside a password used to cover the rest of the
   command. A value that is hidden only because it is repeated comes back when nobody
-  could see the reason for the finding without it.
+  could see the reason for the finding without it. Only the value that is needed comes
+  back, and a password next to it stays hidden.
+- A long command keeps its addresses, programs and files when a report shortens it. It
+  used to end after 200 characters, so the place where the data goes could be missing.
+  An open rule shows the program that it is about. For PowerShell, a report shows
+  `iex (iwr ADDRESS)` as a whole, and no longer only `iex`.
+  `scripts/measure_commands.py --show` prints the same text as a report.
 - `check_output_channels` names the host and no longer the whole address. The rest
   can hold the data that was about to leave, and findings end up in logs.
 - The documented example for `select_session_tools` stops at `review.blocked`. It
@@ -58,7 +65,7 @@ the whole address.
   together, so a session accepts what it keeps. New: `list_problem` says when a
   session refuses the whole list because of a tool that is not even pinned, and
   `select_session_pages` leaves such tools out. It counts over all pages of a list,
-  also when two threads read the list at the same time.
+  also when several threads read lists at the same time, in whatever order.
 - `ConversationGuard` keeps 20,000 characters in total, as documented. It used to
   keep every message whole. `to_dict()` no longer hands out messages that are too
   old, and `forget_old()` clears an idle chat. No decision changes.

@@ -45,7 +45,7 @@ list_tools = select_session_pages(fetch_page)           # fetch_page(cursor): yo
 session.bind(server=scope, principal=user, list_tools=list_tools, call_tool=call_tool, authorize=authorize)
 ```
 
-Make one `list_tools` for each session. Two threads can read the list at the same time.
+Make one `list_tools` for each session. Several threads can read lists at the same time. Ask for the next page with the `nextCursor` that `list_tools` returned, as a session does. This string also carries what the pages in front of it kept. If your host only keeps its text, read one list at a time.
 
 ## Freshness and records
 

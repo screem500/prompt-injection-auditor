@@ -38,13 +38,13 @@ if __package__:
     from .command_actions import LEVELS, match_actions
     from .command_parts import MAX_CHARS, POWERSHELLS, TooComplex, guess_shell, read_command
     from .linear_patterns import Steps
-    from .redaction import credential_values, hide_credentials, hide_words, is_particular, named_credentials
+    from .redaction import credential_values, hidden_words, hide_words, is_like_a_password, is_particular, named_credentials
     from .report_io import safe_console, tool_version
 else:
     from command_actions import LEVELS, match_actions
     from command_parts import MAX_CHARS, POWERSHELLS, TooComplex, guess_shell, read_command
     from linear_patterns import Steps
-    from redaction import credential_values, hide_credentials, hide_words, is_particular, named_credentials
+    from redaction import credential_values, hidden_words, hide_words, is_like_a_password, is_particular, named_credentials
     from report_io import safe_console, tool_version
 
 SYSTEMS = ("linux", "macos", "windows")
@@ -202,9 +202,9 @@ def events(command, programs, system, shell):
         parent_line = program.parent.raw if program.parent else line
         plain = " ".join(program.words)
         for text in {program.raw, plain}:
-            yield event(image, text, parent, parent_line, not re.search(r"[\\/]", program.words[0]))
+            yield {**event(image, text, parent, parent_line, not re.search(r"[\\/]", program.words[0])), "program": program}
         if program.name in POWERSHELLS and shell != "powershell":
-            yield {"ScriptBlockText": (plain.lower(), plain)}
+            yield {"ScriptBlockText": (plain.lower(), plain), "program": program}
 
 
 def match_rules(command, programs, system, shell, rules=None):
@@ -215,11 +215,100 @@ def match_rules(command, programs, system, shell, rules=None):
             if rule["system"] == family and any(rule_matches(rule, event) for event in seen)]
 
 
+def matched_program(rule, command, programs, system, shell):
+    """The first started program that an open rule matches by itself, or None."""
+    alone = [(event["program"], event) for event in events(command, programs, system, shell) if "program" in event]
+    if shell == "powershell":  # a rule about a script can be about one line of it
+        alone += [(program, {"ScriptBlockText": (program.raw.lower(), program.raw)}) for program in programs]
+    return next((program for program, event in alone if rule_matches(rule, event)), None)
+
+
 # --- The check ----------------------------------------------------------------
-def _shown(text, limit=200):
-    """The beginning of a command for a report: in one line and printable. Credentials must be hidden before."""
-    text = " ".join("".join(ch if ch.isprintable() else "\ufffd" for ch in text).split())
-    return text if len(text) <= limit else text[:limit - 1] + "\u2026"
+# https://name@host:port, an IP address, and a host that stands alone or in quotes
+_DESTINATION = re.compile(r"[a-z][a-z0-9+.-]{1,30}://[^\s/?#\"'`<>]+|(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])|(?<![^\s\"'@=])(?:[\w-]+\.)+[a-z]{2,24}(?=[\s\"':/]|\Z)", re.IGNORECASE)
+
+
+def _from_both_ends(items):
+    """The first, the last, the second, the last but one, and so on."""
+    items = list(items)
+    return [items[place // 2 if place % 2 == 0 else -1 - place // 2] for place in range(len(items))]
+
+
+def _short(word, size):
+    """A long word without its middle. The addresses in it stay, as many as fit in, and of a very long one its end."""
+    if len(word) <= size:
+        return word
+    found, room, parts, place = [], size, [], 0
+    for start, end in _from_both_ends(match.span() for match in _DESTINATION.finditer(word)):
+        room -= min(end - start, size) + 9
+        if room < 0 and len(found) > 1:
+            break
+        found.append((start, end))
+    room = max(size // (len(found) + 1), 9)
+    for start, end in (*sorted(found), (len(word), len(word))):
+        text, address = word[place:start], word[start:end]
+        parts += [text if len(text) <= room else text[:2 * room // 3] + "\u2026" + text[-room // 3:]]
+        parts += [address if len(address) <= size else re.match("[^:/@]*://|", address).group() + "\u2026" + address[-size:]]
+        place = end
+    return "".join(parts)
+
+
+def _addresses(text):
+    """The end of every address, which says where something goes. A host that stands alone looks like "notes.txt", and does not count."""
+    found = ((match.group(), text[match.start() - 1:match.start()]) for match in _DESTINATION.finditer(text))
+    return {address[-40:] for address, before in found if "://" in address or address[-1].isdigit() or before == "@"}
+
+
+def _shown(words, limit=200):
+    """A command for a report: in one line, printable and short. Credentials must be hidden before.
+
+    ``words`` comes from hidden_words(). A long command loses the middle of its long words. When that is not
+    enough, it keeps its beginning, and from the rest as many addresses, programs, files and options as fit in.
+    """
+    def in_line(words):
+        return " ".join("".join(words).split())
+
+    words = ["".join(char if char.isprintable() else "\ufffd" for char in word) for word in words]
+    if len(in_line(words)) <= limit:
+        return in_line(words)
+    for size in (limit, limit // 2, limit // 3, limit // 5):
+        short = [_short(word, size) for word in words]
+        if len(in_line(short)) <= limit:
+            return in_line(short)
+    words, signs, short, room, kept = short, "", [], limit, set()
+    for word in words:  # "|" belongs to the program behind it, and ">" to the file
+        signs += word
+        if word.strip(" |;&<>\ufffd"):
+            short.append(_short(signs[:-len(word)], 9) + word)
+            signs = ""
+    short.append(_short(signs, 9))
+
+    def keep(numbers, end=0):
+        nonlocal room
+        for number in numbers:
+            need = len(short[number]) + 2 * (number - 1 not in kept)
+            if number not in kept and room > end and need <= room:
+                kept.add(number)
+                room -= need
+
+    keep(range(len(short)), limit // 2)  # the beginning gets one half
+    ranks = [0 if _DESTINATION.search(word) else 1 if re.search(r"[|;&<>\ufffd\\/~]", word) else 2 if word.lstrip()[:1] == "-" else 3 for word in short]
+    for rank in range(3):
+        keep(_from_both_ends(number for number in range(len(short)) if ranks[number] == rank))
+    keep(reversed(range(len(short))))
+    return in_line(word if number in kept else " \u2026" * (number - 1 in kept) for number, word in enumerate(short))
+
+
+def _as_few_as_possible(values, enough, tries=40):
+    """Some of the values that are enough together, when all of them are. It halves them, so many values take few tries."""
+    needed = []
+    while tries > 0 and not enough(needed):
+        few, many = 0, len(values)  # the first "many" are enough, together with the needed ones
+        while many - few > 1 and tries > 0:
+            middle, tries = (few + many) // 2, tries - 1
+            few, many = (few, middle) if enough(needed + values[:middle]) else (middle, many)
+        needed, values, tries = [*needed, values[many - 1]], values[:many - 1], tries - 1
+    return needed if tries > 0 else needed + values
 
 
 def _plain(program, secrets=()):
@@ -230,7 +319,7 @@ def _plain(program, secrets=()):
     words, first = program.understood, len(program.env) + 1  # the name of the program stays
     if not secrets:
         return tuple(words)
-    others = [hide_words(word, secrets) for word in words[first:]]  # X_TOKEN=abc; curl -d $X_TOKEN
+    others = hide_words(words[first:], secrets)  # X_TOKEN=abc; curl -d $X_TOKEN
     together = hide_words("".join(words[first:]), secrets)
     return (*words[:first], *others) if together == "".join(others) else "".join(words[:first]) + together
 
@@ -245,16 +334,35 @@ def _in_parts(command, programs):
     return (*parts, command[place:])
 
 
+def _brackets(first, second, signs="()"):
+    """The brackets between two programs that are one expression for PowerShell, as in "iex (iwr ADDRESS)", or nothing."""
+    end = first.begin + len(first.raw)
+    together = first.shell == second.shell == "powershell" and first.source is second.source and 0 <= first.begin < end < second.begin
+    between = first.source[end:second.begin] if together else ""
+    return between if re.search("[()]", between) and not between.strip(" \t" + signs) else ""
+
+
 def _as_written(program, programs, secrets=()):
     """The part of the command that a finding is about, with the pipe that feeds it. Cut like _in_parts()."""
     while True:
         level = [other for other in programs if other.parent is program.parent and other.statement == program.statement]
         start = end = level.index(program)
-        while level[start].piped and start and level[start - 1].feeds:
+        while start and (level[start].piped and level[start - 1].feeds or _brackets(level[start - 1], level[start], "()|")):
             start -= 1
         if not program.piped or start < end or program.parent is None:
-            return tuple(part for other in level[start:end + 1] for part in (" | ", _plain(other, secrets)))[1:]
+            break
         program = program.parent
+    while end + 1 < len(level) and _brackets(level[end], level[end + 1]):
+        end += 1
+    between = [_brackets(*pair, "()|") for pair in zip(level[start:end], level[start + 1:end + 1])]
+    parts = [_plain(level[start], secrets)]
+    for text, other in zip(between, level[start + 1:end + 1]):
+        parts += [text or " | ", _plain(other, secrets)]
+    if any(between):  # the first and the last bracket stand outside
+        first, last, open_ones = level[start], level[end], sum(text.count("(") - text.count(")") for text in map("".join, parts))
+        head, tail = first.source[max(first.begin - 40, 0):first.begin], last.source[last.begin + len(last.raw):][:40]
+        parts = [re.search(r"(?:\([ \t]*){0,%d}\Z" % max(-open_ones, 0), head).group(), *parts, re.match(r"(?:[ \t]*\)){0,%d}" % max(open_ones, 0), tail).group()]
+    return tuple(filter(None, parts))
 
 
 def check_command(command, system=None, shell=None):
@@ -280,47 +388,67 @@ def check_command(command, system=None, shell=None):
     whole = _in_parts(command, programs)
     secrets = frozenset(named_credentials(set().union(*({id(program.values): program.values.items() for program in programs}.values()))))
     known = frozenset(credential_values(whole).union(filter(is_particular, secrets)))
-    hide, cut = (functools.lru_cache(maxsize=None)(function) for function in (hide_credentials, _shown))
+    hide, cut = (functools.lru_cache(maxsize=None)(function) for function in (hidden_words, _shown))
 
     @functools.lru_cache(maxsize=None)
     def parts(program, secrets):
         return _as_written(program, programs, secrets) if program else whole
 
     @functools.lru_cache(maxsize=None)
-    def reasons(text, reader):
-        """The rules that find something in a text of the report."""
+    def read(text, reader):
+        """The programs in a text of the report, and which of our own rules find something in it."""
         try:
             started = read_command(text, system, reader)
         except TooComplex:
-            return set()
-        return {rule["id"] for rule in [rule for rule, _ in match_actions(text, started)] + match_rules(text, started, system, reader)}
+            return (), ()
+        return started, {rule["id"] for rule, _ in match_actions(text, started)}
+
+    def brief(words, says_why=bool):
+        """The words as a short text. A longer one is better than one without the reason, or without an address that the data could go to."""
+        full = cut(words, sum(map(len, words)))
+        if cut(words) == full:
+            return full
+        texts = [cut(words, limit) for limit in (200, 400, 800, 1600)]
+        texts = list(filter(says_why, texts)) or texts
+        return next((text for text in texts if _addresses(full) <= _addresses(text)), texts[0])
 
     def show(rule, program=None):
-        """What one finding is about, without credentials.
+        """What one finding is about, short and without credentials, but with the reason for the finding."""
+        def says_why(words):
+            text, reader = "".join(words), program.shell if program else shell
+            started, found = read(text, reader)
+            return rule["id"] in found or "when" in rule and bool(match_rules(text, started, system, reader, [rule]))
 
-        A value that is hidden only because it is repeated, or stands for a variable, comes back when nobody
-        could see the reason for the finding without it: "TOKEN='DROP DATABASE x'; mysql -e \"$TOKEN\"".
-        """
-        reader = program.shell if program else shell
-        text, other = hide(parts(program, secrets), known), hide(parts(program, frozenset()))
-        lost = text != other and rule["id"] in reasons(other, reader) - reasons(text, reader)
-        return cut(other if lost else text)
+        def without(visible=()):
+            visible = frozenset(visible)
+            inside = {word for value in visible for word in value.split() if is_like_a_password(word)}
+            return hide(parts(program, secrets - visible), known - visible | inside, visible)
+
+        words = without()
+        # Some values are hidden only because they are repeated, or stand for a variable. One that reads like a part of
+        # a command comes back when it is the reason: "TOKEN='DROP DATABASE x'; mysql -e \"$TOKEN\" $PASSWORD".
+        wording = sorted((value for value in known | secrets if re.search(r"\s|\$\{", value) or not is_particular(value)), key=lambda value: (" " not in value, value))
+        if without(wording) != words and says_why(without(wording)) and not says_why(words):
+            words = without(_as_few_as_possible(wording, lambda visible: says_why(without(visible))))
+        return brief(words, says_why)
 
     if findings:
-        findings[0]["command"] = cut(hide(whole, known)) or "\u2026"
+        findings[0]["command"] = brief(hide(whole, known)) or "\u2026"
     for rule, program in match_actions(command, programs):
         findings.append({
             **{name: rule[name] for name in ("id", "level", "title", "title_ar", "detail", "detail_ar")},
             "command": show(rule, program), "source": "prompt-injection-auditor",
             "hidden": bool(program and program.hidden)})
     for rule in match_rules(command, programs, system, shell):
+        # An open rule is about the whole command. Of a long one, the report shows the program that the rule is about.
+        program = matched_program(rule, command, programs, system, shell) if "\u2026" in cut(hide(whole, known)) else None
         goals = [GOALS[goal] for goal in rule["goals"] if goal in GOALS]
         findings.append({
             "id": rule["id"], "level": rule["level"], "title": rule["title"],
             "title_ar": "قاعدة SigmaHQ: " + "، و".join(arabic for _, arabic in goals) if goals else "قاعدة SigmaHQ",
             "detail": "Known from attacks: " + ", ".join(english for english, _ in goals) + "." if goals else "Known from attacks.",
             "detail_ar": "أسلوب معروف من هجمات سابقة.",
-            "command": show(rule), "source": "SigmaHQ", "author": rule["author"], "url": rule["url"], "hidden": False})
+            "command": show(rule, program), "source": "SigmaHQ", "author": rule["author"], "url": rule["url"], "hidden": False})
     findings.sort(key=lambda finding: -LEVELS.index(finding["level"]))
     return CommandResult(findings[0]["level"] if findings else "none", findings, programs)
 

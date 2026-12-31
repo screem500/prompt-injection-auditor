@@ -1,5 +1,6 @@
 """Live-MCP audit regressions: fragment splits, pre-pin review, subset offers, placeholders."""
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from random import Random
 
 from scripts import mcp_guard, mcp_session
 from scripts import skill_lint
@@ -452,6 +454,75 @@ class SubsetSelectionTests(unittest.TestCase):
                 pages[None]["tools"] = self.named(*names)
                 got = [[tool["name"] for tool in thread.submit(list_tools, cursor).result(60)["tools"]] for thread, cursor in zip(threads, (None, "2"))]
                 self.assertEqual(got, [names, [name for name in ("a", "c") if name not in names]])
+
+    def test_the_same_threads_in_the_same_order(self):
+        """The second thread once took what it kept from the list before, so that a tool was missing (fifth review)."""
+        both, turn = self.named("a", "b"), []
+
+        def fetch_page(cursor):
+            first, second = both if len(turn) % 2 else both[::-1]
+            return {"tools": [first], "nextCursor": "2"} if cursor is None else {"tools": [second]}
+
+        with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(1) as one, ThreadPoolExecutor(1) as two:
+            store = Path(root) / "pins.json"
+            pin_tool_definitions(both, store, server="srv")
+            filtered = mcp_session.select_session_pages(fetch_page)
+            session = ToolSession(store)
+            session.bind(server="srv", principal="u", list_tools=lambda cursor: (one if cursor is None else two).submit(filtered, cursor).result(60),
+                         call_tool=lambda *_: "{}", authorize=lambda *_: Decision.ALLOW)
+            for _ in range(6):
+                turn.append(None)
+                self.assertEqual(sorted(tool["name"] for tool in session.offer().tools), ["a", "b"])
+                # A host that asks without a session, and only keeps the text of the cursor.
+                self.assertEqual([tool["name"] for thread, cursor in ((one, None), (two, "2")) for tool in thread.submit(filtered, cursor).result(60)["tools"]], [tool["name"] for tool in (both if len(turn) % 2 else both[::-1])])
+
+    def test_a_host_that_keeps_only_the_text_of_a_cursor(self):
+        pages, now = {None: (["a"], "2"), "2": (["a", "b"], "3"), "3": (["a", "b", "c"], None)}, []
+
+        def fetch_page(cursor):
+            names, following = pages[cursor]
+            return {"tools": self.named(*names, *now), **({"nextCursor": following} if following else {})}
+
+        def read(thread, cursor, *more):
+            now[:] = more
+            return [tool["name"] for tool in thread.submit(list_tools, cursor).result(60)["tools"]]
+
+        with ThreadPoolExecutor(1) as one, ThreadPoolExecutor(1) as two:
+            list_tools = mcp_session.select_session_pages(fetch_page)
+            for _ in range(3):  # each thread reads its own list, page by page at the same time
+                self.assertEqual((read(one, None, "x"), read(two, None, "y")), (["a", "x"], ["a", "y"]))
+                self.assertEqual((read(one, "2", "x", "y"), read(two, "2", "x", "y")), (["b", "y"], ["b", "x"]))
+                self.assertEqual((read(two, "3"), read(one, "3")), (["c"], ["c"]))
+            self.assertEqual(read(one, None, "x"), ["a", "x"])  # this list stops here
+            self.assertEqual(read(one, None, "y"), ["a", "y"])
+            self.assertEqual(read(one, "2", "x", "y"), ["b", "x"])
+            self.assertEqual(read(one, "3", "x", "y"), ["c"])
+
+    def test_random_lists_over_random_threads(self):
+        """Whatever overlaps or stops in the middle: each list counts for itself, as long as the host passes the cursor on."""
+        random, now = Random(5), []
+
+        def fetch_page(cursor):
+            page, following = now[-1]
+            self.assertIn(type(cursor), (str, type(None)))
+            return {"tools": self.named(*page), **({"nextCursor": following} if following is not None else {})}
+
+        with ThreadPoolExecutor(1) as one, ThreadPoolExecutor(1) as two, ThreadPoolExecutor(1) as three:
+            for _ in range(60):
+                list_tools = mcp_session.select_session_pages(fetch_page)
+                lists = [[random.choices("abcdef", k=random.randint(0, 4)) for _ in range(random.randint(1, 4))] for _ in range(4)]
+                order = [number for number, pages in enumerate(lists) for _ in range(random.randint(1, len(pages)))]
+                random.shuffle(order)
+                cursors, seen, place = [None] * 4, [set() for _ in lists], [0] * 4
+                for number in order:
+                    names, last = lists[number][place[number]], place[number] == len(lists[number]) - 1
+                    now.append((names, None if last else ("2", "3", "")[place[number]]))
+                    page = random.choice((one, two, three)).submit(list_tools, cursors[number]).result(60)
+                    page = copy.deepcopy(page) if random.random() < 0.3 else page
+                    expected = [name for index, name in enumerate(names) if name not in seen[number] and name not in names[:index]]
+                    self.assertEqual([tool["name"] for tool in page["tools"]], expected)
+                    seen[number].update(names)
+                    cursors[number], place[number] = page.get("nextCursor"), place[number] + 1
 
     def test_many_lists_leave_nothing_behind_that_grows(self):
         numbers = iter(range(1000))

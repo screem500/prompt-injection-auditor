@@ -45,7 +45,7 @@ list_tools = select_session_pages(fetch_page)           # fetch_page(cursor): ط
 session.bind(server=scope, principal=user, list_tools=list_tools, call_tool=call_tool, authorize=authorize)
 ```
 
-أنشئ `list_tools` واحدة لكل جلسة. ويمكن قراءة القائمة من أكثر من خيط تنفيذ في الوقت نفسه.
+أنشئ `list_tools` واحدة لكل جلسة. ويمكن لأكثر من خيط تنفيذ أن يقرأ القوائم في الوقت نفسه. اطلب الصفحة التالية بقيمة `nextCursor` التي أعادتها `list_tools`، كما تفعل الجلسة، فهي تحمل معها ما أبقته الصفحات السابقة. وإذا كان المضيف يحفظ نصها فقط، فاقرأ قائمة واحدة في كل مرة.
 
 ## مدة الصلاحية والسجل
 
