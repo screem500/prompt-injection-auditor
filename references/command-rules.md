@@ -167,6 +167,11 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
   files and options stay readable, whatever the variable is called that holds them.
   What is hidden ends where the shell ends the word, so a trick in a password cannot
   cover the rest of the command.
+- A long command is shown in a shorter form, with `…` where something is missing. Its
+  beginning, the addresses, the programs and the files come first. The text has up to 200
+  characters. It gets longer, up to 1,600, when the reason for the finding or one of the
+  addresses would be missing. A rule of SigmaHQ is about the whole command, but of a long
+  one the report shows the program that the rule is about, if there is one.
 - A finding is not an accusation. Installing Rust with `curl ... | sh` gets one, because it
   does run whatever the address returns.
 - An AI assistant wrote the rules and their Arabic text. Native speakers still need to
@@ -203,5 +208,10 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
 أن يعرف كلمة سر لا يدل عليها شيء في الأمر، فاقرأ التقرير قبل أن تنشره. تبقى الروابط
 والملفات والخيارات ظاهرة مهما كان اسم المتغير الذي يحملها. وينتهي الإخفاء عند نهاية
 الكلمة نفسها، فلا تستطيع حيلة داخل كلمة السر أن تغطي بقية الأمر.
+
+يُعرض الأمر الطويل مختصرًا، وتظهر `…` مكان الجزء المحذوف. الأولوية لبداية الأمر والروابط
+والبرامج والملفات. طول النص 200 حرف على الأكثر، ويزيد حتى 1,600 إذا كان سبب التنبيه أو
+أحد الروابط سيغيب عنه. وتخص قواعد SigmaHQ الأمر كله، لكن التقرير يعرض من الأمر الطويل
+البرنامج الذي تعنيه القاعدة إن وُجد.
 
 غياب النتائج يعني أنه لم يجد شيئًا معروفًا، ولا يعني أن الأمر آمن.

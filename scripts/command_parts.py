@@ -114,7 +114,7 @@ class TooComplex(ValueError):
 class Program:
     """One program that the command would start."""
 
-    __slots__ = ("words", "raw", "parent", "shell", "piped", "writes", "reads", "env", "statement", "hidden", "feeds", "owner", "input", "folder", "values", "begin", "cuts")
+    __slots__ = ("words", "raw", "parent", "shell", "piped", "writes", "reads", "env", "statement", "hidden", "feeds", "owner", "input", "folder", "values", "source", "begin", "cuts")
 
     def __init__(self, words, raw, parent, shell, piped, writes, reads, env, statement, hidden):
         self.words, self.raw, self.parent, self.shell = words, raw, parent, shell
@@ -128,7 +128,8 @@ class Program:
         self.input = ""             # text that the command gives it to read
         self.folder = ""            # where "cd" in the same command went before
         self.values = {}            # NAME -> value, for the variables that the command sets
-        self.begin = -1             # where "raw" begins in the text that was read
+        self.source = ""            # the text that was read
+        self.begin = -1             # where "raw" begins in it
         self.cuts = ()              # where the words in "raw" end
 
     @property
@@ -271,7 +272,7 @@ class _Reader:
                 found = self._program(words, src[start:stop].strip(), parent, shell, piped, writes, reads,
                                       own_statement, hidden, depth)
                 for program in found:
-                    program.begin = src.index(program.raw, start)
+                    program.source, program.begin = src, src.index(program.raw, start)
                     program.cuts = tuple(cut - program.begin for cut in cuts if 0 < cut - program.begin < len(program.raw))
                 level.extend(found)
                 for program in inside * bool(found):

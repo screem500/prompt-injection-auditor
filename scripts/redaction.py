@@ -96,7 +96,7 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?<![\w.-])(?!publickeytoken)[\w.-]*" + _NAME + r"\\?[\"']?(?:(?:={1,3}|=>|:=)(?=\S)|\s+(?:={1,3}|=>|:=)\s*|=\s+(?=[\"']))",
     r"(?<![\w.-])(?:[\w.-]*[_.-])?" + _SHORT_NAME + r"[\"']?=(?=\S)",
     r"[\"'][\w.-]*(?:" + _NAME + r"|pass|pwd)\\?[\"']\s*:\s*(?=\\?[\"'\d])",
-    r"(?<![\w.-])(?<!//)[\w.-]*" + _NAME + r"\s*:\s*(?:(?=[\"'])|(?=[^\s\"',;]{0,80}\d)(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80}))",
+    r"(?<![\w.-])(?<!//)[\w.-]*" + _NAME + r"\s*:\s*(?:(?=[\"'])|(?=[^\s\"',;]{0,80}\d)(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
     r"--from-literal[=\s]+[\"']?[\w.-]+=",
     # setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
     r"\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+[\w.-]*" + _NAME + r"\s+(?!-)",
@@ -136,7 +136,8 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"ldap(?:search|modify|add|delete|passwd|whoami|modrdn|compare)", r"\s-w\s*"),
     (r"openssl", r"\s-[kK]\s+"),
     (r"openssl\s+passwd|mkpasswd", r"\s" + _LAST_WORD),
-    (r"curl|https?|xh|ab|hey", r"\s(?:-[a-zA-Z]{0,8}[uUaA]|--user|--proxy-user|--auth)(?:=|\s*)[\"']?[^\s:\"'=]{0,80}:(?!\d{1,5}(?:\s|\Z)|//)"),
+    (r"curl", r"\s(?:-[a-zA-Z]{0,8}[uU]|--user|--proxy-user)(?:=|\s*)[\"']?[^\s:\"'=]{0,80}:(?!//)"),
+    (r"https?|xh|ab|hey", r"\s(?:-[a-zA-Z]{0,8}[aA]|--auth)(?:=|\s*)[\"']?[^\s:\"'=]{0,80}:(?!//)"),
     (r"curl|https?|xh|ab|hey", r"\s(?:-[a-zA-Z]{0,8}[uUaA]|--user|--proxy-user|--auth)(?:=|\s*)[\"']?([^\s:\"'=]{12,}):(?=[\"']?(?:\s|\Z))"),  # -u key:
     (r"curl", r"\s(?:-b|--cookie)(?:=|\s*)(?=[\"']?[\w.-]+=)"),
     (r"smbclient|rpcclient|smbget", r"\s(?:-U|--user)[=\s]*[\"']?[^\s%\"']+%"),
@@ -347,7 +348,8 @@ def _searches(text):
     parts = [(match.start(), match.group(0)) for match in _COMMAND.finditer(text)]
     for program, option in _BY_PROGRAM:
         if program.search(text):
-            yield option, [(start, command) for start, command in parts if program.search(command)]
+            named = [(start, command, program.search(command)) for start, command in parts]
+            yield option, [(start + name.start(), command[name.start():]) for start, command, name in named if name]
 
 
 def _by_place(text):
@@ -455,6 +457,11 @@ def is_particular(value):
     return bool(len(value) >= 7 and _kinds(value) or len(value) >= 20 and re.search("[0-9]", value) or _TELLING.search(value)) and not _needed(value)
 
 
+def is_like_a_password(word):
+    """Stricter than is_particular(), for a word of a longer value: "Shop2024" is a name with a number."""
+    return is_particular(word) and not re.search(r"[$`]", word) and bool(_TELLING.search(word) or not re.fullmatch(r"[A-Za-z][A-Za-z_-]*\d*", word))
+
+
 def _hosts(text, *patterns):
     """(start, end) of the parts of a host that stay readable: the last two names, the short ones and the dots."""
     for pattern in patterns:
@@ -485,18 +492,31 @@ def named_credentials(variables):
     return {value for name, value in variables if len(value) >= 3 and _SECRET_NAME.search(name) and not _needed(value) and not _RUNS.search(value)}
 
 
+_NO_MARKS = str.maketrans("\x1d\x1f", "\x1e\x1e")  # white space that hide_words() needs for itself, and no report shows
+
+
+@functools.lru_cache(maxsize=64)
+def _with_signs(words):
+    """Those of the words that hold more than letters, digits and hyphens, the longest first."""
+    return sorted((word.translate(_NO_MARKS) for word in words if not re.fullmatch(r"[\w-]+", word)), key=lambda word: (-len(word), word))
+
+
 def hide_words(text, words):
-    """The text with "****" for each of these words, where it stands alone and not in an address."""
-    others = sorted((word for word in words if not re.fullmatch(r"[\w-]+", word)), key=len, reverse=True)
-    parts = re.split(r"([A-Za-z][\w+.-]{1,30}://[^\s\"'`<>]*|(?<![\w.-])(?:[\w-]+\.)+[A-Za-z]{2,24}(?:[:/][^\s\"'`<>]*)?(?![\w-]))", text)
-    for number in range(0, len(parts), 2):
-        for word in others:
-            parts[number] = parts[number].replace(word, "****")
-        parts[number] = re.sub(r"[\w-]+", lambda match: "****" if match.group(0) in words else match.group(0), parts[number])
-    return "".join(parts)
+    """The text with "****" for each of these words, where it stands alone and not in an address.
+
+    ``text`` can be a list of texts. They are read in one go, so that many of them take no longer than one.
+    """
+    texts = "\x1d".join(part.translate(_NO_MARKS) for part in ([text] if isinstance(text, str) else text))
+    parts = re.split(r"([A-Za-z][\w+.-]{1,30}://[^\s\"'`<>]*|(?<![\w.-])(?:[\w-]+\.)+[A-Za-z]{2,24}(?:[:/][^\s\"'`<>]*)?(?![\w-]))", texts)
+    rest = "\x1f".join(parts[::2])
+    for word in _with_signs(frozenset(words)):
+        rest = rest.replace(word, "****")
+    parts[::2] = re.sub(r"[\w-]+", lambda match: "****" if match.group(0) in words else match.group(0), rest).split("\x1f")
+    texts = "".join(parts)
+    return texts if isinstance(text, str) else texts.split("\x1d") if text else []
 
 
-def _hidden(text, known):
+def _hidden(text, known, visible):
     """One byte for every character of the text: 1 where a credential stands."""
     hidden = bytearray(len(text))
 
@@ -507,7 +527,7 @@ def _hidden(text, known):
     shapes, values = list(_by_shape(text)), list(_values(text))
     mark(shapes, b"\1")
     # The same value can stand elsewhere in the text, with nothing that gives it away.
-    for value in {text[start:end] for start, end in shapes + values if is_particular(text[start:end])}.union(known):
+    for value in {text[start:end] for start, end in shapes + values if is_particular(text[start:end])}.difference(visible).union(known):
         place = text.find(value)
         while place >= 0:
             end = place + len(value)
@@ -524,27 +544,32 @@ def _joined(line):
     return line if isinstance(line, str) else "".join(part if isinstance(part, str) else "".join(part) for part in line)
 
 
-def credential_spans(line, known=(), command=True):
+def _places(line):
+    """(begin, end, end of the part, whether it is one word) for every word, or for a part that is not cut into words."""
+    size = 0
+    for part in [line] if isinstance(line, str) else line:
+        words = [part] if isinstance(part, str) else part
+        end = size + sum(map(len, words))
+        for word in words:
+            yield size, size + len(word), end, words is part
+            size += len(word)
+
+
+def credential_spans(line, known=(), command=True, visible=()):
     """Where credentials stand in the line, as sorted (start, end) without overlap.
 
-    ``known`` holds values that are hidden wherever they stand. ``command`` is
+    ``known`` holds values that are hidden wherever they stand, and ``visible``
+    those that are hidden only where something gives them away. ``command`` is
     False for a line of a document. A command can also come as a list of its
     parts, and a part as a list of its words, as somebody else read them. Then
     nothing that is hidden reaches from one part or word into the next. Pass the
     whole line and cut it afterwards: a part of a value is not recognized.
     """
-    places, size = [], 0
-    for part in [line] if isinstance(line, str) else line:
-        words = [part] if isinstance(part, str) else part
-        end = size + sum(map(len, words))
-        for word in words:
-            places.append((size, size + len(word), end, words is part))
-            size += len(word)
-    line = _joined(line)
+    places, line = list(_places(line)), _joined(line)
     hidden = bytearray(len(line))
     for text, positions in readings(line):
         text = _Text(text, command, [(*(bisect.bisect_left(positions, place) for place in (begin, end, last)), is_word) for begin, end, last, is_word in places])
-        for match in re.finditer(b"\1+", _hidden(text, known)):
+        for match in re.finditer(b"\1+", _hidden(text, known, visible)):
             start, end = positions[match.start()], positions[match.end() - 1] + 1
             hidden[start:end] = b"\1" * (end - start)
     return [match.span() for match in re.finditer(b"\1+", hidden)]
@@ -564,6 +589,24 @@ def mask_credentials(line):
     return _replace(without_sequences(line), credential_spans(line, command=False), lambda length: "*" * length)
 
 
-def hide_credentials(line, known=()):
+def hidden_words(line, known=(), visible=()):
+    """The words of a command, see credential_spans(), with "****" for every credential. Together they are the whole text."""
+    text, spans, words, number = _joined(line), credential_spans(line, known, visible=visible), [], 0
+    for begin, end, _, is_word in _places(line):
+        shown = []
+        while number < len(spans) and spans[number][0] < end:
+            start, stop = spans[number]
+            if start >= begin:  # not one that goes on from the word before
+                shown += [text[begin:start], "****"]
+            begin = min(stop, end)
+            if stop > end:
+                break
+            number += 1
+        shown = "".join(shown) + text[begin:end]
+        words += [shown] if is_word else re.findall(r"\s*\S+|\s+\Z", shown)
+    return tuple(words)
+
+
+def hide_credentials(line, known=(), visible=()):
     """The text with "****" for every credential. The line can be in parts, see credential_spans()."""
-    return _replace(_joined(line), credential_spans(line, known), lambda length: "****")
+    return "".join(hidden_words(line, known, visible))

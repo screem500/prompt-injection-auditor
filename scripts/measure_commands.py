@@ -23,11 +23,9 @@ from pathlib import Path
 if __package__:
     from .command_actions import LEVELS
     from .command_check import check_command
-    from .redaction import hide_credentials
 else:
     from command_actions import LEVELS
     from command_check import check_command
-    from redaction import hide_credentials
 
 _FENCE = re.compile(r"(?ms)^([ \t]*)(`{3,}|~{3,})[ \t]*\{?\.?([\w+-]*)[^\n]*\n(.*?)^[ \t]*\2[ \t]*$")
 _PROMPT = re.compile(r"\s*(?:\$|PS [^>]*>|C:\\[^>]*>|>|%) (.*)")
@@ -108,12 +106,12 @@ def read_commands(target, system="posix"):
 
 
 def count_findings(commands):
-    """[(level, titles, command), ...] for the commands with a finding."""
+    """[(level, title, what the report shows), ...] for the strongest finding of each command that has one."""
     found = []
     for system, command in commands:
         result = check_command(command, "windows" if system == "windows" else "linux")
         if result.findings:
-            found.append((result.level, [finding["title"] for finding in result.findings], command))
+            found.append((result.level, result.findings[0]["title"], result.findings[0]["command"]))
     return found
 
 
@@ -121,7 +119,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Count the findings of pi-command on commands that you supply")
     parser.add_argument("target", nargs="+", help="a folder of documents, or a file with one command per line")
     parser.add_argument("--windows", action="store_true", help="the commands of a file are meant for Windows")
-    parser.add_argument("--show", choices=LEVELS, help="also print the commands with a finding from this level on")
+    parser.add_argument("--show", choices=LEVELS, help="also print what a report shows for the commands with a finding from this level on")
     args = parser.parse_args(argv)
     for target in args.target:
         try:
@@ -132,9 +130,9 @@ def main(argv=None):
         strong = sum(LEVELS.index(level) >= LEVELS.index("high") for level, _, _ in found)
         share = 100 / max(len(commands), 1)
         print(f"{target}: {len(commands):,} commands, {len(found):,} with a finding ({len(found) * share:.1f}%), {strong:,} from high on ({strong * share:.1f}%)")
-        for level, titles, command in found if args.show else ():
+        for level, title, shown in found if args.show else ():
             if LEVELS.index(level) >= LEVELS.index(args.show):
-                print(f"  [{level}] {titles[0]}: {ascii(hide_credentials(command)[:200])[1:-1]}")
+                print(f"  [{level}] {title}: {ascii(shown)[1:-1]}")
     return 0
 
 
