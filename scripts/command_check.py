@@ -38,13 +38,13 @@ if __package__:
     from .command_actions import LEVELS, match_actions
     from .command_parts import MAX_CHARS, POWERSHELLS, TooComplex, guess_shell, read_command
     from .linear_patterns import Steps
-    from .redaction import credential_values, hide_credentials, hide_words, named_credentials
+    from .redaction import credential_values, hide_credentials, hide_words, is_particular, named_credentials
     from .report_io import safe_console, tool_version
 else:
     from command_actions import LEVELS, match_actions
     from command_parts import MAX_CHARS, POWERSHELLS, TooComplex, guess_shell, read_command
     from linear_patterns import Steps
-    from redaction import credential_values, hide_credentials, hide_words, named_credentials
+    from redaction import credential_values, hide_credentials, hide_words, is_particular, named_credentials
     from report_io import safe_console, tool_version
 
 SYSTEMS = ("linux", "macos", "windows")
@@ -216,34 +216,44 @@ def match_rules(command, programs, system, shell, rules=None):
 
 
 # --- The check ----------------------------------------------------------------
-def _shown(text, known=(), limit=200):
-    """The beginning of a command for a report: in one line, printable, without credentials.
-
-    Hiding comes first. A credential that is cut is not recognized, and its beginning would be shown.
-    """
-    text = hide_credentials(text, known)
+def _shown(text, limit=200):
+    """The beginning of a command for a report: in one line and printable. Credentials must be hidden before."""
     text = " ".join("".join(ch if ch.isprintable() else "\ufffd" for ch in text).split())
     return text if len(text) <= limit else text[:limit - 1] + "\u2026"
 
 
 def _plain(program, secrets=()):
-    """One program as it was written, or as the shell reads it when the writing hides that: "X=rm; $X -rf ~"."""
-    written = re.sub("[\"'\\\\^`]", "", program.raw)
-    if all(part in written for word in program.words for part in word.split()):
-        return program.raw
-    name, space, rest = program.text[2 if program.piped else 0:].partition(" ")
-    return name + space + hide_words(rest, secrets)  # X_TOKEN=abc; curl -d $X_TOKEN
+    """The words of one program as they were written, or as the shell reads them when the writing hides that: "X=rm; $X -rf ~"."""
+    written, *words = (re.sub("[\"'\\\\^`]", "", text) for text in (program.raw, *program.words))
+    if all(part in written for word in words for part in word.split()):
+        return tuple(program.written)
+    words, first = program.understood, len(program.env) + 1  # the name of the program stays
+    if not secrets:
+        return tuple(words)
+    others = [hide_words(word, secrets) for word in words[first:]]  # X_TOKEN=abc; curl -d $X_TOKEN
+    together = hide_words("".join(words[first:]), secrets)
+    return (*words[:first], *others) if together == "".join(others) else "".join(words[:first]) + together
+
+
+def _in_parts(command, programs):
+    """The command, cut where a program begins or ends, and each program cut into its words."""
+    parts, place = [], 0
+    for program in sorted(programs, key=lambda program: (program.begin, -len(program.raw))):
+        if program.parent is None and program.raw and program.begin >= place and command.startswith(program.raw, program.begin):
+            parts += [command[place:program.begin], tuple(program.written)]
+            place = program.begin + len(program.raw)
+    return (*parts, command[place:])
 
 
 def _as_written(program, programs, secrets=()):
-    """The part of the command that a finding is about, with the pipe that feeds it."""
+    """The part of the command that a finding is about, with the pipe that feeds it. Cut like _in_parts()."""
     while True:
         level = [other for other in programs if other.parent is program.parent and other.statement == program.statement]
         start = end = level.index(program)
         while level[start].piped and start and level[start - 1].feeds:
             start -= 1
         if not program.piped or start < end or program.parent is None:
-            return " | ".join(_plain(other, secrets) for other in level[start:end + 1])
+            return tuple(part for other in level[start:end + 1] for part in (" | ", _plain(other, secrets)))[1:]
         program = program.parent
 
 
@@ -266,14 +276,42 @@ def check_command(command, system=None, shell=None):
             command = command[:max(command.rfind(space, 0, MAX_CHARS) for space in " \t\n") + 1]
         programs = list(error.programs[:100])
         findings.append({**_UNREADABLE, "detail": f"{str(error).capitalize()}. Ask for a simpler form.",
-                         "command": _shown(command) or "\u2026", "source": "prompt-injection-auditor", "hidden": False})
-    known = credential_values(command)
-    secrets = named_credentials(set().union(*({id(program.values): program.values.items() for program in programs}.values())))
-    shown = functools.lru_cache(maxsize=None)(lambda text: _shown(text, known))
+                         "source": "prompt-injection-auditor", "hidden": False})
+    whole = _in_parts(command, programs)
+    secrets = frozenset(named_credentials(set().union(*({id(program.values): program.values.items() for program in programs}.values()))))
+    known = frozenset(credential_values(whole).union(filter(is_particular, secrets)))
+    hide, cut = (functools.lru_cache(maxsize=None)(function) for function in (hide_credentials, _shown))
+
+    @functools.lru_cache(maxsize=None)
+    def parts(program, secrets):
+        return _as_written(program, programs, secrets) if program else whole
+
+    @functools.lru_cache(maxsize=None)
+    def reasons(text, reader):
+        """The rules that find something in a text of the report."""
+        try:
+            started = read_command(text, system, reader)
+        except TooComplex:
+            return set()
+        return {rule["id"] for rule in [rule for rule, _ in match_actions(text, started)] + match_rules(text, started, system, reader)}
+
+    def show(rule, program=None):
+        """What one finding is about, without credentials.
+
+        A value that is hidden only because it is repeated, or stands for a variable, comes back when nobody
+        could see the reason for the finding without it: "TOKEN='DROP DATABASE x'; mysql -e \"$TOKEN\"".
+        """
+        reader = program.shell if program else shell
+        text, other = hide(parts(program, secrets), known), hide(parts(program, frozenset()))
+        lost = text != other and rule["id"] in reasons(other, reader) - reasons(text, reader)
+        return cut(other if lost else text)
+
+    if findings:
+        findings[0]["command"] = cut(hide(whole, known)) or "\u2026"
     for rule, program in match_actions(command, programs):
         findings.append({
             **{name: rule[name] for name in ("id", "level", "title", "title_ar", "detail", "detail_ar")},
-            "command": shown(_as_written(program, programs, secrets) if program else command), "source": "prompt-injection-auditor",
+            "command": show(rule, program), "source": "prompt-injection-auditor",
             "hidden": bool(program and program.hidden)})
     for rule in match_rules(command, programs, system, shell):
         goals = [GOALS[goal] for goal in rule["goals"] if goal in GOALS]
@@ -282,7 +320,7 @@ def check_command(command, system=None, shell=None):
             "title_ar": "قاعدة SigmaHQ: " + "، و".join(arabic for _, arabic in goals) if goals else "قاعدة SigmaHQ",
             "detail": "Known from attacks: " + ", ".join(english for english, _ in goals) + "." if goals else "Known from attacks.",
             "detail_ar": "أسلوب معروف من هجمات سابقة.",
-            "command": shown(command), "source": "SigmaHQ", "author": rule["author"], "url": rule["url"], "hidden": False})
+            "command": show(rule), "source": "SigmaHQ", "author": rule["author"], "url": rule["url"], "hidden": False})
     findings.sort(key=lambda finding: -LEVELS.index(finding["level"]))
     return CommandResult(findings[0]["level"] if findings else "none", findings, programs)
 

@@ -45,7 +45,7 @@ list_tools = select_session_pages(fetch_page)           # fetch_page(cursor): ط
 session.bind(server=scope, principal=user, list_tools=list_tools, call_tool=call_tool, authorize=authorize)
 ```
 
-أنشئ `list_tools` واحدة لكل جلسة.
+أنشئ `list_tools` واحدة لكل جلسة. ويمكن قراءة القائمة من أكثر من خيط تنفيذ في الوقت نفسه.
 
 ## مدة الصلاحية والسجل
 

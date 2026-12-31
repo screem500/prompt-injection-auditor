@@ -10,12 +10,12 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 949 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 969 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
-### Corrections of 2026-12-30
+### Corrections of 2026-12-30 and 2026-12-31
 
-Three outside reviews of this unreleased version found these mistakes. Each one was
+Four outside reviews of this unreleased version found these mistakes. Each one was
 reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
 batch always stayed approved, and some warnings of `check_output_channels` repeat
 the whole address.
@@ -33,9 +33,14 @@ the whole address.
   written. `pi-scan` hides them in the same way, so a line in its report no longer
   shows a password that stands in an address or a setting. Both use the new
   `scripts/redaction.py`, which hides a value of any length before a report cuts the
-  text. Addresses, files, options and `$(...)` stay readable, so that nobody can keep a
-  danger out of the report by calling it `TOKEN`. A password that nothing in the text
-  gives away cannot be recognized. No finding changes.
+  text. Its tests go through every form of every key, because a change of 2026-12-30
+  showed OpenAI-style keys of the oldest form again. A password that nothing in the
+  text gives away cannot be recognized. No finding changes.
+- Hiding cannot keep a danger out of a report. Addresses, files, options and `$(...)`
+  stay readable, also behind a name such as `TOKEN`. What is hidden ends where the
+  shell ends the word: a quote inside a password used to cover the rest of the
+  command. A value that is hidden only because it is repeated comes back when nobody
+  could see the reason for the finding without it.
 - `check_output_channels` names the host and no longer the whole address. The rest
   can hold the data that was about to leave, and findings end up in logs.
 - The documented example for `select_session_tools` stops at `review.blocked`. It
@@ -52,7 +57,8 @@ the whole address.
   failing for all of them. It counts the size as a session does, and for all tools
   together, so a session accepts what it keeps. New: `list_problem` says when a
   session refuses the whole list because of a tool that is not even pinned, and
-  `select_session_pages` leaves such tools out. It counts over all pages of a list.
+  `select_session_pages` leaves such tools out. It counts over all pages of a list,
+  also when two threads read the list at the same time.
 - `ConversationGuard` keeps 20,000 characters in total, as documented. It used to
   keep every message whole. `to_dict()` no longer hands out messages that are too
   old, and `forget_old()` clears an idle chat. No decision changes.

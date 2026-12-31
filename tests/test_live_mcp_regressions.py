@@ -6,7 +6,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 from scripts import mcp_guard, mcp_session
 from scripts import skill_lint
@@ -396,6 +399,96 @@ class SubsetSelectionTests(unittest.TestCase):
                     session.offer()
                 for page, (_, example) in self.documented():
                     self.assertEqual(self.bound(example, store, pages), kept, page)
+
+    def named(self, *names):
+        return [dict(self.CLEAN, name=name) for name in names]
+
+    def three_pages(self):
+        return {None: {"tools": self.named("a", "b"), "nextCursor": "2"},
+                "2": {"tools": self.named("a", "c"), "nextCursor": "3"},
+                "3": {"tools": self.named("b", "d")}}
+
+    def read_all(self, list_tools):
+        cursor, names = None, []
+        while True:
+            page = list_tools(cursor)
+            names += [tool["name"] for tool in page["tools"]]
+            cursor = page.get("nextCursor")
+            if cursor is None:
+                return names
+
+    def test_two_lists_at_the_same_time_do_not_disturb_each_other(self):
+        """They once shared one count, so that the second one lost a tool as a duplicate (fourth review)."""
+        pages, gate = self.three_pages(), threading.Barrier(4, timeout=60)
+
+        def fetch_page(cursor):
+            gate.wait()  # all threads stand at the same page
+            return pages[cursor]
+
+        list_tools = mcp_session.select_session_pages(fetch_page)
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda _: self.read_all(list_tools), range(4)))
+        self.assertEqual(results, [["a", "b", "c", "d"]] * 4)
+
+    def test_a_list_that_begins_inside_of_another_one(self):
+        pages, inside = self.three_pages(), []
+
+        def fetch_page(cursor):
+            if cursor == "2" and not inside:
+                inside.append(None)
+                inside[0] = self.read_all(list_tools)
+            return pages[cursor]
+
+        list_tools = mcp_session.select_session_pages(fetch_page)
+        self.assertEqual(self.read_all(list_tools), ["a", "b", "c", "d"])
+        self.assertEqual(inside, [["a", "b", "c", "d"]])
+
+    def test_every_page_can_come_from_another_thread(self):
+        """And the tools can be others in the next list, while the cursor is the same."""
+        pages = self.three_pages()
+        list_tools = mcp_session.select_session_pages(lambda cursor: pages[cursor])
+        with ThreadPoolExecutor(1) as one, ThreadPoolExecutor(1) as two:
+            for threads, names in (((one, two), ["a", "b"]), ((two, one), ["x", "y"]), ((one, one), ["c", "z"]), ((two, two), ["a", "b"])):
+                pages[None]["tools"] = self.named(*names)
+                got = [[tool["name"] for tool in thread.submit(list_tools, cursor).result(60)["tools"]] for thread, cursor in zip(threads, (None, "2"))]
+                self.assertEqual(got, [names, [name for name in ("a", "c") if name not in names]])
+
+    def test_many_lists_leave_nothing_behind_that_grows(self):
+        numbers = iter(range(1000))
+        list_tools = mcp_session.select_session_pages(lambda cursor: {"tools": self.named("a"), "nextCursor": f"c{next(numbers)}"})
+        for _ in range(300):
+            self.assertEqual(len(list_tools(None)["tools"]), 1)
+        remembered = next(cell.cell_contents for cell in list_tools.__closure__ if isinstance(cell.cell_contents, dict))
+        self.assertEqual(len(remembered), 64)
+
+    def test_a_new_offer_is_complete_while_an_older_one_is_still_reading(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = Path(root) / "pins.json"
+            pin_tool_definitions([self.CLEAN], store, server="srv")
+            session, newer = ToolSession(store), []
+
+            def fetch_page(_):
+                if not newer:
+                    newer.append(None)
+                    newer[0] = session.offer()
+                return {"tools": [self.CLEAN]}
+
+            session.bind(server="srv", principal="u", list_tools=mcp_session.select_session_pages(fetch_page), call_tool=lambda *_: "{}", authorize=lambda *_: Decision.ALLOW)
+            with self.assertRaises(CatalogError):  # the older one is replaced
+                session.offer()
+            self.assertEqual([tool["name"] for tool in newer[0].tools], ["read_note"])
+
+    def test_a_list_without_an_end_is_not_read_to_the_end(self):
+        """The filter once looked at every tool, also when no more fitted in."""
+        many = [dict(self.CLEAN, name=f"t{number}") for number in range(40_000)]
+        started = time.perf_counter()
+        page = mcp_session.select_session_pages(lambda _: {"tools": many})(None)
+        self.assertLess(time.perf_counter() - started, 20)
+        self.assertEqual(len(page["tools"]), 1024)
+        looked_at = mcp_session._Selection()
+        for tool in many:
+            looked_at.problem(tool)
+        self.assertLessEqual(len(looked_at.names), 8 * 1024)
 
     def test_a_page_that_makes_no_sense_still_closes_the_session(self):
         with tempfile.TemporaryDirectory() as root:

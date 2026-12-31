@@ -115,6 +115,12 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual((program.env, program.words, program.reads, program.writes),
                          (["A=1", "B=2"], ["sort", "-r"], ["in.txt"], ["out.txt", "log.txt"]))
         self.assertEqual(program.text, "A=1 B=2 sort -r > out.txt > log.txt < in.txt")
+        # Quotes stand where a word could be taken for more than one, or for none.
+        for command, text in (("A='1 2' sort 'a b' '' c", "A=\"1 2\" sort \"a b\" \"\" c"), ("""echo 'a"b' "c'd" """, """echo 'a"b' "c'd\""""),
+                              ("""echo 'a"b'"'" ';' > 'my file'""", """echo "a\\"b'" ";" > "my file\""""), ("cat <<< 'a b'", 'cat <<< "a b"'), ("echo 'a b\\'", "echo 'a b\\'")):
+            with self.subTest(command=command):
+                self.assertEqual([program.text for program in read_command(command)], [text])
+                self.assertEqual([program.words for program in read_command(text)], [program.words for program in read_command(command)])
         for quiet in ("sort x 2>/dev/null", "2>/dev/null sort x", "sort x 2>&1", "sort x 2>&-"):  # errors that are thrown away are no output
             with self.subTest(command=quiet):
                 self.assertEqual([(program.words, program.writes) for program in read_command(quiet)], [(["sort", "x"], [])])
