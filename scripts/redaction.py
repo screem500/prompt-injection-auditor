@@ -467,8 +467,6 @@ def _values(text, depth=2):
             end -= end - start > 1 and text[end - 1] == text[start]
             start += 1
         value = text[start:end]
-        if text.command and value[:1] in tuple("<>") and text.quote(start) < 0 and text[start - 1:start] not in _QUOTED:  # curl -d @- -u </etc/shadow
-            continue
         runs = None if value.startswith("$") and text[start - 1:start] == "'" and text.quote(start - 1) < 0 else _RUNS.search(value)
         if runs and (runs.group().startswith("$") or runs.group().endswith("`") or text[end:end + 1].isspace()):  # "x$(curl ... | sh)"
             end = start + runs.start()
@@ -621,7 +619,7 @@ def _hidden(text, known, visible, placed):
         place = text.find(value)
         while place >= 0:
             end = place + len(value)
-            if not text.command or text.quote(place) >= 0 or text.word_end(place, end) == end and not re.search(r"[$`]", value):  # a part of a word
+            if not text.command or text.quote(place) >= 0 or text.word_end(place, end) == end and (text.command == "cmd" or not re.search(r"[$`]", value)):  # a part of a word
                 mark([(place, end)], b"\1")
             place = text.find(value, end)
     mark(_hosts(text, _URL, _BARE_HOST) if text.command else (), b"\0")

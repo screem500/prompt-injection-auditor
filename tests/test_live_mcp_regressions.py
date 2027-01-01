@@ -615,6 +615,10 @@ class SubsetSelectionTests(unittest.TestCase):
             self.assertEqual(len(list_tools(None)["tools"]), 1)
         remembered = next(cell.cell_contents for cell in list_tools.__closure__ if isinstance(cell.cell_contents, dict))
         self.assertEqual(len(remembered), 256)
+        waits, cursor = (list_tools(None)["nextCursor"] for _ in range(2))
+        for _ in range(300):  # a long list goes by, and only its own pages are forgotten
+            cursor = list_tools(cursor)["nextCursor"]
+        self.assertEqual(list_tools(waits)["tools"], [])
 
     def test_a_new_offer_is_complete_while_an_older_one_is_still_reading(self):
         with tempfile.TemporaryDirectory() as root:
