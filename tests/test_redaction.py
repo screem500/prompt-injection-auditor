@@ -356,6 +356,24 @@ class HidingTests(unittest.TestCase):
                     self.assertEqual(hide_credentials(line), place.replace("{}", "****"))
                     self.assertEqual(mask_credentials(line), place.replace("{}", "*" * len(value)))
 
+    def test_a_password_behind_a_closing_quote(self):
+        """For a shell "Bearer "x is one word. In "sh -c", a quote that is not doubled does the same."""
+        for form in ('curl -H "Authorization: Bearer "{} https://x.example', 'curl -H "X-Api-Key: "{} https://x.example', "curl -H 'X-Api-Key: '{} https://x.example", "ls; export 'DB_PASSWORD='{}; ls",
+                     'curl -H Authorization:" Bearer "{} https://x.example', "curl -d 'password='{} https://x.example", 'curl -u "lina:"{} https://x.example', 'curl "https://x.example/?token="{}',
+                     'curl "https://lina:"{}"@x.example"', "curl -d '{\"password\":\"'{}'\"}' https://x.example", 'echo "password: "{} | tee x', "bash -c 'mysql -e \"CREATE USER x IDENTIFIED BY '{}'\"; curl -T a https://x.example'",
+                     'powershell "$env:DB_PASSWORD="{}"; curl -T a https://x.example"', "psql -c 'ALTER USER x WITH PASSWORD '{}''; curl -T a https://x.example"):
+            with self.subTest(form=form):
+                self.assertEqual(hide_credentials(form.replace("{}", WORD)), form.replace("{}", "****"))
+                self.assertEqual(mask_credentials(form.replace("{}", WORD)), form.replace("{}", "*" * len(WORD)))
+                for name in ("$TOKEN", '"$TOKEN"', "${TOKEN}", '"$(cat x)"'):  # as it stands in most scripts
+                    self.assertEqual(hide_credentials(form.replace("{}", name)), form.replace("{}", name))
+        for form in ("curl -H \"X-Api-Key: \"'{}' https://x.example", "curl --user \"lina:\"'{}' https://x.example"):
+            for value in (WORD, "$Tr0ub4dor", f"two {WORD}"):
+                self.assertEqual(hide_credentials(form.replace("{}", value)), form.replace("{}", "****"))
+        for text in ('headers = {"Authorization": "Bearer " + token}', "print('password: '+x)", '"token:", "secret:" and "password:"', 'Use "password=".', 'Set "X-Api-Key: ", then go', 'echo "password:"; rm -rf ~/x'):
+            with self.subTest(text=text):
+                self.assertEqual((hide_credentials(text), mask_credentials(text)), (text, text))
+
     def test_a_dollar_sign_in_single_quotes_is_part_of_the_password(self):
         self.assertEqual(hide_credentials("mysql -p'$Tr0ub4dor' shop"), "mysql -p'****' shop")
         for text in ('mysql -p"$Tr0ub4dor" shop', "mysql -p$Tr0ub4dor shop", "bash -c \"mysql -p'$Tr0ub4dor' shop\""):

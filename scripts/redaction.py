@@ -84,15 +84,15 @@ _SCHEME = r"(?:(?:bearer|basic|token|digest|apikey|negotiate)(?:\s|\\ |%20)+)"
 _LAST_WORD = r"""("[^"]*"|'[^']*'|[^\s<>"'`()-][^\s<>"'`()]*)\s*(?=\Z|\d?[<>]|[)`])"""
 _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     # https://user:password@host. A lone name in front of the @ is a token when it is long.
-    r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:([^\s/\"'`<>]+)@(?=[\w\[$*])",
+    r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:[\"']?([^\s/\"'`<>]+)[\"']?@(?=[\w\[$*])",
     r"\b[a-z][a-z0-9+.-]{1,30}://([^\s/@:\"'`<>]{16,})(?::[^\s/@\"'`<>]*)?@(?=[\w\[$*])",
     r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:(?!\d*/)([^\s/@\"'`<>]*/(?:(?!://)[^\s@\"'`<>])*)@(?=[\w\[$*])",  # with a "/" in it, not host:80/a@b
     # "Authorization: Bearer x", up to the closing quote, and the same without quotes
-    r"(?#header)[\"']\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?(?=[^\"'\n])",
-    r"(?#header)(?<![\"'\w-])" + _HEADER + r"\s*:\s*" + _SCHEME,
+    r"(?#header)[\"']\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?(?=[^\s\"']|[\"'][^\s,;)\]}])",
+    r"(?#header)(?<![\"'\w-])" + _HEADER + r"\s*:\s*[\"']?\s*" + _SCHEME,
     r"(?#header)(?<![\"'\w-])(?:proxy-)?authorization\s*:\s*(?=[^\s\"']{0,80}\d)(?=[^\s\"']{8})",
     r"(?<![\"'\w-])(?:set-)?cookie\s*:\s*(\w[\w.-]*=[^\n\"']+)",
-    r"(?<![\"'\w-])(?<!//)(?:" + _X_HEADER + r"|private-token|job-token):",
+    r"(?<![\"'\w-])(?<!//)(?:" + _X_HEADER + r"|private-token|job-token):[ \t]*",
     # --password x, --api-key=x, -AccessToken x, -pw x, /password:x
     r"(?#setting)(?<![\w/-])-{1,2}(?!(?:no|ask|prompt|show|skip|generate|random|without|enable|disable|use|allow|print|get|create|list|with)-)"
     r"(?:[\w-]*" + _OPTION + r"|(?:[\w-]*[-_])?(?:pass|pwd|pw|pin|otp))(?:[=:](?=\S)|\s+(?!-))(?:pass:)?",
@@ -278,6 +278,7 @@ class _Text(str):
 
 
 _QUOTED = {'"': re.compile(r'"(?:[^"\\\n]|\\.)*"?'), "'": re.compile(r"'[^'\n]*'?")}
+_WORD_PART = re.compile(r"(?:[^\s\"'`;|&<>()\\]|\\.)*")
 _DOLLAR_QUOTED = re.compile(r"'(?:[^'\\\n]|\\.)*'?")
 
 
@@ -394,6 +395,21 @@ def _searches(text):
             yield option, [(start + name.start(), command[name.start():]) for start, command, name in named if name]
 
 
+def _behind_quote(text, start):
+    """(start, end) of a value that stands behind the quote that closes at ``start``, or None: "Bearer "x, '{"password":"'x'"}'.
+
+    For a shell this is one word. What stands in the next quotes is no part of the value.
+    """
+    around = text[text.quote(start)] if text.quote(start) >= 0 else ""
+    place = start + (text[start:start + 1] in _QUOTED and text[start] != around and text[start + 1:start + 2] == around)
+    following = text[place + 1:place + 2]
+    if not around or text[place:place + 1] != around or not (following.isalnum() or following in _QUOTED or following in tuple("$@%^*!#~=/_-[{\\" if text.command else "$@")):
+        return None
+    if following in _QUOTED:
+        return place + 1, _QUOTED[following].match(text, place + 1).end()
+    return place + 1, _WORD_PART.match(text, place + 1).end()
+
+
 def _by_place(text):
     """(start, end, the text that gave it away, the mark of the pattern) for everything where a password is expected."""
     for start, end in (*_accounts(text), *_spoken(text)):
@@ -409,8 +425,11 @@ def _by_place(text):
                     start, hidden = _behind_name(text, start, mark[4:])
                     if start < 0:
                         continue
+                behind = None if pattern.groups else _behind_quote(text, start)
                 if pattern.groups:
                     end = moved + match.end(1)
+                elif behind:
+                    start, end = behind
                 else:
                     begin, before = text.quote(start), match.group(0)
                     around, whole = text[begin] if begin >= 0 else "", begin >= moved + match.start()
@@ -495,7 +514,7 @@ def _is_reference(text, start, end):
     begin, sign = text.quote(start), value[:1]
     if sign == "$" and value[:3] != "${{":  # '$ecret' is a password, and "$ecret" the name of one. In cmd it is a password as well.
         is_quote = begin >= 0 and (text.command or not text[begin - 1:begin].isalnum())  # not that of "don't"
-        return text.command != "cmd" and (text[begin] if is_quote else text[start - 1:start]) != "'"
+        return text.command != "cmd" and (text[begin] if is_quote else text[start - 1:start] if text.quote(start - 1) < 0 else "") != "'"
     if sign == "%":
         return text.command not in ("sh", "powershell")
     closing = {"<": ">", "{": "}}", "$": "}}"}.get(sign, "")
