@@ -10,12 +10,12 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 1002 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 1006 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Corrections of 2026-12-30 and 2026-12-31
 
-Six outside reviews of this unreleased version found these mistakes. Each one was
+Seven outside reviews of this unreleased version found these mistakes. Each one was
 reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
 batch always stayed approved, and some warnings of `check_output_channels` repeat
 the whole address.
@@ -38,15 +38,17 @@ the whole address.
   after `curl --user` is hidden too, and no longer taken for a port. Whatever stands
   where only a password can stand is hidden, also when it looks like a file, a host or
   an option: `sshpass -p notes.txt`. The user name in front of it can hold anything:
-  `curl --user "lina smith:..."` once showed the password. A password that nothing in
-  the text gives away cannot be recognized. No finding changes.
+  `curl --user "lina smith:..."` once showed the password. So can the password itself:
+  one that begins with `@` is no file, and `'$ecret'` in single quotes does not name a
+  variable. A password that nothing in the text gives away cannot be recognized. No
+  finding changes.
 - Hiding cannot keep a danger out of a report. Addresses, files, options and `$(...)`
   stay readable, also behind a name such as `TOKEN`. What is hidden ends where the
   shell ends the word: a quote inside a password used to cover the rest of the
   command. A value that is hidden only because it is repeated comes back when nobody
   could see the reason for the finding without it. Only the value that is needed comes
   back, and a password next to it stays hidden. The file in `curl -F token=@/etc/shadow`
-  was hidden and stays readable now.
+  was hidden, and comes back in the same way now.
 - A long command keeps its addresses, programs and files when a report shortens it. It
   used to end after 200 characters, so the place where the data goes could be missing.
   The part that a finding is about stays as well, also from the middle of a command with
@@ -59,7 +61,8 @@ the whole address.
   `shortened` and `reason_shown`.
 - An open rule shows the program that it is about. For PowerShell, a report shows
   `iex (iwr ADDRESS)` as a whole, and no longer only `iex`.
-  `scripts/measure_commands.py --show` prints the same texts as a report.
+  `scripts/measure_commands.py --show` prints the same texts as a report, and says as
+  well when something is missing.
 - `check_output_channels` names the host and no longer the whole address. The rest
   can hold the data that was about to leave, and findings end up in logs.
 - The documented example for `select_session_tools` stops at `review.blocked`. It

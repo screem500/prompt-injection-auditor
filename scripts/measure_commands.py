@@ -22,10 +22,10 @@ from pathlib import Path
 
 if __package__:
     from .command_actions import LEVELS
-    from .command_check import check_command
+    from .command_check import check_command, missing_text
 else:
     from command_actions import LEVELS
-    from command_check import check_command
+    from command_check import check_command, missing_text
 
 _FENCE = re.compile(r"(?ms)^([ \t]*)(`{3,}|~{3,})[ \t]*\{?\.?([\w+-]*)[^\n]*\n(.*?)^[ \t]*\2[ \t]*$")
 _PROMPT = re.compile(r"\s*(?:\$|PS [^>]*>|C:\\[^>]*>|>|%) (.*)")
@@ -132,7 +132,7 @@ def main(argv=None):
         print(f"{target}: {len(commands):,} commands, {len(found):,} with a finding ({len(found) * share:.1f}%), {strong:,} from high on ({strong * share:.1f}%)")
         for finding in (finding for _, findings in found for finding in findings) if args.show else ():
             if LEVELS.index(finding["level"]) >= LEVELS.index(args.show):
-                for shown in (finding["command"], *finding["also"]):
+                for shown in (finding["command"], *finding["also"], *missing_text(finding)):
                     print(f"  [{finding['level']}] {finding['title']}: {ascii(shown)[1:-1]}")
     return 0
 

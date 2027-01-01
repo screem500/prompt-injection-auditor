@@ -123,7 +123,8 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?:--password-stdin|--with-token|--stdin|--passphrase-fd\s*=?0|\bsudo\s[^|;&<\n]{0,200}|\bchpasswd)\s*<<<\s*",
 )]
 # Options that mean a password in one program and something else in others.
-_BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"']|\Z)", re.IGNORECASE), re.compile(option)) for program, option in (
+_BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"']|\Z)", re.IGNORECASE),
+                re.compile(re.sub(r"^((?:\(\?[i#][^)]*\))?\\s)(?![+*{]|\[\\?[\"']|\(\")", r"""\1["']?""", option))) for program, option in (  # also mysql "-psecret"
     (r"mysql(?:dump|admin|import|show|check|pump)?|mariadb(?:-\w+)?", r"\s-p(?=\S)"),
     (r"sshpass", r"\s-p\s*"),
     (r"(?:docker|podman|nerdctl|buildah|skopeo|oras|crane|helm)(?:\.exe)?\s(?:[\w-]+\s){0,5}login", r"\s-p\s*"),
@@ -191,7 +192,7 @@ _ADDRESS = re.compile(r"[a-z][a-z0-9+.-]{1,30}://[^\s/?#\"'`<>]+", re.IGNORECASE
 _FILE = re.compile(r"(?:(?:~|\.{1,2}|[A-Za-z]:|/[\w.-]+)[\\/]|[\\/~]\Z)[\w .\\/~*?{}$-]*\Z")
 _OPTION_ALONE = re.compile(r"--?[A-Za-z][A-Za-z-]*\Z")
 _FILE_NAME = re.compile(r"[\w./-]+\.(?:pem|key|json|ya?ml|txt|p12|pfx|env)\Z")
-_SENT_FILE = re.compile(r"[@<](?=[^\s@<>]+\Z)")  # curl -F token=@FILE
+_UPLOAD = re.compile(r"\s(?:-[a-zA-Z]{0,8}F|--form)(?:=|\s*)[\"']?[^\s\"'=]*=[\"']?\Z")  # curl -F token=@FILE. For -d it is only a sign.
 _PATH = re.compile(r"[\w .~*-]*(?:[\\/][\w .~*{}$-]*)+\Z")  # any other one, but a password can hold a "/" as well
 _AWS_SECRET = re.compile(r"(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9/+]{40}\Z")
 _HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,24}(?::\d+)?(?:/\S*)?\Z", re.IGNORECASE)
@@ -447,30 +448,33 @@ def _by_shape(text):
 
 
 def _values(text, depth=2):
-    """(start, end) of the credentials that something in the text gives away."""
-    yield from _private_keys(text)
+    """(start, end, whether only a credential can stand there) for everything that something in the text gives away."""
+    for start, end in _private_keys(text):
+        yield start, end, True
     for match in _ENCODED.finditer(text) if depth else ():  # echo Y3VybCAtdSBs... | base64 -d | sh
         if any(next(_by_shape(_Text(inner, True)), None) or next(_values(_Text(inner, True), depth - 1), None) for inner in _decoded(match.group(0))):
-            yield match.span()
+            yield (*match.span(), True)
     for match in _NAMED.finditer(text):
         if not _REFERENCE.match(match.group(1)) and not _WORD.match(match.group(1)) and not (text.command and _needed(match.group(1))):
-            yield match.span(1)
+            yield (*match.span(1), True)
     for start, end, before, mark in _by_place(text):
+        opening = start - len(before) - 1
+        if before and opening >= 0 and text[start:start + 1] in _QUOTED and text.startswith(text[start] + before, opening):  # dialog "Password:" default answer ""
+            continue
         if text[start:start + 2] in ("\\'", '\\"'):  # leave the quotes
             start += 2
         elif text[start:start + 1] in _QUOTED:
             end -= end - start > 1 and text[end - 1] == text[start]
             start += 1
         value = text[start:end]
-        # '$ecret' is a password, "$ecret" the name of one
-        literal = value.startswith("$") and text[start - 1:start] == "'" and text.quote(start - 1) < 0
-        runs = None if literal else _RUNS.search(value)
-        if runs:  # "x$(curl ... | sh)"
+        if text.command and value[:1] in tuple("<>") and text.quote(start) < 0 and text[start - 1:start] not in _QUOTED:  # curl -d @- -u </etc/shadow
+            continue
+        runs = None if value.startswith("$") and text[start - 1:start] == "'" and text.quote(start - 1) < 0 else _RUNS.search(value)
+        if runs and (runs.group().startswith("$") or runs.group().endswith("`") or text[end:end + 1].isspace()):  # "x$(curl ... | sh)"
             end = start + runs.start()
             value = text[start:end]
         bare = value.rstrip("`,.")  # `--password <password>`, in a document
-        reference = _REFERENCE.match(value) or _REFERENCE.match(bare)
-        if reference and not _DEFAULT.match(value) and not literal or mark == "header" and _SCHEME_ALONE.match(value):
+        if _is_reference(text, start, end) or mark == "header" and _SCHEME_ALONE.match(value):
             continue
         if mark == "setting":
             if _WORD.match(value) or _WORD.match(bare) or _SOURCE.match(value):
@@ -482,13 +486,26 @@ def _values(text, depth=2):
             if not _random(text[start:end]) and (address or _is_file(value, before)):
                 continue
         if end > start:
-            yield start, end
+            yield start, end, mark != "setting" or bool(_NAMES_PASSWORD.search(before))
+
+
+def _is_reference(text, start, end):
+    """Whether a value only names the password, or is a gap to fill in: "$TOKEN", "%TOKEN%", "<token>", "{{ token }}"."""
+    value = text[start:end]
+    if not (_REFERENCE.match(value) or _REFERENCE.match(value.rstrip("`,."))) or _DEFAULT.match(value):
+        return False
+    begin, sign = text.quote(start), value[:1]
+    if sign == "$" and value[:3] != "${{":  # '$ecret' is a password, and "$ecret" the name of one. In cmd it is a password as well.
+        is_quote = begin >= 0 and (text.command or not text[begin - 1:begin].isalnum())  # not that of "don't"
+        return text.command != "cmd" and (text[begin] if is_quote else text[start - 1:start]) != "'"
+    if sign == "%":
+        return text.command not in ("sh", "powershell")
+    closing = {"<": ">", "{": "}}", "$": "}}"}.get(sign, "")
+    return closing in value or text[end:end + 1].isspace()  # the value of "Bearer <your token>" ends at the space
 
 
 def _is_file(value, before):
     """Whether a setting holds a file or an option. "DB_PASSWORD=notes.txt" does not, but "SSL_KEY=server.pem" does."""
-    if _SENT_FILE.match(value):
-        return bool(re.search(r"[\\/]|\.\w{1,5}\Z", value))
     if _NAMES_PASSWORD.search(before) and before not in ("PWD=", "OLDPWD="):
         return False
     return bool(_FILE.match(value) or _OPTION_ALONE.match(value) or _FILE_NAME.match(value) and _NAMES_FILE.search(before))
@@ -508,7 +525,6 @@ def _needed(value):
     """An address, a file, a host or an option. A report that hides them does not say what a command does."""
     if _AWS_SECRET.match(value):
         return False
-    value = _SENT_FILE.sub("", value, 1) if _SENT_FILE.match(value) else value
     return any(pattern.match(value) for pattern in (_ADDRESS, _FILE, _FILE_NAME, _OPTION_ALONE, _HOST, _CMDLET)) or bool(_PATH.match(value)) and not (_kinds(value) and len(value) >= 16)
 
 
@@ -541,16 +557,24 @@ def _hosts(text, *patterns):
 _SECRET_NAME = re.compile(rf"(?:{_NAME}|(?:\A|[_.-]){_SHORT_NAME})\Z", re.IGNORECASE)
 
 
-def credential_values(command):
+def credential_values(command, shell=""):
     """The credentials in a command, to hide them in another text that repeats them."""
     text = _joined(command)
-    return {value for value in (text[start:end] for start, end in credential_spans(command)) if is_particular(value)}
+    return {value for value in (text[start:end] for start, end in credential_spans(command, command=shell or True)) if is_particular(value)}
 
 
-def doubtful_values(command):
-    """What stands in the place of a password, but looks like a part of a command: a file, an address, an option or several words."""
-    values = {text[start:end] for text, _ in _texts(command, True) for start, end in _values(text)}
-    return {value for value in values if re.search(r"\s", value) or any(map(_needed, (value, *re.split(r"[=:,;@<>&|]+", value))))}
+def doubtful_values(command, shell=""):
+    """What is hidden, but can be something else than a password: the file of "curl -F token=@FILE", or a part of a command behind "X_TOKEN="."""
+    values = set()
+    for text, _ in _texts(command, shell or True):
+        found = list(_values(text))
+        certain = {start for start, _, is_certain in found if is_certain}
+        for start, end, _ in found:
+            value = text[start:end]
+            is_file = value[:1] in tuple("@<") and _UPLOAD.search(text[max(start - 200, 0):start])
+            if is_file or start not in certain and (re.search(r"\s", value) or any(map(_needed, (value, *re.split(r"[=:,;@<>&|]+", value))))):
+                values.add(value)
+    return {value for value in values if not any(map(is_like_a_password, re.split("[^A-Za-z0-9]+", value)))}
 
 
 def named_credentials(variables):
@@ -590,7 +614,7 @@ def _hidden(text, known, visible, placed):
         for start, end in spans:
             hidden[start:end] = value * (end - start)
 
-    shapes, values = list(_by_shape(text)), [(start, end) for start, end in _values(text) if text[start:end] not in placed]
+    shapes, values = list(_by_shape(text)), [(start, end) for start, end, _ in _values(text) if text[start:end] not in placed]
     mark(shapes, b"\1")
     # The same value can stand elsewhere in the text, with nothing that gives it away.
     for value in {text[start:end] for start, end in shapes + values if is_particular(text[start:end])}.difference(visible).union(known):
@@ -628,7 +652,7 @@ def _texts(line, command):
         yield _Text(text, command, [(*(bisect.bisect_left(positions, place) for place in (begin, end, last)), is_word) for begin, end, last, is_word in places]), positions
 
 
-def credential_spans(line, known=(), command=True, visible=(), placed=()):
+def credential_spans(line, known=(), command=True, visible=(), placed=()):  # command: also "sh", "cmd" or "powershell"
     """Where credentials stand in the line, as sorted (start, end) without overlap.
 
     ``known`` holds values that are hidden wherever they stand, ``visible``
@@ -661,9 +685,9 @@ def mask_credentials(line):
     return _replace(without_sequences(line), credential_spans(line, command=False), lambda length: "*" * length)
 
 
-def hidden_words(line, known=(), visible=(), placed=()):
+def hidden_words(line, known=(), visible=(), placed=(), shell=""):
     """The words of a command, see credential_spans(), with "****" for every credential. Together they are the whole text."""
-    text, spans, words, number = _joined(line), credential_spans(line, known, visible=visible, placed=placed), [], 0
+    text, spans, words, number = _joined(line), credential_spans(line, known, shell or True, visible, placed), [], 0
     for begin, end, _, is_word in _places(line):
         shown = []
         while number < len(spans) and spans[number][0] < end:

