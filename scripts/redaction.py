@@ -74,39 +74,53 @@ _KEY_LINES = re.compile(r"(?:(?:\s|\\[nr])*(?!/[a-z]+/)(?=[\w+/=-]*[0-9A-Z+/=])[
 # marked with (?#setting) an address, a file or a word like "none" stays. And
 # (?#name:) says that a name stands in front of the password, and which sign
 # ends it. The name can hold anything, so no pattern describes it.
-_NAME = (r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|secret|private|encryption|account)[_-]?key|access[_-]?key(?:[_-]?id)?"
-         r"|credentials?|sshpass|mnemonic|seed_?phrase)(?:_?(?:base|value|base64|b64|confirm(?:ation)?|\d{1,3}))?")
+_NAME = (r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|secret|private|encryption|account|master|signing|shared|storage|subscription|session)[_-]?key|access[_-]?key(?:[_-]?id)?"
+         r"|credentials?|sshpass|mnemonic|seed_?phrase|authorization|cookie|bearer|jwt|session_?id)(?:_?(?:base|value|base64|b64|confirm(?:ation)?|\d{1,3}))?")
 _SHORT_NAME = r"(?:pass|pwd|pw|auth|pin|otp)"
-_OPTION = r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|access|secret|account|auth)[_-]?key|storepass|keypass|passin|passout|oauth2-bearer)"
+# The name of a field, of an element and of a parameter. So that a credential is hidden in every kind of data, all of them use the same list.
+_FIELD = r"(?:[\w.-]*(?:" + _NAME + r"|pass|pwd)|(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")"
+_MEANS = r"(?:=>|:=|={1,3}|:)\s*"
+_OPTION = r"(?:" + _NAME + r"|auth[_-]?key|storepass|keypass|passin|passout)"
 _X_HEADER = r"x-(?=[\w-]*(?:key|token|secret|auth))[\w-]*"
 _HEADER = r"(?:(?:proxy-)?authorization|" + _X_HEADER + r"|api-?key|[\w-]*-token|(?:set-)?cookie)"
+# Where a header and a name begin, also in printf "GET / HTTP/1.1\\r\\nCookie: a=b"
+_LINE, _BEGIN = r"(?:(?<![\"'\w-])|(?<=\\[nr]))", r"(?:(?<![\w.-])|(?<=\\[nr]))"
 _SCHEME = r"(?:(?:bearer|basic|token|digest|apikey|negotiate)(?:\s|\\ |%20)+)"
 _LAST_WORD = r"""("[^"]*"|'[^']*'|[^\s<>"'`()-][^\s<>"'`()]*)(?:\s*(?=\Z|\d?[<>]|[)`])|(?=["'](?:\s|\Z)))"""  # also the last one of sh -c '...'
-_ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
+_APOSTROPHE = "\ue001"  # in a plain reading, a "'" that means nothing to the shell. For the program it can still be a quote.
+_ANYWHERE = [re.compile(pattern.replace("[\\\"']", "[\\\"'" + _APOSTROPHE + "]"), re.IGNORECASE) for pattern in (
     # https://user:password@host. A lone name in front of the @ is a token when it is long.
     r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:[\"']?([^\s/\"'`<>]+)[\"']?@(?=[\w\[$*])",
     r"\b[a-z][a-z0-9+.-]{1,30}://([^\s/@:\"'`<>]{16,})(?::[^\s/@\"'`<>]*)?@(?=[\w\[$*])",
     r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:(?!\d*/)([^\s/@\"'`<>]*/(?:(?!://)[^\s@\"'`<>])*)@(?=[\w\[$*])",  # with a "/" in it, not host:80/a@b
     # "Authorization: Bearer x", up to the closing quote, and the same without quotes
     r"(?#header)[\"']\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?(?=[^\s\"']|[\"'][^\s,;)\]}])",
-    r"(?#header)(?<![\"'\w-])" + _HEADER + r"\s*:\s*[\"']?\s*" + _SCHEME,
-    r"(?#header)(?<![\"'\w-])(?:proxy-)?authorization\s*:\s*(?=[^\s\"']{0,80}\d)(?=[^\s\"']{8})",
-    r"(?<![\"'\w-])(?:set-)?cookie\s*:\s*(\w[\w.-]*=[^\n\"']+)",
-    r"(?<![\"'\w-])(?<!//)(?:" + _X_HEADER + r"|private-token|job-token):[ \t]*",
+    r"(?#header)" + _LINE + _HEADER + r"\s*:\s*(?:[\"'`]\s*)?" + _SCHEME,
+    _LINE + r"(?:set-)?cookie\s*:\s*(\w[\w.-]*=(?:[^\n\"'\\]|\\(?![nr]))+)",
+    _LINE + r"(?<!//)(?:" + _X_HEADER + r"|private-token|job-token):[ \t]*",
     # --password x, --api-key=x, -AccessToken x, -pw x, /password:x
     r"(?#setting)(?<![\w/-])-{1,2}(?!(?:no|ask|prompt|show|skip|generate|random|without|enable|disable|use|allow|print|get|create|list|with)-)"
     r"(?:[\w-]*" + _OPTION + r"|(?:[\w-]*[-_])?(?:pass|pwd|pw|pin|otp))(?:[=:](?=\S)|(?<=2-bearer)\s+|\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z)))(?:pass:)?",
     r"(?#setting)(?<!\S)/(?:password|pass|pwd|rp|token)(?:[:=](?=\S)|\s+(?!/))",
-    # DB_PASSWORD=x, accessToken = "x", "token": "x", {password: "x"}, --from-literal=any=x
-    r"(?#setting)(?<![\w.-])(?!publickeytoken)[\w.-]*" + _NAME + r"\\?[\"']?(?:(?:={1,3}|=>|:=)(?=\S)|\s+(?:={1,3}|=>|:=)\s*|=\s+(?=[\"']))",
-    r"(?#setting)(?<![\w.-])(?:[\w.-]*[_.-])?" + _SHORT_NAME + r"[\"']?=(?=\S)",
-    r"(?#setting)[\"'][\w.-]*(?:" + _NAME + r"|pass|pwd)\\?[\"']\s*:\s*(?=\\?[\"'\d])",
-    r"(?#setting)(?<![\w.-])(?<!//)[\w.-]*" + _NAME + r"\s*:\s*(?:(?=[\"'])|(?=[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
+    # DB_PASSWORD=x, accessToken = "x", {password: "x"}, :password => "x", pwd = "x"
+    r"(?#setting)(?<![\w.-])(?!publickeytoken)[\w.-]*" + _NAME + r"\\?[\"']?(?:(?:=>(?=[\s\"'])|:=|={1,3})(?=\S)|\s+(?:=>|:=|={1,3})\s*|=\s+(?=[\"']))",
+    r"(?#setting)" + _BEGIN + r"(?:[\w.-]*[_.-])?" + _SHORT_NAME + r"[\"']?(?:=(?=\S)|\s*" + _MEANS + r"(?=[\"']))",
+    # {"token": "x"}, {'token' => 'x'}, @{"token"="x"}, h["token"] = "x", http.Header{"Token": {"x"}}, and {"token": ["x", "y"]}
+    r"(?#setting)[\"']" + _FIELD + r"\\?[\"']\s*(?:\]\s*)?" + _MEANS + r"(?:\{\s*(?=\\?[\"'][^\"']*[\"']\s*[,}]))?(?=\\?(?:[\"']|\d))",
+    r"(?#setting)[\"']" + _FIELD + r"\\?[\"']\s*" + _MEANS + r"\[([^\[\]]+)\]",
+    # {"name": "TOKEN", "value": "x"}, <add key="Token" value="x"/>, ParameterKey=Token,ParameterValue=x
+    r"(?#setting)(?:\\?[\"'])?\b\w{0,20}(?:name|key|header|field)\\?[\"']?\s*[:=]\s*\\?[\"']?" + _FIELD + r"\\?[\"']?\s*(?:[,;]\s*)?\\?[\"']?\w{0,20}value\\?[\"']?\s*[:=]\s*(?=\S)",
+    # <password>x</password>
+    r"(?#setting)<(?:\w{1,20}:)?" + _FIELD + r"(?:\s[^<>]{0,200})?>(?:\s*<value>)?([^<>]+)</",
+    # auth=("lina", "x"), HTTPBasicAuth("lina", "x")
+    r"(?#setting)(?:\bauth\s*=\s*|(?:basic|digest|proxy)auth|networkcredential)\(\s*\\?[\"'][^\"']{0,200}[\"']\s*,\s*(?=\\?[\"'])",
+    # api_token: x1, token: Bearer x1, and --from-literal=any=x
+    r"(?#setting)" + _BEGIN + r"(?<!//)(?:[\w.-]*" + _NAME + r"|(?!(?-i:PASS))(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")\s*:\s*" + _SCHEME + r"?(?:(?=[\"'])|(?=[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
     r"(?#setting)--from-literal[=\s]+[\"']?[\w.-]+=",
     # setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
     r"(?#setting)\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+[\w.-]*" + _NAME + r"\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
-    r"(?#setting)\(\s*[\"'][\w.-]*" + _NAME + r"[\"']\s*,\s*(?=[\"'])",
-    r"(?#setting)[?&](?:[\w-]*(?:token|api_?key|access_?key|signature|secret|password|credential)|key|sig|auth)=([^&\s\"'#]+)",
+    r"(?#setting)\(\s*\\?[\"']" + _FIELD + r"\\?[\"']\s*,\s*(?=\\?[\"'])",
+    r"(?#setting)[?&](?:" + _FIELD + r"|[\w-]*signature|key|sig)=([^&\s\"'#]+)",
     r"\bSharedAccessSignature=([^;\s\"']+)",
     # addresses that are a secret themselves
     r"hooks\.slack\.com/(?:services|workflows|triggers)/([^\s\"'`]+)",
@@ -118,7 +132,7 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"\bpassword[\"')\]]*\s+-[ci]?(?:eq|ne|like|match)\s+(?=[\"'])",  # $user.Password -eq "x"
     r"(?#setting)\bconvertto-securestring\s+(?:-string\s+)?(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
     r"(\"[^\"\n]*\"|'[^'\n]*')\s*\|\s*convertto-securestring\b",
-    r"(?:/v|-name)\s+[\"']?(?!disable|enable|allow|force|no)[\w.-]{0,60}password[\"']?\s[^|&\n]{0,80}?(?:/d|-value)\s+",
+    r"(?:/v|-name)\s+[\"']?(?!disable|enable|allow|force|no)[\w.-]{0,60}" + _NAME + r"[\"']?\s[^|&\n]{0,80}?(?:/d|-value)\s+",
     # sudo -S rm y <<< x
     r"(?:--password-stdin|--with-token|--stdin|--passphrase-fd\s*=?0|\bsudo\s[^|;&<\n]{0,200}|\bchpasswd)\s*<<<\s*",
 )]
@@ -179,12 +193,12 @@ _COMMAND_IN_CMD = re.compile(r"""(?:"[^"\n]*"|[^|&\n"])+|\"""")
 
 # $TOKEN, %TOKEN%, <token>, {{ token }} and *** give nothing away.
 _REFERENCE = re.compile(r"(?:\$\{?[\w:.]+(?::?-|:?\?[^}]*)?\}?|\$|\$\{\{.*|%\w+%|<[^<>]*>?|\{\{.*|\*+|\.{3}|\\)\Z", re.DOTALL | re.IGNORECASE)
-_SCHEME_ALONE = re.compile(r"(?:bearer|basic|token|digest)\s*\Z", re.IGNORECASE)
+_SCHEME_ALONE, _SCHEME_FIRST = re.compile(r"(?:bearer|basic|token|digest)\s*\Z", re.IGNORECASE), re.compile(r"\s*" + _SCHEME + r"[\"']{0,3}", re.IGNORECASE)
 # What a setting can hold instead of a password
 _WORD = re.compile(r"(?:true|false|null|none|yes|no|include|omit|same-origin|bearer|basic|token|digest"
                    r"|new-object|convertto-securestring|read-host|import-clixml|invoke-(?:restmethod|webrequest)"
                    r"|get-(?:credential|content|secret|random|item\w*|azkeyvaultsecret))\s*\Z", re.IGNORECASE)
-_NAMES_PASSWORD = re.compile(r"pass(?!ive|age|port)|pwd|bearer|mnemonic|seed|securestring|(?<![a-z])(?:pw|rp|pin|otp)(?![a-z])|\A[?&]", re.IGNORECASE)
+_NAMES_PASSWORD = re.compile(r"pass(?!ive|age|port)|pwd|bearer|authorization|cookie|jwt|session|mnemonic|seed|securestring|(?<![a-z])(?:pw|rp|pin|otp)(?![a-z])|\A[?&]", re.IGNORECASE)
 _NAMES_FILE = re.compile(r"(?:private|encryption)[_-]?key|credential", re.IGNORECASE)
 _DEFAULT = re.compile(r"\$\{\w+:?[-=]\w")  # ${TOKEN:-this is a value}
 _SOURCE = re.compile(r"(?:id|type|src|source|env|file|fd)[=:]|stdin\b", re.IGNORECASE)  # --secret id=x, -passin file:x
@@ -254,10 +268,10 @@ _TOKENS = {
     False: re.compile(r"""(?:\\.|(?:(?<![A-Za-z0-9])|(?<=\s-[A-Za-z]))'[^'\n]*'|(?<=[A-Za-z0-9])'(?:[^'\s]*'|(?=[A-Za-z0-9]))|\$'[^'\\\n]*(?:\\.[^'\\\n]*)*'|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|[^\s;|&<>()\\'"$`]+|\$)+"""),
 }
 _MARKS = re.compile("[\"'\\\\^`]")
+_FOR_CMD = re.compile(r"""\\\^"|\^[&|<>()^]""")  # curl -u lina:a^&b, in a document
 _IS_ADDRESS, _IS_DATA = re.compile(r"[a-z][a-z0-9+.-]{1,30}://", re.IGNORECASE), re.compile(r"(?:\s-[a-zA-Z]{0,8}d|--data(?:-\w+)*)(?:=|\s*)\Z")
-_APOSTROPHE = "\u02bc"
 _RESOLVED = "\ue000"  # a "$" that an outer shell replaces, whatever quotes stand around it inside
-_LITERAL = str.maketrans("'$`", "\u02bc\uff04\uff40")  # signs that mean nothing where they stand, in a plain reading
+_LITERAL = str.maketrans("'$`", "\ue001\uff04\uff40")  # signs that mean nothing where they stand, in a plain reading
 
 
 class Script(str):
@@ -381,7 +395,7 @@ class _Text(str):
 
 
 _IN_QUOTES = {"'": re.compile(r'"(?:[^"\\\n]|\\.)*"?'), '"': re.compile(r"""\\"(?:[^"\\\n]|\\[^"\n])*(?:\\")?|'[^'\n]*'?""")}
-_QUOTED = {'"': re.compile(r'"(?:[^"\\\n]|\\.)*"?'), "'": re.compile(r"'[^'\n]*'?")}
+_QUOTED = {'"': re.compile(r'"(?:[^"\\\n]|\\.)*"?'), "'": re.compile(r"'[^'\n]*'?"), _APOSTROPHE: re.compile(f"{_APOSTROPHE}[^{_APOSTROPHE}\n]*{_APOSTROPHE}?")}
 _DOLLAR_QUOTED = re.compile(r"'(?:[^'\\\n]|\\.)*'?")
 
 
@@ -403,10 +417,16 @@ def _value_end(text, start, around, whole):
         char = text[place]
         if char == around or char == "\n" or not whole and (char.isspace() or char in (";&" if around else ";|&<>()" if text.command else ";")):
             break
+        if char == "\\" and text.startswith("\\r\\n", place):  # the next header: "Authorization: x\\r\\nHost: y"
+            break
         if char == "\\" and not plain:
             place += 2
         elif char in _QUOTED and not whole and not (text.is_plain and around and place > start):
-            place, first = min(_QUOTED[char].match(text, place).end(), max(limit, place + 1)), place == start
+            piece = _QUOTED[char].match(text, place).group(0)
+            if text.command is False and place > start and (len(piece) < 2 or piece[-1] != char):  # in a document, a quote that nobody closes is only a sign
+                place += 1
+                continue
+            place, first = min(place + len(piece), max(limit, place + 1)), place == start
             if first and text[place:place + 1] in tuple(",}])"):  # ["x", "y"], not "x"y
                 break
         else:
@@ -603,6 +623,10 @@ def _values(text, depth=2):
             value = text[start:end]
             if not re.search(r"\w", value.replace(_APOSTROPHE, "")):
                 continue
+        scheme = _SCHEME_FIRST.match(value) if "authorization" in before.lower() else None
+        if scheme:
+            start += scheme.end()
+            value = text[start:end]
         bare = value.rstrip("`,.")  # `--password <password>`, in a document
         if _is_reference(text, start, end) or mark == "header" and _SCHEME_ALONE.match(value):
             continue
@@ -828,16 +852,17 @@ def _places(line):
 def _levels(text, positions, places, scripts, command, depth=2):
     """The readings of a text, and of the scripts that stand in its words. ``scripts`` names the shell of each place that is one."""
     yield _Text(text, command, places), positions
-    plain = _plain_reading(text, [(*place, bool(shell)) for place, shell in zip(places, scripts)], command)
-    if plain:
-        yield _Text(plain[0], command, plain[2], True), [positions[place] for place in plain[1]]
+    for shell in (command, *(("cmd",) if command is False and _FOR_CMD.search(text) else ())):
+        plain = _plain_reading(text, [(*place, bool(script)) for place, script in zip(places, scripts)], shell)
+        if plain:
+            yield _Text(plain[0], command, plain[2], True), [positions[place] for place in plain[1]]
     reader, inner = command if command in _PARTS else "sh", {}
     for (begin, end, _, is_word), shell in zip(places, scripts) if depth else ():
         for word in _TOKENS[command if command in _TOKENS else "sh"].finditer(text, begin, end) if not is_word else ():
             if not _MARKS.search(text, *word.span()):
                 continue
             inside, where, dead, head = taken_apart(word.group(0), reader)
-            if head < 0 or not re.search(r"\s", inside) or not (shell or _MARKS.search(inside) and not _is_loose(word.group(0), reader)):
+            if head < 0 or not re.search(r"\s", inside) or not (shell or _MARKS.search(inside) and "\\r\\n" not in inside and not _is_loose(word.group(0), reader)):  # a request is no script
                 continue
             if reader != "cmd" and "$" in inside:
                 dead = set(dead)

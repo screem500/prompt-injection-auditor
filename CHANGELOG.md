@@ -10,12 +10,12 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 1014 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 1019 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Corrections of 2026-12-30 to 2027-01-01
 
-Eight outside reviews of this unreleased version found these mistakes. Each one was
+Nine outside reviews of this unreleased version found these mistakes. Each one was
 reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
 batch always stayed approved, and some warnings of `check_output_channels` repeat
 the whole address.
@@ -44,8 +44,11 @@ the whole address.
   `"a b"`, `a\ b` and `a" "b` are the same word, and now they are for a report as well.
   Passwords with `'` in them, with `//` or `+` in front or behind a closing quote were
   shown in part. Tests write the same commands in more than 4,000 ways, for sh, cmd and
-  PowerShell, also inside of `bash -c`. A password that nothing in the text gives away cannot be recognized. No
-  finding changes.
+  PowerShell, also inside of `bash -c`. The name of a credential gives its value away in
+  every kind of data. `{"Authorization": "Bearer x"}` was shown, because only the header
+  was known. Now one list of names is used for headers, settings, JSON, XML, and the
+  dictionaries of Python and PowerShell. A password that nothing in the text gives away
+  cannot be recognized. No finding changes.
 - Hiding cannot keep a danger out of a report. Addresses, files, options and `$(...)`
   stay readable, also behind a name such as `TOKEN`. What is hidden ends where the
   shell ends the word: a quote inside a password used to cover the rest of the
