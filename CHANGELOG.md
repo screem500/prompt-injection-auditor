@@ -40,8 +40,8 @@ the whole address.
   an option: `sshpass -p notes.txt`. The user name in front of it can hold anything:
   `curl --user "lina smith:..."` once showed the password. So can the password itself:
   one that begins with `@` is no file, and `'$ecret'` in single quotes does not name a
-  variable. One that stands behind a closing quote, as in `"Bearer "x`, is hidden too. A
-  password that nothing in the text gives away cannot be recognized. No
+  variable. One that stands behind a closing quote, as in `"X-Api-Key: "x`, is hidden
+  too. A password that nothing in the text gives away cannot be recognized. No
   finding changes.
 - Hiding cannot keep a danger out of a report. Addresses, files, options and `$(...)`
   stay readable, also behind a name such as `TOKEN`. What is hidden ends where the
