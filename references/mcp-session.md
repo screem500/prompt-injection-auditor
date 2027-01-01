@@ -47,6 +47,8 @@ session.bind(server=scope, principal=user, list_tools=list_tools, call_tool=call
 
 Make one `list_tools` for each session. Several threads can read lists at the same time. Ask for the next page with the `nextCursor` that `list_tools` returned, as a session does. It is the cursor of the server with a mark behind it, such as `~5f3a9c1e.7`, which says which list it belongs to. `fetch_page` gets it without the mark. A digest stands in the place of a cursor that is too long for a mark. You can ask for a page again.
 
+`list_tools` remembers 256 pages, and forgets first what a list has left behind. Behind a forgotten cursor it counts names, number and size from zero, so the session can refuse that list. Behind a forgotten digest it raises `ValueError`. In both cases read the list again from its first page.
+
 ## Freshness and records
 
 Each page starts its own clock when received. The earliest deadline wins, capped by `max_ttl_ms` (60 seconds by default). Missing, zero or negative TTL on any page makes the entire offer single-use. Most servers today omit `ttlMs` (or send `ttlMs: 0`), so a saved `offer` is retired after one dispatch and each uncached dispatch re-fetches and re-verifies the catalog (two `tools/list` requests per tool call: one for `offer()` and one during pre-dispatch revalidation). On uncached servers, call `offer = session.offer()` for each new proposal rather than reusing a previous `offer`. The selected definition is rechecked against fresh pages and pins before policy evaluation and again after confirmation. No tool result is cached. Public and private pages stay within the binding. Mixing scopes or receiving a partial list fails the refresh. No stale fallback is used.

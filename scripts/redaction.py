@@ -81,7 +81,7 @@ _OPTION = r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|access|se
 _X_HEADER = r"x-(?=[\w-]*(?:key|token|secret|auth))[\w-]*"
 _HEADER = r"(?:(?:proxy-)?authorization|" + _X_HEADER + r"|api-?key|[\w-]*-token|(?:set-)?cookie)"
 _SCHEME = r"(?:(?:bearer|basic|token|digest|apikey|negotiate)(?:\s|\\ |%20)+)"
-_LAST_WORD = r"""("[^"]*"|'[^']*'|[^\s<>"'`()-][^\s<>"'`()]*)\s*(?=\Z|\d?[<>]|[)`])"""
+_LAST_WORD = r"""("[^"]*"|'[^']*'|[^\s<>"'`()-][^\s<>"'`()]*)(?:\s*(?=\Z|\d?[<>]|[)`])|(?=["'](?:\s|\Z)))"""  # also the last one of sh -c '...'
 _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     # https://user:password@host. A lone name in front of the @ is a token when it is long.
     r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:[\"']?([^\s/\"'`<>]+)[\"']?@(?=[\w\[$*])",
@@ -95,7 +95,7 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?<![\"'\w-])(?<!//)(?:" + _X_HEADER + r"|private-token|job-token):[ \t]*",
     # --password x, --api-key=x, -AccessToken x, -pw x, /password:x
     r"(?#setting)(?<![\w/-])-{1,2}(?!(?:no|ask|prompt|show|skip|generate|random|without|enable|disable|use|allow|print|get|create|list|with)-)"
-    r"(?:[\w-]*" + _OPTION + r"|(?:[\w-]*[-_])?(?:pass|pwd|pw|pin|otp))(?:[=:](?=\S)|\s+(?!-))(?:pass:)?",
+    r"(?:[\w-]*" + _OPTION + r"|(?:[\w-]*[-_])?(?:pass|pwd|pw|pin|otp))(?:[=:](?=\S)|(?<=2-bearer)\s+|\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z)))(?:pass:)?",
     r"(?#setting)(?<!\S)/(?:password|pass|pwd|rp|token)(?:[:=](?=\S)|\s+(?!/))",
     # DB_PASSWORD=x, accessToken = "x", "token": "x", {password: "x"}, --from-literal=any=x
     r"(?#setting)(?<![\w.-])(?!publickeytoken)[\w.-]*" + _NAME + r"\\?[\"']?(?:(?:={1,3}|=>|:=)(?=\S)|\s+(?:={1,3}|=>|:=)\s*|=\s+(?=[\"']))",
@@ -104,7 +104,7 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?#setting)(?<![\w.-])(?<!//)[\w.-]*" + _NAME + r"\s*:\s*(?:(?=[\"'])|(?=[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
     r"(?#setting)--from-literal[=\s]+[\"']?[\w.-]+=",
     # setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
-    r"(?#setting)\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+[\w.-]*" + _NAME + r"\s+(?!-)",
+    r"(?#setting)\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+[\w.-]*" + _NAME + r"\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
     r"(?#setting)\(\s*[\"'][\w.-]*" + _NAME + r"[\"']\s*,\s*(?=[\"'])",
     r"(?#setting)[?&](?:[\w-]*(?:token|api_?key|access_?key|signature|secret|password|credential)|key|sig|auth)=([^&\s\"'#]+)",
     r"\bSharedAccessSignature=([^;\s\"']+)",
@@ -113,12 +113,12 @@ _ANYWHERE = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/([\w-]+)",
     r"api\.telegram\.org/(?:file/)?bot(\d+:[\w-]+)",
     # SQL, PowerShell and the Windows registry
-    r"\bidentified\s+(?:with\s+\S+\s+)?by\s+(?:password\s+)?(?=[\"'])",
-    r"\bpassword\s+(?=')",
+    r"\bidentified\s+(?:with\s+\S+\s+)?by\s+(?:password\s+)?(?=[\"']|[^\s\"',;)]{0,80}\d)",
+    r"\bpassword\s+(?='|(?<=with\spassword\s)[^\s\"',;)]{0,80}\d)",
     r"\bpassword[\"')\]]*\s+-[ci]?(?:eq|ne|like|match)\s+(?=[\"'])",  # $user.Password -eq "x"
-    r"(?#setting)\bconvertto-securestring\s+(?:-string\s+)?(?!-)",
+    r"(?#setting)\bconvertto-securestring\s+(?:-string\s+)?(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
     r"(\"[^\"\n]*\"|'[^'\n]*')\s*\|\s*convertto-securestring\b",
-    r"(?:/v|-name)\s+\"?(?!disable|enable|allow|force|no)[\w.-]{0,60}password\"?\s[^|&\n]{0,80}?(?:/d|-value)\s+",
+    r"(?:/v|-name)\s+[\"']?(?!disable|enable|allow|force|no)[\w.-]{0,60}password[\"']?\s[^|&\n]{0,80}?(?:/d|-value)\s+",
     # sudo -S rm y <<< x
     r"(?:--password-stdin|--with-token|--stdin|--passphrase-fd\s*=?0|\bsudo\s[^|;&<\n]{0,200}|\bchpasswd)\s*<<<\s*",
 )]
@@ -128,12 +128,12 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"mysql(?:dump|admin|import|show|check|pump)?|mariadb(?:-\w+)?", r"\s-p(?=\S)"),
     (r"sshpass", r"\s-p\s*"),
     (r"(?:docker|podman|nerdctl|buildah|skopeo|oras|crane|helm)(?:\.exe)?\s(?:[\w-]+\s){0,5}login", r"\s-p\s*"),
-    (r"mongo(?:sh|dump|restore|export|import)?|psexec(?:64)?|crackmapexec|cme|nxc|netexec|evil-winrm|smbmap|cqlsh|cypher-shell|az(?:\.cmd)?\s+login|user(?:add|mod)", r"\s-p\s+(?!-)"),
-    (r"sqlcmd|bcp|osql|isql|zip|unzip|ipmitool|mosquitto_(?:pub|sub)", r"\s-P\s*(?!-)"),
+    (r"mongo(?:sh|dump|restore|export|import)?|psexec(?:64)?|crackmapexec|cme|nxc|netexec|evil-winrm|smbmap|cqlsh|cypher-shell|az(?:\.cmd)?\s+login|user(?:add|mod)", r"\s-p\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),
+    (r"sqlcmd|bcp|osql|isql|zip|unzip|ipmitool|mosquitto_(?:pub|sub)", r"\s-P\s*(?!-[a-zA-Z](?:\s|\Z))"),
     (r"sqlplus|sqlldr|expdp|impdp", r"\s[\"']?\w[\w$#]*/(?![\s/])"),
-    (r"snmp\w+", r"\s-[cAX]\s*(?!-)"),
+    (r"snmp\w+", r"\s-[cAX]\s*(?!-[a-zA-Z](?:\s|\Z))"),
     (r"[xw]?l?freerdp\d?", r"\s/p:"),
-    (r"security\s+[\w-]+", r"\s-[wpP]\s+(?!-)"),  # the keychain of macOS
+    (r"security\s+[\w-]+", r"\s-[wpP]\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),  # the keychain of macOS
     (r"sc", r"(?i)\spassword=\s*"),
     (r"mc\s+(?:alias\s+set|config\s+host\s+add)", r"\s\w+://\S+\s+\S+\s+"),
     (r"7z[ar]?|7za|rar|unrar", r"\s-h?p(?=\S)"),
@@ -148,25 +148,26 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"curl", r"\s(?:-b|--cookie)(?:=|\s*)(?=[\"']?[\w.-]+=)"),
     (r"smbclient|rpcclient|smbget", r"(?#name%)\s(?:-U|--user)(?:=|\s*)"),
     (r"lftp|ncftp(?:put|get|ls)?", r"(?#name,)\s(?:-u|--user)(?:=|\s*)"),
-    (r"net1?(?:\.exe)?\s+user", r"(?i)\buser\s+(?:\"[^\"]*\"|[^\s/]\S*)\s+(?![/*])"),
+    (r"net1?(?:\.exe)?\s+user", r"(?i)\buser\s+(?:\"[^\"]*\"|'[^']*'|[^\s/\"']\S*)\s+(?![/*])"),
     (r"net1?(?:\.exe)?\s+use", r"\\\\\S+\s+(?![/*])"),
-    (r"htpasswd(?:\s+-\w+(?:\s+\d+)?){0,6}?\s+-[a-zA-Z]{0,8}b[a-zA-Z]{0,8}", r"\s" + _LAST_WORD),
-    (r"(?:p?npm|yarn)\s+config", r"(?i)_(?:authtoken|auth|password)[\"']?\s+(?!-)"),
+    (r"htpasswd(?:\s+-\w+(?:\s+\d+)?){0,6}?\s+-[a-zA-Z]{0,8}b[a-zA-Z]{0,8}", r"\s" + _LAST_WORD.replace("()-]", "()]", 1)),
+    (r"(?:p?npm|yarn)\s+config", r"(?i)_(?:authtoken|auth|password)[\"']?\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),
     (r"dscl", r"\s-passwd\s+\S+\s+"),
-    (r"aws(?:\.exe)?\s+configure\s+set", r"\sset\s+\S*(?:key|token)\S*\s+(?!-)"),
-    (r"rclone\s+config", r"\s\w*(?:pass|secret|token|key)\w*\s+(?!-)"),
+    (r"aws(?:\.exe)?\s+configure\s+set", r"\sset\s+\S*(?:key|token)\S*\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),
+    (r"rclone\s+config", r"\s\w*(?:pass|secret|token|key)\w*\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),
     (r"[\w:.-]+\s+secrets?\s+(?:set|put|add|import)", r"\s(?:\w+=|-b\s*|--body[=\s]\s*)"),
     (r"vault\s+(?:kv\s+)?(?:put|patch|write)", r"\s[\w.-]+="),
     (r"heroku\s+config:set", r"(?#setting)\s[\w.-]+="),
 )]
 # set DB_PASSWORD=x y in cmd, where a space does not end the value
-_SET = re.compile(r"(?#setting)(?:\A|[&|(\n])[ \t]{0,20}set[ \t]+\"?[\w.-]*(?:" + _NAME + "|" + _SHORT_NAME + r")=([^&|\n\"]+)", re.IGNORECASE)
+_SET = re.compile(r"(?#setting)(?:\A|[&|(\n])[ \t]{0,20}set[ \t]+[\"']?[\w.-]*(?:" + _NAME + "|" + _SHORT_NAME + r")=([^&|\n\"]+)", re.IGNORECASE)
 # echo root:password | chpasswd, which stands in another command than the program
-_FOR_CHPASSWD = re.compile(r"(?:[\"']|(?<![\w/.:-]))[a-z_][\w.-]{0,31}:(?!//)")
+_FOR_CHPASSWD = re.compile(r"(?:[\"']|(?<![\w/.:-]))(?!(?:https?|ftps?)://)[a-z_][\w.-]{0,31}:")
 # corp/admin:password@host as an argument of its own, which some programs take
 _ARGUMENT = re.compile(r"[^\s\"']+")
 _ACCOUNT = re.compile(r"(?:--?[\w-]+=)?(?!(?:npm|jsr|workspace|file|git|docker|image|mailto|smtp|sip|xmpp|acct):)(?:[\w.-]{0,40}/)?[\w.-]{1,40}:(?!//)", re.IGNORECASE)
 _AT_HOST = re.compile(r"@(?:(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}|\d{1,3}(?:\.\d{1,3}){3})(?![\w-]|\.\w)", re.IGNORECASE)
+_BEFORE_PASSWORD = re.compile(r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:", re.IGNORECASE)
 # echo x | sudo -S rm y, echo x | docker login --password-stdin
 _READS_IT = re.compile(r"\|\s*(?:sudo\s+(?:-\w+\s+){0,5}-\w{0,8}S\b|(?:sudo\s+(?:-\w+\s+){0,5})?(?:kinit|cryptsetup|su|passwd|smbpasswd|pw\s[^|;&\n]*\s-[hH]\s*0)\b"
                        r"|[^|;&\n]*(?:--password-stdin|--with-token|-stdin\b|--passphrase-fd\s*=?0|-pass(?:in)?\s+stdin|\bsecrets?\s+(?:set|put|add|create)\b))", re.IGNORECASE)
@@ -174,6 +175,7 @@ _SAYS_IT = re.compile(r"\b(?:echo|printf)\s+(?:-\w+\s+){0,3}(?:[\"']?%s(?:\\n)?[
 _REDIRECTION = re.compile(r"\d?[<>]")
 # One command of a line. A separator inside quotes does not end it.
 _COMMAND = re.compile(r"""(?:"[^"\n]*"|'[^'\n]*'|[^|;&\n"'])+|["']""")
+_COMMAND_IN_CMD = re.compile(r"""(?:"[^"\n]*"|[^|&\n"])+|\"""")
 
 # $TOKEN, %TOKEN%, <token>, {{ token }} and *** give nothing away.
 _REFERENCE = re.compile(r"(?:\$\{?[\w:.]+(?::?-|:?\?[^}]*)?\}?|\$|\$\{\{.*|%\w+%|<[^<>]*>?|\{\{.*|\*+|\.{3}|\\)\Z", re.DOTALL | re.IGNORECASE)
@@ -198,6 +200,8 @@ _AWS_SECRET = re.compile(r"(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9/+]{40}\Z"
 _HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,24}(?::\d+)?(?:/\S*)?\Z", re.IGNORECASE)
 _CMDLET = re.compile(r"[A-Z][a-z]+-[A-Z][A-Za-z]+\Z")  # Invoke-WebRequest
 _TELLING = re.compile(r"(?:pass(?:word)?|pwd|secret|token)[\w!@#$%&*-]*\d", re.IGNORECASE)  # password123
+_SETS_IT = re.compile(r"(?:\s-[eEF]|--env|--build-arg|--form|\b(?:env|export|declare|setenv)(?:\s+-\w+)*)[\s=]+\Z")  # docker run -e 'DB_PASSWORD=x y'
+_TYPED_ADDRESS = re.compile(r"[\"']?https?://[\w.-]+\.[a-z]{2,24}(?![\w.-])", re.IGNORECASE)  # curl -u https://x.example
 # Hosts in a text: https://name:password@host:port/path, and host/path
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]{1,30}://(?:[^\s/?#\"'`<>]*@)?([^\s/?#\"'`<>@:]+)", re.IGNORECASE)
 _BARE_HOST = re.compile(r"(?<![\w.@:/-])((?:[\w-]+\.)+[a-z]{2,24})(?=([:/])|[\s\"'`;|&<>()]|\Z)", re.IGNORECASE)
@@ -232,13 +236,92 @@ def readings(line):
 _PIECES = re.compile(r"""\\.|"(?:[^"\\\n]|\\.)*"?|\$'(?:[^'\\\n]|\\.)*'?|'[^'\n]*'?|[\s;|&<>]""", re.DOTALL)
 
 
-class _Text(str):
-    """A text, whether it is a command, and its places: (begin, end, end of the part, whether it is one word)."""
+# How each shell writes a word: one escaped character, texts in quotes, and the rest.
+_PARTS = {
+    "sh": re.compile(r"""\\(?P<one>.)|'(?P<plain>[^']*)'?|\$'(?P<ansi>[^'\\]*(?:\\.[^'\\]*)*)'?|\$?"(?P<live>[^"\\]*(?:\\.[^"\\]*)*)"?|(?P<bare>[^\\'"$]+|\$|\\)""", re.DOTALL),
+    "powershell": re.compile(r"""`(?P<one>.)|'(?P<plain>[^']*(?:\'\'[^']*)*)'?|"(?P<live>[^"`]*(?:(?:`.|"")[^"`]*)*)"?|(?P<bare>[^`'"]+|`)""", re.DOTALL),
+    "cmd": re.compile(r"""(?:\\?\^(?=")|\^|\\(?="))(?P<one>.)|"(?P<live>[^"\\]*(?:\\.[^"\\]*)*)"?|(?P<bare>[^^"\\]+|\^|\\)""", re.DOTALL),
+}
+_ESCAPED = {
+    ("sh", "live"): re.compile(r"""\\(["\\$`\n])"""), ("sh", "ansi"): re.compile(r"\\(.)", re.DOTALL), ("powershell", "plain"): re.compile("'(')"),
+    ("powershell", "live"): re.compile("[`\"](.)", re.DOTALL), ("cmd", "live"): re.compile(r"""\\(")"""),
+}
+# A word in a text that nobody cut into words. In a document an apostrophe is no quote, and a quote ends in its line.
+_TOKENS = {
+    "sh": re.compile(r"""(?:\\.|'[^']*'?|\$'[^'\\]*(?:\\.[^'\\]*)*'?|"[^"\\]*(?:\\.[^"\\]*)*"?|[^\s;|&<>()\\'"$]+|\$)+""", re.DOTALL),
+    "powershell": re.compile(r"""(?:`.|'[^']*'?|"[^"`]*(?:`.[^"`]*)*"?|[^\s;|&<>(){}`'"]+)+""", re.DOTALL),
+    "cmd": re.compile(r"""(?:\^.|"[^"\\]*(?:\\.[^"\\]*)*"?|[^\s|&<>()^"\\]+|\\"?)+""", re.DOTALL),
+    False: re.compile(r"""(?:\\.|(?:(?<![A-Za-z0-9])|(?<=\s-[A-Za-z]))'[^'\n]*'|(?<=[A-Za-z0-9])'(?:[^'\s]*'|(?=[A-Za-z0-9]))|\$'[^'\\\n]*(?:\\.[^'\\\n]*)*'|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|[^\s;|&<>()\\'"$`]+|\$)+"""),
+}
+_MARKS = re.compile("[\"'\\\\^`]")
+_IS_ADDRESS, _IS_DATA = re.compile(r"[a-z][a-z0-9+.-]{1,30}://", re.IGNORECASE), re.compile(r"(?:\s-[a-zA-Z]{0,8}d|--data(?:-\w+)*)(?:=|\s*)\Z")
+_APOSTROPHE = "\u02bc"
+_RESOLVED = "\ue000"  # a "$" that an outer shell replaces, whatever quotes stand around it inside
+_LITERAL = str.maketrans("'$`", "\u02bc\uff04\uff40")  # signs that mean nothing where they stand, in a plain reading
 
-    def __new__(cls, text, command=False, places=()):
+
+class Script(str):
+    """A word of a command that another shell reads as a command."""
+
+    shell = ""
+
+    def __new__(cls, text, shell=""):
         new = super().__new__(cls, text)
-        new.command, new.places = command, places or [(0, len(text), len(text), False)]
+        new.shell = shell
         return new
+
+
+def taken_apart(word, shell):
+    """(what the shell makes of a word, where each character stands in it, which "$" and "`" mean nothing, how much stands in front of the first quote)."""
+    parts, places, dead, head = [], [], [], -1
+
+    def put(text, at, is_dead):
+        if is_dead:
+            dead.extend(len(places) + sign.start() for sign in re.finditer("[$`]", text))
+        parts.append(text)
+        places.extend(range(at, at + len(text)))
+
+    for piece in _PARTS[shell].finditer(word):
+        kind = piece.lastgroup
+        inside, at, last = piece.group(kind), piece.start(kind), 0
+        if kind != "bare" and head < 0:
+            head = len(places)
+        for escape in _ESCAPED[shell, kind].finditer(inside) if (shell, kind) in _ESCAPED else ():
+            put(inside[last:escape.start()], at + last, kind != "live")
+            put(escape.group(1), at + escape.start(1), True)
+            last = escape.end()
+        put(inside[last:], at + last, kind not in ("live", "bare"))  # '$x' is only a text
+    return "".join(parts), places, dead, head
+
+
+def _is_loose(word, shell):
+    """Whether the quotes belong to the text and not to a shell: {"a":"b","c":"d"}."""
+    before = "bare"
+    for piece in _PARTS[shell].finditer(word):
+        if piece.lastgroup == "bare" and before not in ("bare", "one") and re.fullmatch(r"[,}\]]+", piece.group(0)):
+            return True
+        before = piece.lastgroup
+    return False
+
+
+class _Text(str):
+    """A text, whether it is a command, and its places: (begin, end, end of the part, whether it is one word).
+
+    In a plain reading the quotes of every word stand once around it. "$" has a meaning wherever it stands in one.
+    """
+
+    def __new__(cls, text, command=False, places=(), is_plain=False):
+        new = super().__new__(cls, text)
+        new.command, new.places, new.is_plain = command, places or [(0, len(text), len(text), False)], is_plain
+        return new
+
+    @functools.cached_property
+    def without_quotes(self):
+        """(the text, where each character of it stands)."""
+        if not _MARKS.search(self):
+            return str(self), range(len(self))
+        places = [match.start() for match in re.finditer("[^\"'\\\\^`]", self)]
+        return _MARKS.sub("", self), places
 
     @functools.cached_property
     def _signs(self):
@@ -252,6 +335,21 @@ class _Text(str):
                 elif last - first == 1 and not is_word:
                     breaks[first] = 1
         return quotes, breaks, [place[0] for place in self.places]
+
+    @functools.cached_property
+    def _inner_ends(self):
+        ends = {}
+        for begin, end, _, _ in self.places:
+            for piece in _PIECES.finditer(self, begin, end):
+                sign = piece.group(0).lstrip("$")[:1]
+                for inner in _IN_QUOTES[sign].finditer(self, piece.start() + 1, piece.end() - 1) if sign in _IN_QUOTES else ():
+                    if len(inner.group(0)) > 1 and inner.group(0)[0] == inner.group(0)[-1] or inner.group(0)[2:].endswith('\\"'):  # it is closed
+                        ends.update(dict.fromkeys(range(inner.start() + 1, inner.end()), inner.end() - 1 - (inner.group(0)[0] == "\\")))
+        return ends
+
+    def inner_end(self, place):
+        """Where a quote inside of another one ends, if this place is in one: sh -c 'curl "HERE"; ls'."""
+        return self._inner_ends.get(place, len(self))
 
     def quote(self, place):
         """Where the quote begins that is open at this place, or -1."""
@@ -271,14 +369,19 @@ class _Text(str):
         place = self._signs[1].find(1, start, end)
         return end if place < 0 else place
 
+    def last(self, start):
+        """Where the word ends that ``start`` stands in, without a closing quote."""
+        stop, begin = self.place(start)[1], self.quote(start)
+        return stop - (begin >= 0 and self.quote(stop - 1) == begin and self[stop - 1] == self[begin])
+
     def is_in_word(self, place):
         """Whether the reader of the command says that no word ends here."""
         begin, _, _, is_word = self.place(place)
         return is_word and begin < place
 
 
+_IN_QUOTES = {"'": re.compile(r'"(?:[^"\\\n]|\\.)*"?'), '"': re.compile(r"""\\"(?:[^"\\\n]|\\[^"\n])*(?:\\")?|'[^'\n]*'?""")}
 _QUOTED = {'"': re.compile(r'"(?:[^"\\\n]|\\.)*"?'), "'": re.compile(r"'[^'\n]*'?")}
-_WORD_PART = re.compile(r"(?:[^\s\"'`;|&<>()\\]|\\.)*")
 _DOLLAR_QUOTED = re.compile(r"'(?:[^'\\\n]|\\.)*'?")
 
 
@@ -290,7 +393,7 @@ def _value_end(text, start, around, whole):
     characters end a word than in a line of a document.
     """
     plain = around == "'" and text[max(text.quote(start) - 1, 0)] != "$"  # there a backslash is only a backslash
-    stop = text.place(start)[1]
+    stop = min(text.place(start)[1], text.inner_end(start))
     if text[start:start + 1] == "\\" and text[start + 1:start + 2] in _QUOTED:  # {\"password\":\"x\"}
         end = text.find(text[start:start + 2], start + 2, stop)
         return stop if end < 0 else end
@@ -302,7 +405,7 @@ def _value_end(text, start, around, whole):
             break
         if char == "\\" and not plain:
             place += 2
-        elif char in _QUOTED and not whole:
+        elif char in _QUOTED and not whole and not (text.is_plain and around and place > start):
             place, first = min(_QUOTED[char].match(text, place).end(), max(limit, place + 1)), place == start
             if first and text[place:place + 1] in tuple(",}])"):  # ["x", "y"], not "x"y
                 break
@@ -321,7 +424,7 @@ def _behind_name(text, start, sign):
         while place < stop:
             char = text[place]
             if char == sign:
-                return -1 if text.startswith("//", place + 1) else place + 1, place + 1
+                return -1 if _TYPED_ADDRESS.match(text, start) else place + 1, place + 1
             if text.startswith("${", place):  # ${USER:-lina}
                 place = max(text.find("}", place, stop), place)
             elif not is_word:
@@ -357,11 +460,26 @@ def _accounts(text):
                 yield start, end
 
 
-def _spoken(text):
+def _addresses(text):
+    """https://lina:two words@host as one word of a command. In a text without words, a space ends an address."""
+    for begin, end, _, is_word in text.places if "://" in text else ():
+        for match in _BEFORE_PASSWORD.finditer(text, begin, end) if is_word else ():
+            stop = text.find("/", match.end(), end)
+            at = text.rfind("@", match.end(), stop if stop >= 0 else end)
+            if at >= 0 and re.search(r"\s", text[match.end():at]):
+                yield match.end(), at
+
+
+def _cuts(text):
+    """The patterns that find the commands of a line. In cmd, ";" and "'" are ordinary characters, but some type a line for sh there."""
+    return (_COMMAND, _COMMAND_IN_CMD) if text.command == "cmd" and not text.is_plain else (_COMMAND,)
+
+
+def _spoken(text, pattern):
     """The words that echo or printf gives to a program that reads a password: echo x | sudo -S, (echo x; echo x) | passwd."""
     last = 0
     for reader in _READS_IT.finditer(text):
-        commands = [command for command in _COMMAND.finditer(text, last, reader.start()) if command.group(0).strip()]
+        commands = [command for command in pattern.finditer(text, last, reader.start()) if command.group(0).strip()]
         last = reader.start() + 1
         if not text[:reader.start()].rstrip().endswith((")", "}")):
             commands = commands[-1:]
@@ -388,31 +506,16 @@ def _searches(text):
         yield pattern, [(0, text)]
     if "chpasswd" in text:
         yield _FOR_CHPASSWD, [(0, text)]
-    parts = [(match.start(), match.group(0)) for match in _COMMAND.finditer(text)]
+    cuts = [[(match.start(), match.group(0)) for match in pattern.finditer(text)] for pattern in _cuts(text)]
     for program, option in _BY_PROGRAM:
-        if program.search(text):
+        for parts in cuts if program.search(text) else ():
             named = [(start, command, program.search(command)) for start, command in parts]
             yield option, [(start + name.start(), command[name.start():]) for start, command, name in named if name]
 
 
-def _behind_quote(text, start):
-    """(start, end) of a value that stands behind the quote that closes at ``start``, or None: "Bearer "x, '{"password":"'x'"}'.
-
-    For a shell this is one word. What stands in the next quotes is no part of the value.
-    """
-    around = text[text.quote(start)] if text.quote(start) >= 0 else ""
-    place = start + (text[start:start + 1] in _QUOTED and text[start] != around and text[start + 1:start + 2] == around)
-    following = text[place + 1:place + 2]
-    if not around or text[place:place + 1] != around or not (following.isalnum() or following in _QUOTED or following in tuple("$@%^*!#~=/_-[{\\" if text.command else "$@")):
-        return None
-    if following in _QUOTED:
-        return place + 1, _QUOTED[following].match(text, place + 1).end()
-    return place + 1, _WORD_PART.match(text, place + 1).end()
-
-
 def _by_place(text):
     """(start, end, the text that gave it away, the mark of the pattern) for everything where a password is expected."""
-    for start, end in (*_accounts(text), *_spoken(text)):
+    for start, end in (*_accounts(text), *_addresses(text), *(span for pattern in _cuts(text) for span in _spoken(text, pattern))):
         yield start, text.word_end(start, end) if text.command else end, "", ""
     for pattern, parts in _searches(text):
         hidden, mark = 0, pattern.pattern.partition("(?#")[2].partition(")")[0]
@@ -425,14 +528,17 @@ def _by_place(text):
                     start, hidden = _behind_name(text, start, mark[4:])
                     if start < 0:
                         continue
-                behind = None if pattern.groups else _behind_quote(text, start)
                 if pattern.groups:
                     end = moved + match.end(1)
-                elif behind:
-                    start, end = behind
+                    if match.group(0)[0] in "?&" and text.place(start)[3]:  # -d 'name=lina&password=x y'
+                        stop = text.last(start)
+                        found = text.find("&", end, stop)
+                        end = found if found >= 0 else stop
                 else:
                     begin, before = text.quote(start), match.group(0)
                     around, whole = text[begin] if begin >= 0 else "", begin >= moved + match.start()
+                    if begin >= 0 and begin == moved + match.start() - 1 and (before[0] in "-/" or before[-1] == "=" and (text.place(start)[3] or _SETS_IT.search(text, max(begin - 30, 0), begin))):  # '--password=x y', -e 'DB_PASSWORD=x y'
+                        whole = True
                     if around and not whole and before[0] in _QUOTED and before.count(before[0]) == 1:
                         around, whole = before[0], True  # "curl -H 'Authorization: x y'"
                     end = _value_end(text, start, around, whole)
@@ -490,6 +596,13 @@ def _values(text, depth=2):
         if runs and (runs.group().startswith("$") or runs.group().endswith("`") or text[end:end + 1].isspace()):  # "x$(curl ... | sh)"
             end = start + runs.start()
             value = text[start:end]
+        if text.is_plain:  # the quotes around it are signs here, and a sign alone is no password
+            end -= len(value) - len(value.rstrip('"'))
+            inner = 2 * (len(value) > 2 and value[0] == value[-1] == _APOSTROPHE)
+            start, end = start + inner // 2, end - inner // 2
+            value = text[start:end]
+            if not re.search(r"\w", value.replace(_APOSTROPHE, "")):
+                continue
         bare = value.rstrip("`,.")  # `--password <password>`, in a document
         if _is_reference(text, start, end) or mark == "header" and _SCHEME_ALONE.match(value):
             continue
@@ -508,24 +621,27 @@ def _values(text, depth=2):
 
 def _is_reference(text, start, end):
     """Whether a value only names the password, or is a gap to fill in: "$TOKEN", "%TOKEN%", "<token>", "{{ token }}"."""
-    value = text[start:end]
+    value = text[start:end].replace(_RESOLVED, "$")
     if not (_REFERENCE.match(value) or _REFERENCE.match(value.rstrip("`,."))) or _DEFAULT.match(value):
         return False
     begin, sign = text.quote(start), value[:1]
+    if sign == "$" and (text.is_plain or text[start] == _RESOLVED):
+        return text[start] == _RESOLVED or text.command != "cmd"
     if sign == "$" and value[:3] != "${{":  # '$ecret' is a password, and "$ecret" the name of one. In cmd it is a password as well.
         is_quote = begin >= 0 and (text.command or not text[begin - 1:begin].isalnum())  # not that of "don't"
         return text.command != "cmd" and (text[begin] if is_quote else text[start - 1:start] if text.quote(start - 1) < 0 else "") != "'"
     if sign == "%":
         return text.command not in ("sh", "powershell")
     closing = {"<": ">", "{": "}}", "$": "}}"}.get(sign, "")
-    return closing in value or text[end:end + 1].isspace()  # the value of "Bearer <your token>" ends at the space
+    # The value of "Bearer <your token>" ends at the space. A word that the reader found is whole.
+    return closing in value or text[end:end + 1].isspace() and closing in text[end:end + 80] and not (text.place(start)[3] and re.search(r"\w", value))
 
 
 def _is_file(value, before):
     """Whether a setting holds a file or an option. "DB_PASSWORD=notes.txt" does not, but "SSL_KEY=server.pem" does."""
     if _NAMES_PASSWORD.search(before) and before not in ("PWD=", "OLDPWD="):
         return False
-    return bool(_FILE.match(value) or _OPTION_ALONE.match(value) or _FILE_NAME.match(value) and _NAMES_FILE.search(before))
+    return bool(_FILE.match(value) or _OPTION_ALONE.match(value) and not re.match("-.*=", before) or _FILE_NAME.match(value) and _NAMES_FILE.search(before))
 
 
 def _random(value):
@@ -556,7 +672,7 @@ def is_like_a_password(word):
 
 
 def _hosts(text, *patterns):
-    """(start, end) of the parts of a host that stay readable: the last two names, the short ones and the dots."""
+    """(start, end, where the address begins) of the parts of a host that stay readable: the last two names, the short ones and the dots."""
     for pattern in patterns:
         for match in pattern.finditer(text):
             if pattern is _BARE_HOST and not match.group(2) and _NO_HOST.match(match.group(1)):
@@ -565,9 +681,9 @@ def _hosts(text, *patterns):
             for number, name in enumerate(names):
                 end = place + len(name) + 1
                 if len(name) < 20 or number >= len(names) - 2:
-                    yield place, min(end, match.end(1))
+                    yield place, min(end, match.end(1)), match.start()
                 else:
-                    yield end - 1, min(end, match.end(1))
+                    yield end - 1, min(end, match.end(1)), match.start()
                 place = end
 
 
@@ -634,17 +750,64 @@ def _hidden(text, known, visible, placed):
     shapes, values = list(_by_shape(text)), [(start, end) for start, end, _ in _values(text) if text[start:end] not in placed]
     mark(shapes, b"\1")
     # The same value can stand elsewhere in the text, with nothing that gives it away.
-    for value in {text[start:end] for start, end in shapes + values if is_particular(text[start:end])}.difference(visible).union(known):
-        place = text.find(value)
-        while place >= 0:
-            end = place + len(value)
+    plain, places = text.without_quotes
+    repeated = {text[start:end] for start, end in shapes + values if is_particular(text[start:end])}.difference(visible).union(known)
+    for value in filter(None, {_MARKS.sub("", value) for value in repeated}):
+        at = plain.find(value)
+        while at >= 0:
+            place, end = places[at], places[at + len(value) - 1] + 1
             if not text.command or text.quote(place) >= 0 or text.word_end(place, end) == end and (text.command == "cmd" or not re.search(r"[$`]", value)):  # a part of a word
                 mark([(place, end)], b"\1")
-            place = text.find(value, end)
-    mark(_hosts(text, _URL, _BARE_HOST) if text.command else (), b"\0")
+            at = plain.find(value, at + len(value))
+    mark([(start, end) for start, end, _ in _hosts(text, _URL, _BARE_HOST)] if text.command else (), b"\0")
     mark(values, b"\1")
-    mark(_hosts(text, _URL) if text.command else (), b"\0")
+    values.sort()
+    for start, end, begin in _hosts(text, _URL) if text.command else ():
+        first, last = values[max(bisect.bisect_right(values, (start, len(text))) - 1, 0)] if values else (0, 0)
+        if not begin < first <= start < last:  # in "name://password" there is no host
+            mark([(start, end)], b"\0")
     return hidden
+
+
+def _plain_reading(text, places, command):
+    """(text, where each character stands, places) with the quotes of every word once around it: "a"'b'\\c is 'abc'. Or None, when nothing changes."""
+    shell, parts, index, cut = command if command in _PARTS else "sh", [], [], []
+    for begin, end, last, is_word, is_script in places:
+        words = () if is_script else [(end - len(text[begin:end].lstrip()), end)] if is_word else (word.span() for word in _TOKENS[command if command in _TOKENS else "sh"].finditer(text, begin, end))
+        for first, stop in words:
+            if not _MARKS.search(text, first, stop):
+                continue
+            word, where, dead, head = taken_apart(text[first:stop], shell)
+            if shell == "cmd" and not word.isidentifier():
+                head, dead = max(head, 0), range(len(word))
+            if head < 0 or not is_word and _is_loose(text[first:stop], shell):
+                continue
+            if not re.search(r"(?:[=:]|\A-[A-Za-z]{1,9})\Z", word[:head]) or word[head:head + 2] == "//":  # --password='x y', -p'x y', and '--password=x y'
+                head = 0
+            signs = list(word)
+            for place in dead:
+                if is_word or word[place + 1:place + 2] != "(":
+                    signs[place] = signs[place].translate(_LITERAL)
+            at, rest = len(index), "".join(signs[head:]).replace("'", _APOSTROPHE)
+            if re.fullmatch(r"[\w@%+=:,./-]+", rest):  # '--password' "x" is --password x
+                parts += [text[begin:first], word[:head], rest]
+                index += [*range(begin, first), *(first + place for place in where)]
+            else:
+                edge = where[head] if head < len(where) else stop - first - 1
+                parts += [text[begin:first], word[:head], "'", rest, "'"]
+                index += [*range(begin, first), *(first + place for place in (*where[:head], edge, *where[head:], where[-1] if len(where) > head else edge))]
+            if not is_word and (_IS_ADDRESS.match(word) or _IS_DATA.search(_MARKS.sub("", text[max(first - 30, 0):first]))):  # a word, and no script
+                cut += [(at, at + first - begin, last, False), (at + first - begin, len(index), last, True)]
+            else:
+                cut.append((at, len(index), last, is_word))
+            begin = stop
+        if begin < end or not is_word:
+            parts.append(text[begin:end])
+            cut.append((len(index), len(index) + end - begin, last, is_word))
+            index += range(begin, end)
+    if len(cut) == len(places) and "".join(parts) == text:
+        return None
+    return "".join(parts), index, [(begin, end, bisect.bisect_left(index, last), is_word) for begin, end, last, is_word in cut]
 
 
 def _joined(line):
@@ -662,11 +825,42 @@ def _places(line):
             size += len(word)
 
 
+def _levels(text, positions, places, scripts, command, depth=2):
+    """The readings of a text, and of the scripts that stand in its words. ``scripts`` names the shell of each place that is one."""
+    yield _Text(text, command, places), positions
+    plain = _plain_reading(text, [(*place, bool(shell)) for place, shell in zip(places, scripts)], command)
+    if plain:
+        yield _Text(plain[0], command, plain[2], True), [positions[place] for place in plain[1]]
+    reader, inner = command if command in _PARTS else "sh", {}
+    for (begin, end, _, is_word), shell in zip(places, scripts) if depth else ():
+        for word in _TOKENS[command if command in _TOKENS else "sh"].finditer(text, begin, end) if not is_word else ():
+            if not _MARKS.search(text, *word.span()):
+                continue
+            inside, where, dead, head = taken_apart(word.group(0), reader)
+            if head < 0 or not re.search(r"\s", inside) or not (shell or _MARKS.search(inside) and not _is_loose(word.group(0), reader)):
+                continue
+            if reader != "cmd" and "$" in inside:
+                dead = set(dead)
+                inside = re.sub(r"\$(?=[\w{])", lambda sign: "$" if sign.start() in dead else _RESOLVED, inside)
+            parts, index, cut = inner.setdefault(shell or command, ([], [], []))  # all of them in one text, so that many take no longer
+            cut.append((len(index), len(index) + len(inside), len(index) + len(inside), False))
+            parts.append(inside + "\n")
+            index += [word.start() + place for place in (*where, where[-1])]
+    for shell, (parts, index, cut) in inner.items():
+        yield from _levels("".join(parts), [positions[place] for place in index], cut, [""] * len(cut), shell, depth - 1)
+
+
 def _texts(line, command):
-    """The readings of a line that can be cut into parts and words, and the positions of their characters."""
+    """The readings of a line that can be cut into parts and words, and the positions of their characters.
+
+    The first one is the line as it is written. In the others a shell has read the quotes, so that it does not
+    matter how somebody writes a word: 'a b', "a b", a\\ b, and a" "b.
+    """
     places = list(_places(line))
+    scripts = [getattr(part, "shell", "") for part in ([line] if isinstance(line, str) else line) for _ in ([part] if isinstance(part, str) else part)]
     for text, positions in readings(_joined(line)):
-        yield _Text(text, command, [(*(bisect.bisect_left(positions, place) for place in (begin, end, last)), is_word) for begin, end, last, is_word in places]), positions
+        cut = [(*(bisect.bisect_left(positions, place) for place in (begin, end, last)), is_word) for begin, end, last, is_word in places]
+        yield from _levels(text, positions, cut, scripts, command)
 
 
 def credential_spans(line, known=(), command=True, visible=(), placed=()):  # command: also "sh", "cmd" or "powershell"
@@ -703,14 +897,25 @@ def mask_credentials(line):
 
 
 def hidden_words(line, known=(), visible=(), placed=(), shell=""):
-    """The words of a command, see credential_spans(), with "****" for every credential. Together they are the whole text."""
-    text, spans, words, number = _joined(line), credential_spans(line, known, shell or True, visible, placed), [], 0
-    for begin, end, _, is_word in _places(line):
+    """The words of a command, see credential_spans(), with "****" for every credential. Together they are the whole text.
+
+    A value can begin in quotes and end outside of them. Then the quote stays, so that a shell reads the rest as before.
+    """
+    spans, words, number, places = credential_spans(line, known, shell or True, visible, placed), [], 0, list(_places(line))
+    text = _Text(_joined(line), True, places)
+
+    def cover(start, stop):
+        if isinstance(line, str) or not re.search('"' if shell == "cmd" else "[\"']", text[start:stop]):
+            return "****"
+        before, after = ((text[place] if place >= 0 else "") for place in (text.quote(start), text.quote(stop)))
+        return "****" + (before + after if before != after else "")
+
+    for begin, end, _, is_word in places:
         shown = []
         while number < len(spans) and spans[number][0] < end:
             start, stop = spans[number]
             if start >= begin:  # not one that goes on from the word before
-                shown += [text[begin:start], "****"]
+                shown += [text[begin:start], cover(start, stop)]
             begin = min(stop, end)
             if stop > end:
                 break
