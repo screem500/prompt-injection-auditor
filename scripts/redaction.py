@@ -450,6 +450,7 @@ class _Text(str):
         return is_word and begin < place
 
 
+_QUOTED_OPTION = re.compile(r"""\s*(\\?["'])--?[\w-]+""")
 _IN_QUOTES = {"'": re.compile(r'"(?:[^"\\\n]|\\.)*"?'), '"': re.compile(r"""\\"(?:[^"\\\n]|\\[^"\n])*(?:\\")?|'[^'\n]*'?""")}
 _QUOTED = {'"': re.compile(r'"(?:[^"\\\n]|\\.)*"?'), "'": re.compile(r"'[^'\n]*'?"), _APOSTROPHE: re.compile(f"{_APOSTROPHE}[^{_APOSTROPHE}\n]*{_APOSTROPHE}?")}
 _CLOSES = {sign: re.compile(rf"(?<!\\){sign}(?=[\s,;:)}}\]&|<>]|\Z)") for sign in "\"'"}  # a quote that ends something
@@ -857,7 +858,10 @@ def _by_place(text):
         for moved, part in parts:
             for match in pattern.finditer(part):
                 start = moved + (match.start(1) if pattern.groups else match.end())
-                if start < hidden or text.command is False and not text.is_plain and text.startswith(('",', "',", '\\",'), start):  # "token=token=token=..." is one value, and ["tool", "-p", "x"] a list
+                if start < hidden:  # "token=token=token=..." is one value
+                    continue
+                option = _QUOTED_OPTION.fullmatch(match.group(0)) if text.command is False and not text.is_plain else None
+                if option and text.startswith(option.group(1) + ",", start):  # the next word of ["tool", "-p", "x"], see _commands_in_lists()
                     continue
                 if mark[:4] == "name":
                     name = start
