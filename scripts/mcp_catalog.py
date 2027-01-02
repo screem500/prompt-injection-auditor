@@ -191,7 +191,7 @@ class ToolCatalog:
             if "nextCursor" not in result:
                 return definitions
             cursor = result["nextCursor"]
-            if not isinstance(cursor, str) or len(cursor) > _MAX_CURSOR_LENGTH:
+            if type(cursor) is not str or len(cursor) > _MAX_CURSOR_LENGTH:
                 raise CatalogError("Invalid tools/list cursor.")
             if cursor in seen_cursors:
                 raise CatalogError("Repeated tools/list cursor.")

@@ -1,15 +1,19 @@
 """Opt-in, synchronous MCP host boundary for one active authorization context."""
 
 import json
+import re
 from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field
+from hashlib import sha256
+from itertools import count
+from secrets import token_hex
 from threading import Lock, get_ident
 from time import monotonic_ns
 from typing import Callable, Optional, Tuple
 
 from .action_gate import ActionDenied, ActionGate
-from .mcp_catalog import CatalogError, MAX_BYTES, MAX_TOOLS, TOOLS_LIST_CHANGED, ToolCatalog, _TOOL_NAME, _encode_definition, _preflight_json
+from .mcp_catalog import CatalogError, MAX_BYTES, MAX_TOOLS, TOOLS_LIST_CHANGED, ToolCatalog, _MAX_CURSOR_LENGTH, _TOOL_NAME, _encode_definition, _preflight_json
 from .mcp_guard import PinReport, definition_digest
 from .mcp_results import ResultError, guard_call_result
 from .mcp_schema import check_schema
@@ -142,16 +146,19 @@ def select_session_tools(tools):
     return SessionToolSelection(tuple(selected), tuple(excluded), _list_problem(items))
 
 
-class _Cursor(str):
-    """The cursor of a server, with what the pages in front of it kept. So it says itself which list it belongs to."""
+_MARK = re.compile(r"~[0-9a-f]{8}\.\d+\Z")  # what select_session_pages() writes behind the cursor of a server
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}(?=~)")  # and what stands in the place of a cursor that is too long for a mark
 
-    def __new__(cls, cursor, kept):
-        new = super().__new__(cls, cursor)
-        new.kept, new.thread, new.used = kept, get_ident(), False
-        return new
 
-    def __reduce__(self):  # copies and other processes
-        return _Cursor, (str(self), self.kept)
+@dataclass
+class _Following:
+    """A page that a host can ask for, and what the pages in front of it kept."""
+
+    cursor: str
+    number: int
+    kept: _Selection
+    thread: int
+    used: bool = False
 
 
 def select_session_pages(fetch_page):
@@ -160,34 +167,50 @@ def select_session_pages(fetch_page):
     ``fetch_page(cursor)`` is the host's own request for one page. Names, number
     and size count over all pages of a list together. Filtering each page alone
     is not enough, because a session refuses two pages that only fit one by one.
-    Lists can be read at the same time, and each page in another thread. Ask for
-    the next page with the ``nextCursor`` that this callback returned. Use one
+
+    Ask for the next page with the ``nextCursor`` that this callback returned.
+    It is the cursor of the server with a mark that says which list it belongs
+    to, and fetch_page() gets it without the mark. So several lists can be read
+    at the same time, by any thread, and a page can be asked for again. A digest
+    stands in the place of a cursor that leaves no room for the mark. Use one
     callback per session.
     """
     if not callable(fetch_page):
         raise TypeError("fetch_page must be callable")
-    lock, given = Lock(), {}  # the last cursors, for a host that only kept the text of one
+    lock, token, numbers, given = Lock(), token_hex(4), count(1), {}
+
+    def asked(cursor):
+        """What is known about the page that a host asks for."""
+        here = given.get(cursor)
+        if here is None and _DIGEST.match(cursor) and _MARK.search(cursor):
+            raise ValueError("This page was forgotten. Read the list again from its first page.")
+        if here is None and _MARK.search(cursor):  # so old that it is forgotten. It starts from nothing, and the session still counts.
+            return _Following(_MARK.sub("", cursor), next(numbers), _Selection(), get_ident())
+        if here is None:  # a cursor without the mark. Take the newest list of a thread, and first one that still waits for this page.
+            newest = {other.thread: other for other in given.values() if other.cursor == cursor}
+            here = max(reversed(list(newest.values())), key=lambda other: (not other.used, other.thread == get_ident()), default=None)
+        return here or _Following(cursor, next(numbers), _Selection(), get_ident())
 
     def list_tools(cursor):
-        page = fetch_page(str(cursor) if isinstance(cursor, _Cursor) else cursor)
+        with lock:
+            here = asked(cursor) if type(cursor) is str else _Following(cursor, next(numbers), _Selection(), get_ident())
+        page = fetch_page(here.cursor)
         if type(page) is not dict or type(page.get("tools")) is not list:
             return page  # the session refuses it, like an entry that is no object
-        with lock:
-            if not isinstance(cursor, _Cursor):  # the newest one that waits for its page, and first one of this thread
-                same = [other for other in reversed(list(given.values())) if other == cursor]
-                cursor = max(same, key=lambda other: (not other.used, other.thread == get_ident()), default=None)
-            if cursor is not None:
-                cursor.used = True
-        kept, following = _Selection(cursor.kept if cursor is not None else None), page.get("nextCursor")
+        here.used, kept, following = True, _Selection(here.kept), page.get("nextCursor")
         tools = [tool for tool in page["tools"] if type(tool) is not dict or kept.problem(tool) is None]
-        if type(following) is not str:
+        if type(following) is not str or len(following) > _MAX_CURSOR_LENGTH:  # the session refuses it
             return {**page, "tools": tools}
-        following = _Cursor(following, kept)
+        mark = f"~{token}.{here.number}"
+        fits = len(following) + len(mark) <= _MAX_CURSOR_LENGTH
+        marked = (following if fits else f"sha256:{sha256(following.encode('utf-8', 'surrogatepass')).hexdigest()}") + mark
         with lock:
-            given[id(following)] = following
-            while len(given) > 64:  # an old one starts from nothing, and the session still counts
-                del given[next(iter(given))]
-        return {**page, "tools": tools, "nextCursor": following}
+            given.pop(marked, None)
+            given[marked] = _Following(following, here.number, kept, get_ident())
+            if len(given) > 256:  # forget the oldest page that its list has left behind, or else the oldest one
+                last = {other.number: place for place, other in given.items()}
+                del given[next((place for place, other in given.items() if last[other.number] != place), next(iter(given)))]
+        return {**page, "tools": tools, "nextCursor": marked}
 
     return list_tools
 

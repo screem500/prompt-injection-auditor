@@ -722,9 +722,10 @@ def _find_control(control, views):
     return None
 
 
-def _excerpt(line, column, width=160):
-    """A printable piece of a source line, with credentials masked."""
-    line = mask_credentials(line)
+def _excerpt(source, number, column, width=160):
+    """A printable piece of a source line, with credentials masked. The lines around it can say that it holds one: "name": "token"."""
+    before = "".join(line + "\n" for line in source[max(number - 9, 0):number - 1])[-4000:]
+    line = mask_credentials(before + source[number - 1] + "\n" + "\n".join(source[number:number + 8])[:4000])[len(before):][:len(source[number - 1])]
     start = max(0, min(column - width // 4, len(line) - width))
     piece = "".join(ch if ch.isprintable() else " " if ch == "\t" else f"\\u{ord(ch):04x}"
                     for ch in line[start:start + width]).strip()
@@ -749,7 +750,7 @@ def declared_controls(text):
             before = view[:match.start() + 1].splitlines()
             line = min(len(before), len(source))
             entry.update(matched=True, line=line,
-                         excerpt=_excerpt(source[line - 1], len(before[-1]) - 1))
+                         excerpt=_excerpt(source, line, len(before[-1]) - 1))
         report.append(entry)
     return report
 

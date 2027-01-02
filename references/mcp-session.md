@@ -45,7 +45,9 @@ list_tools = select_session_pages(fetch_page)           # fetch_page(cursor): yo
 session.bind(server=scope, principal=user, list_tools=list_tools, call_tool=call_tool, authorize=authorize)
 ```
 
-Make one `list_tools` for each session. Several threads can read lists at the same time. Ask for the next page with the `nextCursor` that `list_tools` returned, as a session does. This string also carries what the pages in front of it kept. If your host only keeps its text, read one list at a time.
+Make one `list_tools` for each session. Several threads can read lists at the same time. Ask for the next page with the `nextCursor` that `list_tools` returned, as a session does. It is the cursor of the server with a mark behind it, such as `~5f3a9c1e.7`, which says which list it belongs to. `fetch_page` gets it without the mark. A digest stands in the place of a cursor that is too long for a mark. You can ask for a page again.
+
+`list_tools` remembers 256 pages, and forgets first what a list has left behind. Behind a forgotten cursor it counts names, number and size from zero, so the session can refuse that list. Behind a forgotten digest it raises `ValueError`. In both cases read the list again from its first page.
 
 ## Freshness and records
 

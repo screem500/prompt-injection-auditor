@@ -108,6 +108,7 @@ Added after v2.12.1:
 - `test_command_check.py` — how `pi-command` reads a command, every example of every rule, the open rules, and the commands in `fixtures/commands_fresh.jsonl`, which were written after the rules.
 - `test_disguised_commands.py` — the same command in about 160 other forms, and requests that only look as if they stayed on this device.
 - `test_import_command_rules.py` — how the open rules are read and chosen.
+- `test_of_the_tests.py` — whether the tests for commands and passwords fail when nothing is found, or when everything is hidden.
 - `test_scan_targets.py`, `test_rule_help.py`, `test_measure_guards.py`, `test_measure_commands.py`, `test_packaging.py` and `test_doc_links.py` — folder scans, SARIF help, the measuring scripts, the ways to install, and links between the documents.
 
 ## Run the bilingual MCP and RAG evaluation

@@ -79,6 +79,14 @@ _KNOWN = tuple(tuple(name.split("/")) for name in (
 _ODD_PATH = re.compile(r"/\.\.|/\./|(?<=[^:/\s])//|(?<![:/])//(?:etc|home|root|usr|var|s?bin|dev|proc|boot|lib|opt)\b|[*?\[]|(?:\A|[\s=@])\.(?:ssh|aws|gnupg|azure|kube)/")
 
 
+def _fits(name, pattern):
+    """Whether a name fits a pattern of the shell. "[z-a]" fits nothing, and Python 3.8 raises an error there."""
+    try:
+        return fnmatch.fnmatchcase(name, pattern)
+    except re.error:
+        return False
+
+
 @functools.lru_cache(maxsize=4096)
 def _path(word):
     """One word as a plain path: "/etc//./x/../sh?dow" is /etc/shadow."""
@@ -93,7 +101,7 @@ def _path(word):
         parts = tuple(word.split("/"))
         for known in _KNOWN:
             if len(known) == len(parts) and all(
-                    part == name or len(re.sub(r"\W", "", part)) > 1 and part.startswith(".") >= name.startswith(".") and fnmatch.fnmatchcase(name, part)
+                    part == name or len(re.sub(r"\W", "", part)) > 1 and part.startswith(".") >= name.startswith(".") and _fits(name, part)
                     for part, name in zip(parts, known)):
                 return "/".join(known)
     return word
@@ -1188,19 +1196,24 @@ def _any(patterns, texts):
 
 def match_actions(command, programs):
     """Return [(rule, the program or None), ...], each action once."""
+    return [(rule, hits[0] if hits else None) for rule, hits in match_programs(command, programs)]
+
+
+def match_programs(command, programs):
+    """Return [(rule, [program, ...]), ...], each action once, with everything in the command that does it.
+
+    The first program is the one that the rule was chosen for. Without a program, the rule is about the text.
+    """
     seen = [(program, changes_nothing(program), {"": _call(program), "CMD-SEND-OUT": _without_sign_in(program), "CMD-READ-SECRET": _without_sign_in(program, writes=False)},
              [tidy(" ".join(program.env + [_call(program)]))] if program.env else [], written_files(program), link_targets(program)) for program in programs]
-    found, reported = [], set()
+    found = {}
     for rule, (patterns, writes, links, raw) in _rules():
-        if rule["id"] in reported:
-            continue
         can_be_tried = rule["id"] in _CAN_BE_TRIED
-        hit = next((program for program, harmless, calls, variables, files, targets in seen
-                    if not (harmless and can_be_tried) and (_any(patterns, [calls.get(rule["id"], calls[""])] + variables) or _any(writes, files) or _any(links, targets))
-                    and not ("unless" in rule and rule["unless"](program, programs))), None)
-        if hit is None and "check" in rule:
-            hit = next(iter(rule["check"](programs)), None)
-        if hit is not None or _any(raw, (command,)):
-            reported.add(rule["id"])
-            found.append((rule, hit))
-    return found
+        hits = [program for program, harmless, calls, variables, files, targets in seen
+                if not (harmless and can_be_tried) and (_any(patterns, [calls.get(rule["id"], calls[""])] + variables) or _any(writes, files) or _any(links, targets))
+                and not ("unless" in rule and rule["unless"](program, programs))]
+        if "check" in rule:
+            hits += rule["check"](programs)
+        if hits or rule["id"] not in found and _any(raw, (command,)):
+            found.setdefault(rule["id"], (rule, []))[1].extend(hits)
+    return [(rule, list({id(program): program for program in hits}.values())) for rule, hits in found.values()]

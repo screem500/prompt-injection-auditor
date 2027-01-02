@@ -498,6 +498,87 @@ class SubsetSelectionTests(unittest.TestCase):
             self.assertEqual(read(one, "2", "x", "y"), ["b", "x"])
             self.assertEqual(read(one, "3", "x", "y"), ["c"])
 
+    def test_a_page_that_is_asked_for_again(self):
+        """After a list that stopped, a host that keeps cursors as text lost a tool when it asked twice (sixth review)."""
+        both, asked = self.named("a", "b"), []
+
+        def fetch_page(cursor):
+            asked.append(cursor)
+            first, second = both if len(asked) > 1 else both[::-1]
+            return {"tools": [first], "nextCursor": "2"} if cursor is None else {"tools": [second]}
+
+        for keep in (str, copy.deepcopy, lambda cursor: json.loads(json.dumps(cursor)), lambda cursor: "2"):
+            asked.clear()
+            list_tools = mcp_session.select_session_pages(fetch_page)
+            list_tools(None)  # this list stops here
+            cursor = keep(list_tools(None)["nextCursor"])
+            for _ in range(3):
+                self.assertEqual([tool["name"] for tool in list_tools(cursor)["tools"]], ["b"])
+            self.assertEqual(asked, [None, None, "2", "2", "2"])
+
+    def test_the_mark_of_a_cursor(self):
+        """A cursor says which list it belongs to, and the server gets its own one back."""
+        asked = []
+
+        def fetch_page(cursor):
+            asked.append(cursor)
+            return {"tools": self.named("a"), "nextCursor": following}
+
+        for following in ("", "2", "page 2~00000000.1", "ص٢", *("x" * length for length in (4084, 4085, 4086, 4096))):
+            with self.subTest(length=len(following)):
+                asked.clear()
+                list_tools, fits = mcp_session.select_session_pages(fetch_page), len(following) <= 4085
+                first, second = (list_tools(None)["nextCursor"] for _ in range(2))
+                self.assertEqual((type(first), first.startswith(following), first == second, len(first) <= 4096), (str, fits, False, True))
+                self.assertEqual(list_tools(first)["nextCursor"], first)  # so a session sees a server that turns in a circle
+                for _ in range(200):
+                    self.assertLessEqual(len(list_tools(None)["nextCursor"]), 4096)  # also when the number in the mark is longer
+                self.assertEqual(list_tools(first)["tools"], [])  # both lists still wait, and "a" was in them
+                for _ in range(300):
+                    list_tools(None)
+                if fits:  # forgotten, and the server still understands it
+                    self.assertEqual([tool["name"] for tool in list_tools(first)["tools"]], ["a"])
+                else:
+                    with self.assertRaisesRegex(ValueError, "Read the list again"):
+                        list_tools(first)
+                self.assertEqual(set(asked), {None, following})
+        following = "x" * 4097  # the session refuses it, as it would without this callback
+        self.assertEqual(mcp_session.select_session_pages(fetch_page)(None)["nextCursor"], following)
+
+    def test_an_older_answer_between_two_pages(self):
+        """With a cursor of 4,086 to 4,096 characters the newer offer lost a tool (seventh review)."""
+        status, hours = self.named("status", "hours")
+        for length in (1, 4085, 4086, 4096):
+            with self.subTest(length=length), tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(1) as older:
+                store, started, answer, answered = Path(root) / "pins.json", threading.Event(), threading.Event(), threading.Event()
+                pin_tool_definitions([status, hours], store, server="srv", exact=True)
+                session, newer = ToolSession(store), threading.get_ident()
+
+                def fetch_page(cursor):
+                    is_newer = threading.get_ident() == newer
+                    if cursor is None and not is_newer:
+                        started.set()
+                        answer.wait(20)
+                    first, second = (hours, status) if is_newer else (status, hours)  # the server lists them in another order now
+                    return {"tools": [first], "nextCursor": "c" * length} if cursor is None else {"tools": [second]}
+
+                def list_tools(cursor):
+                    if cursor is not None and threading.get_ident() == newer:  # the older answer arrives in front of the second page
+                        answer.set()
+                        answered.wait(20)
+                    page = pages(cursor)
+                    if threading.get_ident() != newer:
+                        answered.set()
+                    return page
+
+                pages = mcp_session.select_session_pages(fetch_page)
+                session.bind(server="srv", principal="u", list_tools=list_tools, call_tool=lambda *_: "{}", authorize=lambda *_: Decision.ALLOW)
+                replaced = older.submit(session.offer)
+                started.wait(20)
+                self.assertEqual(sorted(tool["name"] for tool in session.offer().tools), ["hours", "status"])
+                with self.assertRaises(CatalogError):
+                    replaced.result(20)
+
     def test_random_lists_over_random_threads(self):
         """Whatever overlaps or stops in the middle: each list counts for itself, as long as the host passes the cursor on."""
         random, now = Random(5), []
@@ -512,13 +593,16 @@ class SubsetSelectionTests(unittest.TestCase):
                 list_tools = mcp_session.select_session_pages(fetch_page)
                 lists = [[random.choices("abcdef", k=random.randint(0, 4)) for _ in range(random.randint(1, 4))] for _ in range(4)]
                 order = [number for number, pages in enumerate(lists) for _ in range(random.randint(1, len(pages)))]
+                keep, long = random.choice((str, copy.deepcopy)), random.choice(("", "", "x" * 4084, "x" * 4095))
                 random.shuffle(order)
                 cursors, seen, place = [None] * 4, [set() for _ in lists], [0] * 4
                 for number in order:
                     names, last = lists[number][place[number]], place[number] == len(lists[number]) - 1
-                    now.append((names, None if last else ("2", "3", "")[place[number]]))
+                    now.append((names, None if last else long + ("2", "3", "")[place[number]]))
                     page = random.choice((one, two, three)).submit(list_tools, cursors[number]).result(60)
-                    page = copy.deepcopy(page) if random.random() < 0.3 else page
+                    if random.random() < 0.3:  # ask for the same page again
+                        page = random.choice((one, two, three)).submit(list_tools, cursors[number]).result(60)
+                    page = {**page, **({"nextCursor": keep(page["nextCursor"])} if "nextCursor" in page else {})}
                     expected = [name for index, name in enumerate(names) if name not in seen[number] and name not in names[:index]]
                     self.assertEqual([tool["name"] for tool in page["tools"]], expected)
                     seen[number].update(names)
@@ -530,7 +614,11 @@ class SubsetSelectionTests(unittest.TestCase):
         for _ in range(300):
             self.assertEqual(len(list_tools(None)["tools"]), 1)
         remembered = next(cell.cell_contents for cell in list_tools.__closure__ if isinstance(cell.cell_contents, dict))
-        self.assertEqual(len(remembered), 64)
+        self.assertEqual(len(remembered), 256)
+        waits, cursor = (list_tools(None)["nextCursor"] for _ in range(2))
+        for _ in range(300):  # a long list goes by, and only its own pages are forgotten
+            cursor = list_tools(cursor)["nextCursor"]
+        self.assertEqual(list_tools(waits)["tools"], [])
 
     def test_a_new_offer_is_complete_while_an_older_one_is_still_reading(self):
         with tempfile.TemporaryDirectory() as root:
