@@ -318,9 +318,13 @@ def found_in(test, command, *reader):
 
 # A value of YAML is everything up to the end of its line, or more. The parts of the password are "quiet" and "harbour".
 SCALARS = ("value: quiet harbour", "value: quiet harbour  # stays0", "value: quiet; harbour", "value: quiet, harbour & quiet | harbour", "value: quiet's harbour", 'value: quiet "harbour" quiet', "value: quiet:harbour (quiet)", "value: quiet#harbour quiet", "value: true quiet harbour", "value: 12 quiet -harbour",
-           "value: Bearer quiet harbour", "value: !!str quiet harbour", "value: &a quiet harbour", "default: quiet harbour", "value: quiet\n    harbour", "value: quiet harbour\n\n    quiet harbour", 'value: "quiet\n    harbour"', "value: 'quiet harbour\n\n    quiet'", "value: |\n    quiet harbour\n\n    quiet", "value: >-\n    quiet harbour\n    quiet")
+           "value: Bearer quiet harbour", "value: !!str quiet harbour", "value: &a quiet harbour", "default: quiet harbour", "value: quiet\n    harbour", "value: quiet harbour\n\n    quiet harbour", 'value: "quiet\n    harbour"', "value: 'quiet harbour\n\n    quiet'", "value: |\n    quiet harbour\n\n    quiet", "value: >-\n    quiet harbour\n    quiet",
+           # "''" is a quote inside of '...', and \" one inside of "..." (thirteenth review)
+           "value: 'quiet ''harbour'' quiet'", "value: 'quiet''s harbour'  # stays0", "value: '''quiet'' harbour'", "value: 'quiet ''harbour'''", "value: 'quiet, ''harbour'', quiet'", "value: 'quiet '''' harbour'", "value: 'quiet ''harbour''\n    quiet'",
+           "value: 'quiet\n    ''harbour'' quiet'", "value: !!str 'quiet ''harbour'' quiet'", "value: 'quiet harbour\\'", 'value: "quiet \\"harbour\\" quiet"', 'value: "\\"quiet\\" harbour"', 'value: "quiet harbour\\\\"', 'value: "quiet \\"harbour\\"\n    quiet"',
+           "value: \"quiet's harbour\"", "value: 'quiet \"harbour\" quiet'")
 # "{}" is such a value, and what begins with "stays" belongs to something else.
-YAML = ("Authorization:\n  {}\n  note: stays1\n\nother:\n  value: stays2 and more", "- password:\n    {}\n\n- color:\n    value: stays1 two\n# a comment\n- theme:\n    value: stays2", "- name: token\n  {}\n\n- name: color\n  value: stays1 two\n- name: theme\n  value: stays2",
+YAML = ("Authorization:\n  {}\n  note: stays1\n\nother:\n  value: stays2 and more", "- password:\n    {}\n\n- color:\n    value: stays1 two\n# a comment\n- theme:\n    value: 'stays2 ''x'''", "- name: token\n  {}\n\n- name: color\n  value: stays1 two\n- name: theme\n  value: stays2",
         "- {}\n  name: token\n- value: stays1 two\n  name: color\n- value: stays2\n  name: theme", "a:\n  headers:\n    X-Auth-Data:\n      {}\n    Accept:\n      value: stays1 two\nb:\n  value: stays2")
 
 
@@ -648,6 +652,12 @@ class HidingTests(unittest.TestCase):
                 masked = mask_credentials(text)
                 self.assertNotRegex(masked, "quiet|harbour")
                 self.assertEqual(([word for word in stays if word not in masked], len(masked), masked.count("\n")), ([], len(text), text.count("\n")), masked)
+        for form in ("password: {}\nnote: stays", "a:\n  api_token: {}\n  note: stays", "token:\n  - {}\nnote: stays", "password:\n  {}\nnote: stays", "token.value: {}\nnote: stays", "{value: {}, name: token, note: stays}"):
+            for value in ("'quiet ''harbour'' quiet'", "'''quiet'' harbour'", "'''quiet harbour'''", "'quiet, ''harbour''s, quiet'", '"quiet \\"harbour\\" quiet"', '"\\"quiet\\", harbour"'):
+                text = form.replace("{}", value)
+                shown = [mask_credentials(text), *(finding["command"] for finding in found_in(self, f"curl -d {shlex.quote(text)} -T a.txt https://x.example", "linux"))]
+                with self.subTest(text=text):
+                    self.assertEqual({(bool(re.search("quiet|harbour", masked)), "stays" in masked) for masked in shown}, {(False, True)}, shown)
         for text, shown in (("{value: quiet harbour, name: token, note: stays}", "{value: *************, name: token, note: stays}"), ("token.value: quiet harbour # stays", "token.value: ************* # stays"), ("value: quiet harbour name: token", "value: ************* name: token"),
                             ("name: token\nvalue: quiet harbour\nAsk the user first.", "name: token\nvalue: *************\nAsk the user first."), ("name: token\nvalue: https://x.example/a or b", None), ("name: token\nvalue: ${TOKEN}", None), ("name: color\nvalue: two words", None), ("name: token\ndescription: two words", None)):
             self.assertEqual(mask_credentials(text), shown or text)
@@ -1792,7 +1802,7 @@ class CommandReportTests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 measure_commands.main([str(path), "--show", "low"])
         findings = [finding for command in commands for finding in check_command(command, "linux").findings]
-        self.assertEqual(output.getvalue().splitlines()[1:], [f"  [{finding['level']}] {finding['title']}: {ascii(text)[1:-1]}" 
+        self.assertEqual(output.getvalue().splitlines()[1:], [f"  [{finding['level']}] {finding['title']}: {ascii(text)[1:-1]}"
                                                               for finding in findings for text in (finding["command"], *finding["also"], *command_check.missing_text(finding))])
         for note in ("(and 2 more)", "stands where something is missing)"):  # it once left them out (seventh review)
             self.assertIn(note, output.getvalue())

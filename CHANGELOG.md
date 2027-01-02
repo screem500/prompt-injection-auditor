@@ -15,7 +15,7 @@ new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Corrections of 2026-12-30 to 2027-01-02
 
-Twelve outside reviews of this unreleased version found these mistakes. Each one was
+Thirteen outside reviews of this unreleased version found these mistakes. Each one was
 reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
 batch always stayed approved, and some warnings of `check_output_channels` repeat
 the whole address.

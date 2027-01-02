@@ -166,23 +166,25 @@ _RECORD = re.compile(r"""
     | (?P<item>(?<!\S)-[ \t]+(?=["']?[\w.-]+["']?:\s)) | (?P<next>[;|&]|(?<![\\`^])\n)
     | (?<![\w.$@/-])(?P<parent>(?P<sign_of_it>["'QUOTE]?)[A-Za-z][\w.-]{0,60}(?P=sign_of_it)):(?:(?P<block>[ \t]*[|>][+-]?\d?)(?=[ \t]*BREAK[ \t]*\S|[ \t]{2,}\S)|(?=(?:[ \t]*BREAK\s*|[ \t]{2,})(?:-[ \t]|["'QUOTE]?[\w.-]+["'QUOTE]?:\s)))
     | (?<![\w.@/-])(?P<path>\$?PART(?:[ \t]*\.[ \t]*PART|(?:\[|%5[Bb])[ \t]*(?:PART|\d{0,6})[ \t]*(?:\]|%5[Dd])){1,8})\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
-      (?P<placed>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
+      (?P<placed>YAML|TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
     | (?<![^\s"'QUOTE])(?:/(?P<switch>[vd])\s+|--?(?P<option>[A-Za-z][\w.-]{0,40})(?:[=:]|\s+(?!--?[A-Za-z][A-Za-z-]*(?:[\s=:"']|\Z))))
       (?P<held>TEXT|["'QUOTE]?[^\s"'QUOTE][^\s,;&"'QUOTE]{0,300})
     | (?:(?P<quote>\\?["'QUOTE])(?P<quoted>[A-Za-z][\w.-]{0,60})(?P=quote)|(?<![\w.$@/-])(?P<field>[A-Za-z][\w.-]{0,60}))\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
-      (?P<value>TEXT|"[^"\n]*(?=\n\s*[ \t]\S)|'[^'\n]*(?=\n\s*[ \t]\S)|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
-    | (?P<text>TEXT)""".replace("TEXT", r"""(?:\\"(?:[^"\\\n]|\\\\\\"|\\[^"\n])*\\"|(?<!\\)"{3}(?:[^"\\]|\\[\s\S]|"(?!""))*"{3}|'{3}(?:[^']|'(?!''))*'{3}|(?<!\\)"(?:[^"\\\n]|\\.)*"|(?<![^\W_])'[^'\n]*'|QUOTE[^\nQUOTE]*QUOTE)(?!\w)""")
+      (?P<value>YAML|TEXT|"(?:[^"\\\n]|\\.)*(?=\n\s*[ \t]\S)|'(?:[^'\n]|'')*(?=\n\s*[ \t]\S)|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
+    | (?P<text>TEXT)""".replace("YAML", r"""(?<=[ \t])(?:'(?:[^'\n]|'')*'(?!')|QUOTE(?:[^\nQUOTE]|QUOTEQUOTE)*QUOTE(?!QUOTE))(?!\w)""").replace("TEXT", r"""(?:\\"(?:[^"\\\n]|\\\\\\"|\\[^"\n])*\\"|(?<!\\)"{3}(?:[^"\\]|\\[\s\S]|"(?!""))*"{3}|'{3}(?:[^']|'(?!''))*'{3}|(?<!\\)"(?:[^"\\\n]|\\.)*"|(?<![^\W_])'[^'\n]*'|QUOTE[^\nQUOTE]*QUOTE)(?!\w)""")
                      .replace("PART", r"""(?:[A-Za-z_][\w-]{0,60}|"[\w .-]{1,60}"|'[\w .-]{1,60}'|QUOTE[\w .-]{1,60}QUOTE)""").replace("QUOTE", _APOSTROPHE).replace("BREAK", "[\n\u2029]"), re.VERBOSE)
 _BLOCK_LINE = re.compile(r"(?:[ \t]*[\n\u2029])+([ \t]+)(\S[^\n\u2029]*)|([ \t]{2,})(\S+(?:[ \t]\S+)*)")
-_ENTRY = re.compile(r"""\s+-[ \t]+(?:""" + _SCHEME + r""")?("[^"\n]*"|'[^'\n]*'|(?!["'\[{]|[\w.-]+:\s)\S+)(?=[ \t]*(?:[\n\u2029]|\Z)|[ \t]{2}|["'])""", re.IGNORECASE)
+_ENTRY = re.compile(r"""\s+-[ \t]+(?:""" + _SCHEME + r""")?("(?:[^"\\\n]|\\.)*"|'(?:[^'\n]|'')*'(?!')|\ue001(?:[^\n\ue001]|\ue001\ue001)*\ue001(?!\ue001)|(?!["'\[{]|[\w.-]+:\s)\S+)(?=[ \t]*(?:[\n\u2029]|\Z)|[ \t]{2}|["'])""", re.IGNORECASE)
 _IN_BLOCK = re.compile(r"[\w\"']\s+([\"'])([\w.-]{1,60})\1\s*\Z")
 _INDEX_END = ("]", "%5D", "%5d", '"', "'", _APOSTROPHE)  # a["b"], a%5Bb%5D and a."b"
 # "value: two words" ends with its line, at a comment, or in brackets at the next sign. Somebody can have put a space in the place of a line break.
-_BEFORE_SCALAR, _KEY = re.compile(r"[ \t]+" + _SCHEME + "?", re.IGNORECASE), re.compile(r"([ \t]*(?:-[ \t]+)*)[\"']?[\w.-]{1,60}[\"']?")
+_BEFORE_SCALAR, _KEY = re.compile(r"(?:[ \t]+|[ \t]*\n\s*[ \t](?=[\"'\ue001]?\Z))" + _SCHEME + "?", re.IGNORECASE), re.compile(r"([ \t]*(?:-[ \t]+)*)[\"']?[\w.-]{1,60}[\"']?")
 _TAGS = re.compile(r"(?:(?:!\S*|&[\w-]+)[ \t]+)*")
 _TWO_WORDS = re.compile(r"""[^\n]*?[^\s](?=[ \t]*(?:\n|\Z)|[ \t]+\#|[ \t]+(?:-[ \t]+)?["']?[\w.-]{1,60}["']?:(?:\s|\Z)|[ \t]{2,}-[ \t])""")
 _TWO_WORDS_IN_BRACKETS = re.compile(r"[^\n,}\]]*[^\s,}\]]")
 _NEXT_LINE = re.compile(r"[ \t]*(?:\n[ \t]*)*\n([ \t]+)(\S[^\n]*)")
+# In YAML, "''" is a quote inside of '...', and \\" one inside of "...".
+_INSIDE = {"'": re.compile(r"(?:[^'\n]|'')*"), _APOSTROPHE: re.compile(f"(?:[^{_APOSTROPHE}\n]|{_APOSTROPHE}{_APOSTROPHE})*"), '"': re.compile(r'(?:[^"\\\n]|\\.)*')}
 _ENDS_SCALAR = re.compile(r"""\#|["']?[\w.-]{1,60}["']?:(?:\s|\Z)""")
 _BARE_VALUE, _FIELD_BEHIND, _NAMES_MORE = re.compile(r".[^\s,}\])]*"), re.compile(r"[,&][\w.%\[\]-]{1,80}="), re.compile(r"\s{0,9}(?:[:=]|->)")
 _CREDENTIAL = re.compile(r"(?:[\w.:/\\$-]*[/\\:$])?(?!disable|enable|allow|force|require|use(?!r)|no[_-]?(?:pass|token|auth))" + _FIELD + r"\Z", re.IGNORECASE)
@@ -890,31 +892,35 @@ def _nested_end(text, first, start):
 
 def _whole_scalar(text, start, end):
     """[(start, end), ...] for the lines of a YAML value that goes on behind its first word, or nothing: "value: two words"."""
-    lines, begin, quote, (_, stop, _, is_word) = text.lines, text.line_begin(start), text.quote(start), text.place(start)
-    colon = lines.rfind(":", max(begin, start - 200), start)
+    lines, quote, (_, stop, _, is_word) = text.lines, text.quote(start), text.place(start)
+    colon = lines.rfind(":", max(quote + 1, start - 200), start)
     if colon < 0 or not _BEFORE_SCALAR.fullmatch(lines, colon + 1, start) or quote < 0 and (is_word or text.command):  # there a space ends the word
         return []
     if quote >= 0:
         closing = text.find(text[quote], start, stop)
         stop = closing if closing >= 0 else stop
+    begin = text.line_begin(colon)
     first, key = _TAGS.match(lines, start).end(), _KEY.fullmatch(lines, begin, colon) if colon - begin < 200 else None
-    sign = lines[first:first + 1]
-    if first >= stop or sign in "[{" + _APOSTROPHE or _ADDRESS.match(lines, first):
+    if first >= stop or lines[first] in "[{" or _ADDRESS.match(lines, first):
         return []
-    ends, last = re.compile(rf"(?<!\\){sign}") if sign in "\"'" else None, text.line_end(first)
-    if ends and ends.search(lines, first + 1, min(last, stop)):  # it ends in its line, as everywhere
-        return []
-    if not ends:
+    inside, spans, last, is_closed = _INSIDE.get(lines[first]), [], end, False
+    if inside:
+        last = inside.match(lines, first + 1, stop).end()
+        is_closed = lines[last:last + 1] == lines[first]
+        last += is_closed
+    else:
         is_open = lines.rfind("{", max(begin, start - 300), start) > lines.rfind("}", max(begin, start - 300), start)
         whole = (_TWO_WORDS_IN_BRACKETS if is_open else _TWO_WORDS).match(lines, first, stop)
         last = whole.end() if whole else end
-    spans = [(first, min(last, stop))]
-    more = _NEXT_LINE.match(lines, last, stop) if key else None
-    while more and len(more.group(1)) > len(key.group(1)) and (ends or not _ENDS_SCALAR.match(lines, more.start(2))):
-        closing = ends.search(lines, more.start(2), more.end()) if ends else None
-        spans.append((more.start(2), closing.end() if closing else more.end()))
-        more = None if closing else _NEXT_LINE.match(lines, more.end(), stop)
-    is_too_long = not ends and end > text.line_end(first)  # the "'" of "value: it's" opens nothing
+    spans.append((first, min(last, stop)))
+    more = _NEXT_LINE.match(lines, last, stop) if key and not is_closed else None
+    while more and len(more.group(1)) > len(key.group(1)) and (inside or not _ENDS_SCALAR.match(lines, more.start(2))):
+        last = inside.match(lines, more.start(2), more.end()).end() if inside else more.end()
+        is_closed = bool(inside) and lines[last:last + 1] == lines[first]
+        spans.append((more.start(2), last + is_closed))
+        more = None if is_closed else _NEXT_LINE.match(lines, more.end(), stop)
+    # The "'" of "value: it's" opens nothing, and the "'''" of "value: '''a'' b'" is no longer quote of Python.
+    is_too_long = end > spans[-1][1] and (is_closed and lines[first] != '"' or not inside and end > text.line_end(first))
     return spans if spans[-1][1] > end or is_too_long else []
 
 
@@ -971,6 +977,8 @@ def _by_place(text):
                     if around and not whole and before[0] in _QUOTED and before.count(before[0]) == 1:
                         around, whole = before[0], True  # "curl -H 'Authorization: x y'"
                     end = _value_end(text, start, around, whole)
+                    if text[start:start + 1] in _INSIDE and re.search(r":\s+\Z", before):
+                        yield from ((first, text.part_end(first, last) if text.command else last, before, "nested") for first, last in _whole_scalar(text, start, end))
                     nested = _nested_end(text, moved + match.start(), start)
                     if nested > end:
                         yield start, text.part_end(start, nested) if text.command else nested, before, "nested"
