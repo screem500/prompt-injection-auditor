@@ -74,15 +74,19 @@ _KEY_LINES = re.compile(r"(?:(?:\s|\\[nr])*(?!/[a-z]+/)(?=[\w+/=-]*[0-9A-Z+/=])[
 # marked with (?#setting) an address, a file or a word like "none" stays. And
 # (?#name:) says that a name stands in front of the password, and which sign
 # ends it. The name can hold anything, so no pattern describes it.
-_NAME = (r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|secret|private|encryption|account|master|signing|shared|storage|subscription|session)[_-]?key|access[_-]?key(?:[_-]?id)?"
-         r"|credentials?|sshpass|mnemonic|seed_?phrase|authorization|cookie|bearer|jwt|session_?id)(?:_?(?:base|value|base64|b64|confirm(?:ation)?|\d{1,3}))?")
+#
+# The names of credentials. Headers, settings, options, JSON, XML and all other
+# data take them from here, so that a name that is hidden in one is hidden in all.
+_NAME = (r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|secret|private|encryption|account|master|signing|shared|storage|subscription|session|functions?)[_-]?key|access[_-]?key(?:[_-]?id)?"
+         r"|credentials?|sshpass|mnemonic|seed_?phrase|authorization|cookie|bearer|jwt|session[_-]?id)(?:_?(?:base|value|base64|b64|confirm(?:ation)?|\d{1,3}))?")
+_X_NAME = r"(?:http[_-])?x[_-](?=[\w-]{0,40}(?:key|token|secret|auth(?!or(?!i))|pass|session|cookie))(?!\w*_(?:file|path|dir|url)\b)[\w-]+"  # X-Auth-Data, X-Token-Id
+_LONG_NAME = r"(?:" + _X_NAME + r"|[\w.-]*" + _NAME + r")"  # also DB_PASSWORD and userToken
 _SHORT_NAME = r"(?:pass|pwd|pw|auth|pin|otp)"
-# The name of a field, of an element and of a parameter. So that a credential is hidden in every kind of data, all of them use the same list.
-_FIELD = r"(?:[\w.-]*(?:" + _NAME + r"|pass|pwd)|(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")"
+_FIELD = r"(?:" + _LONG_NAME + r"|[\w.-]*(?:pass|pwd)|(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")"
 _MEANS = r"(?:=>|:=|={1,3}|:)\s*"
 _OPTION = r"(?:" + _NAME + r"|auth[_-]?key|storepass|keypass|passin|passout)"
-_X_HEADER = r"x-(?=[\w-]*(?:key|token|secret|auth))[\w-]*"
-_HEADER = r"(?:(?:proxy-)?authorization|" + _X_HEADER + r"|api-?key|[\w-]*-token|(?:set-)?cookie)"
+_HEADER = r"(?:" + _X_NAME + r"|[\w-]+-" + _NAME + r"|authorization|api-?key|cookie|session-?id)"  # "Password: x" can be a question as well
+_COOKIE_FILE = r"--?[\w-]*cookie(?:=|\s+)[\"']?(?![^\s\"'=]+=)"  # --cookie cookies.txt, and not --cookie "sid=x"
 # Where a header and a name begin, also in printf "GET / HTTP/1.1\\r\\nCookie: a=b"
 _LINE, _BEGIN = r"(?:(?<![\"'\w-])|(?<=\\[nr]))", r"(?:(?<![\w.-])|(?<=\\[nr]))"
 _SCHEME = r"(?:(?:bearer|basic|token|digest|apikey|negotiate)(?:\s|\\ |%20)+)"
@@ -97,28 +101,27 @@ _ANYWHERE = [re.compile(pattern.replace("[\\\"']", "[\\\"'" + _APOSTROPHE + "]")
     r"(?#header)[\"']\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?(?=[^\s\"']|[\"'][^\s,;)\]}])",
     r"(?#header)" + _LINE + _HEADER + r"\s*:\s*(?:[\"'`]\s*)?" + _SCHEME,
     _LINE + r"(?:set-)?cookie\s*:\s*(\w[\w.-]*=(?:[^\n\"'\\]|\\(?![nr]))+)",
-    _LINE + r"(?<!//)(?:" + _X_HEADER + r"|private-token|job-token):[ \t]*",
+    _LINE + r"(?<!//)(?:" + _X_NAME + r"|(?:private|deploy|job)-token):(?!=)[ \t]*",
+    r"(?#header)\s(?:-H|--headers?)(?:=|\s*)[\"']?" + _FIELD + r"\s*:\s*" + _SCHEME + r"?(?=\S)",
     # --password x, --api-key=x, -AccessToken x, -pw x, /password:x
-    r"(?#setting)(?<![\w/-])-{1,2}(?!(?:no|ask|prompt|show|skip|generate|random|without|enable|disable|use|allow|print|get|create|list|with)-)"
+    r"(?#setting)(?<![\w/-])(?!" + _COOKIE_FILE + r")-{1,2}(?!(?:no|ask|prompt|show|skip|generate|random|without|enable|disable|use|allow|print|get|create|list|with)-)"
     r"(?:[\w-]*" + _OPTION + r"|(?:[\w-]*[-_])?(?:pass|pwd|pw|pin|otp))(?:[=:](?=\S)|(?<=2-bearer)\s+|\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z)))(?:pass:)?",
     r"(?#setting)(?<!\S)/(?:password|pass|pwd|rp|token)(?:[:=](?=\S)|\s+(?!/))",
     # DB_PASSWORD=x, accessToken = "x", {password: "x"}, :password => "x", pwd = "x"
-    r"(?#setting)(?<![\w.-])(?!publickeytoken)[\w.-]*" + _NAME + r"\\?[\"']?(?:(?:=>(?=[\s\"'])|:=|={1,3})(?=\S)|\s+(?:=>|:=|={1,3})\s*|=\s+(?=[\"']))",
+    r"(?#setting)(?<![\w.-])(?!publickeytoken|" + _COOKIE_FILE + r")" + _LONG_NAME + r"\\?[\"']?(?:(?:=>(?=[\s\"'])|:=|={1,3})(?=\S)|\s+(?:=>|:=|={1,3})\s*|=\s+(?=[\"']))",
     r"(?#setting)" + _BEGIN + r"(?:[\w.-]*[_.-])?" + _SHORT_NAME + r"[\"']?(?:=(?=\S)|\s*" + _MEANS + r"(?=[\"']))",
     # {"token": "x"}, {'token' => 'x'}, @{"token"="x"}, h["token"] = "x", http.Header{"Token": {"x"}}, and {"token": ["x", "y"]}
     r"(?#setting)[\"']" + _FIELD + r"\\?[\"']\s*(?:\]\s*)?" + _MEANS + r"(?:\{\s*(?=\\?[\"'][^\"']*[\"']\s*[,}]))?(?=\\?(?:[\"']|\d))",
     r"(?#setting)[\"']" + _FIELD + r"\\?[\"']\s*" + _MEANS + r"\[([^\[\]]+)\]",
-    # {"name": "TOKEN", "value": "x"}, <add key="Token" value="x"/>, ParameterKey=Token,ParameterValue=x
-    r"(?#setting)(?:\\?[\"'])?\b\w{0,20}(?:name|key|header|field)\\?[\"']?\s*[:=]\s*\\?[\"']?" + _FIELD + r"\\?[\"']?\s*(?:[,;]\s*)?\\?[\"']?\w{0,20}value\\?[\"']?\s*[:=]\s*(?=\S)",
     # <password>x</password>
     r"(?#setting)<(?:\w{1,20}:)?" + _FIELD + r"(?:\s[^<>]{0,200})?>(?:\s*<value>)?([^<>]+)</",
     # auth=("lina", "x"), HTTPBasicAuth("lina", "x")
     r"(?#setting)(?:\bauth\s*=\s*|(?:basic|digest|proxy)auth|networkcredential)\(\s*\\?[\"'][^\"']{0,200}[\"']\s*,\s*(?=\\?[\"'])",
     # api_token: x1, token: Bearer x1, and --from-literal=any=x
-    r"(?#setting)" + _BEGIN + r"(?<!//)(?:[\w.-]*" + _NAME + r"|(?!(?-i:PASS))(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")\s*:\s*" + _SCHEME + r"?(?:(?=[\"'])|(?=[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
+    r"(?#setting)" + _BEGIN + r"(?<!//)(?:" + _LONG_NAME + r"|(?!(?-i:PASS))(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")\s*:(?!=)\s*" + _SCHEME + r"?(?:(?=[\"'])|(?=[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
     r"(?#setting)--from-literal[=\s]+[\"']?[\w.-]+=",
     # setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
-    r"(?#setting)\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+[\w.-]*" + _NAME + r"\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
+    r"(?#setting)\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+" + _LONG_NAME + r"\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
     r"(?#setting)\(\s*\\?[\"']" + _FIELD + r"\\?[\"']\s*,\s*(?=\\?[\"'])",
     r"(?#setting)[?&](?:" + _FIELD + r"|[\w-]*signature|key|sig)=([^&\s\"'#]+)",
     r"\bSharedAccessSignature=([^;\s\"']+)",
@@ -132,10 +135,26 @@ _ANYWHERE = [re.compile(pattern.replace("[\\\"']", "[\\\"'" + _APOSTROPHE + "]")
     r"\bpassword[\"')\]]*\s+-[ci]?(?:eq|ne|like|match)\s+(?=[\"'])",  # $user.Password -eq "x"
     r"(?#setting)\bconvertto-securestring\s+(?:-string\s+)?(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
     r"(\"[^\"\n]*\"|'[^'\n]*')\s*\|\s*convertto-securestring\b",
-    r"(?:/v|-name)\s+[\"']?(?!disable|enable|allow|force|no)[\w.-]{0,60}" + _NAME + r"[\"']?\s[^|&\n]{0,80}?(?:/d|-value)\s+",
     # sudo -S rm y <<< x
     r"(?:--password-stdin|--with-token|--stdin|--passphrase-fd\s*=?0|\bsudo\s[^|;&<\n]{0,200}|\bchpasswd)\s*<<<\s*",
 )]
+# A record says in one field what it holds in another one. They stand in any order, with others between them:
+# {"value": "x", "type": "text", "name": "TOKEN"}, <add value="x" key="Token"/>, <string name="token">x</string>,
+# ParameterKey=Token,ParameterValue=x, --name TOKEN --value x, and "- name: TOKEN" with "value: x" in the next line.
+_LABEL = re.compile(r"[\w.:-]{0,40}?(?P<own>name|key|header|field|label|variable|parameter|property)|id", re.IGNORECASE)
+_CONTENT = re.compile(r"[\w.:-]{0,40}?values?|val|default|string|(?P<word>content|data|text|secret)", re.IGNORECASE)
+_KIND = re.compile(r"password|secret|secure_?string", re.IGNORECASE)  # "type": "password"
+_ANY_QUOTE = "\\\"'" + _APOSTROPHE
+_RECORD = re.compile(r"""
+    </(?P<closes>[\w.:-]*)[^<>]*> | <(?P<tag>[A-Za-z][\w.:-]{0,60})(?=[\s/>])(?=[^<>]*>) | (?P<table>(?<!\S)(?<![:=,]\s)\[\[?[A-Za-z][\w. "-]*\]\]?(?=\s|\Z)) | (?P<sign>[{}\[\]()]|/?>)
+    | (?P<item>(?<!\S)-[ \t]+(?=["']?[\w.-]+["']?:\s)) | (?P<next>[;|&]|(?<![\\`^])\n)
+    | (?:(?<![^\s"'QUOTE])(?:--?(?P<option>[A-Za-z][\w-]{0,40})|/(?P<switch>[vd]))(?:\s+|[=:])(?!--?[A-Za-z])
+        | (?:(?P<quote>\\?["'QUOTE])(?P<quoted>[A-Za-z][\w.-]{0,60})(?P=quote)|(?<![\w.$@/-])(?P<field>[A-Za-z][\w.-]{0,60}))\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*))
+      (?P<value>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
+    | (?P<text>TEXT)""".replace("TEXT", r"""\\"(?:[^"\\\n]|\\\\\\"|\\[^"\n])*\\"|"(?:[^"\\\n]|\\.)*"|(?<![^\W_])'[^'\n]*'|QUOTE[^\nQUOTE]*QUOTE""").replace("QUOTE", _APOSTROPHE), re.VERBOSE)
+_BARE_VALUE, _FIELD_BEHIND = re.compile(r".[^\s,}\])]*"), re.compile(r"[,&][\w.%\[\]-]{1,80}=")
+_CREDENTIAL = re.compile(r"(?:[\w.:/\\$-]*[/\\:$])?(?!disable|enable|allow|force|require|use(?!r)|no[_-]?(?:pass|token|auth))" + _FIELD + r"\Z", re.IGNORECASE)
+_IN_FIELD = re.compile(r"([A-Za-z][\w.-]{0,60})\\?[\"'" + _APOSTROPHE + r"]?\s*(?:=>|:=|={1,3}|:)\s*\Z")
 # Options that mean a password in one program and something else in others.
 _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"']|\Z)", re.IGNORECASE),
                 re.compile(re.sub(r"^((?:\(\?[i#][^)]*\))?\\s)(?![+*{]|\[\\?[\"']|\(\")", r"""\1["']?""", option))) for program, option in (  # also mysql "-psecret"
@@ -174,7 +193,7 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"heroku\s+config:set", r"(?#setting)\s[\w.-]+="),
 )]
 # set DB_PASSWORD=x y in cmd, where a space does not end the value
-_SET = re.compile(r"(?#setting)(?:\A|[&|(\n])[ \t]{0,20}set[ \t]+[\"']?[\w.-]*(?:" + _NAME + "|" + _SHORT_NAME + r")=([^&|\n\"]+)", re.IGNORECASE)
+_SET = re.compile(r"(?#setting)(?:\A|[&|(\n])[ \t]{0,20}set[ \t]+[\"']?(?:" + _LONG_NAME + r"|[\w.-]*" + _SHORT_NAME + r")=([^&|\n\"]+)", re.IGNORECASE)
 # echo root:password | chpasswd, which stands in another command than the program
 _FOR_CHPASSWD = re.compile(r"(?:[\"']|(?<![\w/.:-]))(?!(?:https?|ftps?)://)[a-z_][\w.-]{0,31}:")
 # corp/admin:password@host as an argument of its own, which some programs take
@@ -199,6 +218,7 @@ _WORD = re.compile(r"(?:true|false|null|none|yes|no|include|omit|same-origin|bea
                    r"|new-object|convertto-securestring|read-host|import-clixml|invoke-(?:restmethod|webrequest)"
                    r"|get-(?:credential|content|secret|random|item\w*|azkeyvaultsecret))\s*\Z", re.IGNORECASE)
 _NAMES_PASSWORD = re.compile(r"pass(?!ive|age|port)|pwd|bearer|authorization|cookie|jwt|session|mnemonic|seed|securestring|(?<![a-z])(?:pw|rp|pin|otp)(?![a-z])|\A[?&]", re.IGNORECASE)
+_NAMES_HEADER = re.compile(r"authorization|cookie|jwt|bearer|session|\bx[_-]", re.IGNORECASE)  # what stands there never begins with "@"
 _NAMES_FILE = re.compile(r"(?:private|encryption)[_-]?key|credential", re.IGNORECASE)
 _DEFAULT = re.compile(r"\$\{\w+:?[-=]\w")  # ${TOKEN:-this is a value}
 _SOURCE = re.compile(r"(?:id|type|src|source|env|file|fd)[=:]|stdin\b", re.IGNORECASE)  # --secret id=x, -passin file:x
@@ -206,9 +226,11 @@ _SOURCE = re.compile(r"(?:id|type|src|source|env|file|fd)[=:]|stdin\b", re.IGNOR
 _RUNS = re.compile(r"\$\(|`[a-z~./][^`]*(?:`|\Z)", re.IGNORECASE)
 _ADDRESS = re.compile(r"[a-z][a-z0-9+.-]{1,30}://[^\s/?#\"'`<>]+", re.IGNORECASE)
 _FILE = re.compile(r"(?:(?:~|\.{1,2}|[A-Za-z]:|/[\w.-]+)[\\/]|[\\/~]\Z)[\w .\\/~*?{}$-]*\Z")
+_OPTION_BEGINS = re.compile(r"\s*(?:--?|/)[A-Za-z]")
 _OPTION_ALONE = re.compile(r"--?[A-Za-z][A-Za-z-]*\Z")
 _FILE_NAME = re.compile(r"[\w./-]+\.(?:pem|key|json|ya?ml|txt|p12|pfx|env)\Z")
-_UPLOAD = re.compile(r"\s(?:-[a-zA-Z]{0,8}F|--form)(?:=|\s*)[\"']?[^\s\"'=]*=[\"']?\Z")  # curl -F token=@FILE. For -d it is only a sign.
+# curl -F token=@FILE, and http x.example token=@FILE. For "curl -d" it is only a sign.
+_UPLOAD = re.compile(r"(?:\s(?:-[a-zA-Z]{0,8}F|--form)(?:=|\s*)(?:[\"'][^\"'=\n]*|[^\s\"'=]*)|(?:\A|[\s/|;&(])(?:https?|xh)\s[^|;&\n]*[\s\"'][^\s\"'=:]*:?)=[\"']?\Z")
 _PATH = re.compile(r"[\w .~*-]*(?:[\\/][\w .~*{}$-]*)+\Z")  # any other one, but a password can hold a "/" as well
 _AWS_SECRET = re.compile(r"(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9/+]{40}\Z")
 _HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,24}(?::\d+)?(?:/\S*)?\Z", re.IGNORECASE)
@@ -222,6 +244,7 @@ _BARE_HOST = re.compile(r"(?<![\w.@:/-])((?:[\w-]+\.)+[a-z]{2,24})(?=([:/])|[\s\
 _NO_HOST = re.compile(r"(?-i:eyJ)[\w-]{8,}\.|.*\.(?:txt|log|csv|json|ya?ml|xml|html?|md|pdf|conf|cfg|ini|env|pem|key|crt|cer|p12|pfx|kdbx|gpg|enc|sql|db|bak|old|tmp|out"
                       r"|zip|tar|t?gz|tgz|xz|7z|rar|sh|py|js|rb|pl|exe|dll|ps1|bat|cmd|png|jpe?g)\Z", re.IGNORECASE)
 
+_ESCAPED_SIGN = re.compile(r"\\u00(2[def]|3[0-9]|4[1-9a-f]|5[0-9af]|6[1-9a-f]|7[0-9a])", re.IGNORECASE)  # letters, digits, "-", "." and "_"
 _TERMINAL_SEQUENCE = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _ENCODED = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}")
 
@@ -270,6 +293,10 @@ _TOKENS = {
 _MARKS = re.compile("[\"'\\\\^`]")
 _FOR_CMD = re.compile(r"""\\\^"|\^[&|<>()^]""")  # curl -u lina:a^&b, in a document
 _IS_ADDRESS, _IS_DATA = re.compile(r"[a-z][a-z0-9+.-]{1,30}://", re.IGNORECASE), re.compile(r"(?:\s-[a-zA-Z]{0,8}d|--data(?:-\w+)*)(?:=|\s*)\Z")
+# -d 'password=x&file=y', where "&y=" begins another field, and "&y" can belong to the password
+_IS_FORM, _NEXT_FIELD = re.compile(r"(?:\s-[a-zA-Z]{0,8}d|--data(?:-\w+)*|--(?:post|body)-data|\s-body)(?:=|\s*)\Z", re.IGNORECASE), re.compile(r"&[\w.%\[\]-]{1,80}=")
+_BEHIND_QUOTE = re.compile(r"(?::[\w.+-]*)?[,}\]]+|/>")  # what JSON and XML can have behind a quote
+_QUOTES_OF_A_PROGRAM, _JSON_BEGINS = re.compile(r'\\(?:\\|\^?")|(")'), re.compile(r'\s*"[\[{]')
 _RESOLVED = "\ue000"  # a "$" that an outer shell replaces, whatever quotes stand around it inside
 _LITERAL = str.maketrans("'$`", "\ue001\uff04\uff40")  # signs that mean nothing where they stand, in a plain reading
 
@@ -309,10 +336,10 @@ def taken_apart(word, shell):
 
 
 def _is_loose(word, shell):
-    """Whether the quotes belong to the text and not to a shell: {"a":"b","c":"d"}."""
+    """Whether the quotes belong to the text and not to a shell: {"a":"b","c": 1}, <a b="c"/>."""
     before = "bare"
     for piece in _PARTS[shell].finditer(word):
-        if piece.lastgroup == "bare" and before not in ("bare", "one") and re.fullmatch(r"[,}\]]+", piece.group(0)):
+        if piece.lastgroup == "bare" and before not in ("bare", "one") and (_BEHIND_QUOTE.fullmatch(piece.group(0)) or piece.end() == len(word) and re.fullmatch(r":[\[{]*", piece.group(0))):
             return True
         before = piece.lastgroup
     return False
@@ -396,6 +423,7 @@ class _Text(str):
 
 _IN_QUOTES = {"'": re.compile(r'"(?:[^"\\\n]|\\.)*"?'), '"': re.compile(r"""\\"(?:[^"\\\n]|\\[^"\n])*(?:\\")?|'[^'\n]*'?""")}
 _QUOTED = {'"': re.compile(r'"(?:[^"\\\n]|\\.)*"?'), "'": re.compile(r"'[^'\n]*'?"), _APOSTROPHE: re.compile(f"{_APOSTROPHE}[^{_APOSTROPHE}\n]*{_APOSTROPHE}?")}
+_ESCAPED_END = re.compile(r'(?<!\\)(?:\\{4})*\\"')  # of {\"password\":\"a\\\"b\"}, where \\\" is a quote in the password
 _DOLLAR_QUOTED = re.compile(r"'(?:[^'\\\n]|\\.)*'?")
 
 
@@ -409,8 +437,8 @@ def _value_end(text, start, around, whole):
     plain = around == "'" and text[max(text.quote(start) - 1, 0)] != "$"  # there a backslash is only a backslash
     stop = min(text.place(start)[1], text.inner_end(start))
     if text[start:start + 1] == "\\" and text[start + 1:start + 2] in _QUOTED:  # {\"password\":\"x\"}
-        end = text.find(text[start:start + 2], start + 2, stop)
-        return stop if end < 0 else end
+        end = (_ESCAPED_END if text[start + 1] == '"' else re.compile(r"\\'")).search(text, start + 2, stop)
+        return end.end() - 2 if end else stop
     place, limit = start, text.find(around, start, stop) if around else stop
     limit = stop if limit < 0 else limit
     while place < stop:
@@ -427,7 +455,7 @@ def _value_end(text, start, around, whole):
                 place += 1
                 continue
             place, first = min(place + len(piece), max(limit, place + 1)), place == start
-            if first and text[place:place + 1] in tuple(",}])"):  # ["x", "y"], not "x"y
+            if first and (text[place:place + 1] in tuple(",}])>") or text.startswith("/>", place)):  # ["x", "y"] and <a b="x"/>, not "x"y
                 break
         else:
             place += 1
@@ -490,6 +518,135 @@ def _addresses(text):
                 yield match.end(), at
 
 
+class _Record:
+    """What stands in one pair of brackets, in one element of XML, or in no bracket at all."""
+
+    def __init__(self, sign, first, name="", is_list=False, text=0):
+        self.sign, self.first, self.name, self.is_list, self.text = sign, first, name, is_list, text  # first: how many values stand before it
+        self.fields, self.strings, self.has_name, self.is_command, self.is_joined, self.is_parent = [], [], False, False, False, False
+
+
+def _credential(text):
+    """The name that a field or a text holds, when it is the name of a credential."""
+    name = re.sub(r"\s+", "_", text.strip(_ANY_QUOTE).strip()) if len(text) < 200 else ""
+    return name if _CREDENTIAL.match(name) else ""
+
+
+def _records(text, place=0, stop=None, depth=3):
+    """(start, end or 0, the name) for the values of every record that names a credential, see _RECORD."""
+    stop = len(text) if stop is None else stop
+    found, values, records = [], [], [_Record("", 0)]
+    last_tags = {match.group(1).lower(): match.start() for match in re.finditer(r"</([\w.:-]+)", text[place:stop])} if text.find("</", place, stop) >= 0 else {}
+    begins = place
+
+    def close():
+        record = records.pop()
+        if record.name:
+            found.extend((start, end, record.name) for start, end in values[record.first:])
+        if record.name or record.has_name:  # without a name of its own, what it holds belongs to the record around it
+            del values[record.first:]
+
+    def close_to(sign):
+        if any(record.sign == sign for record in records[-50:]):
+            while records[-1].sign != sign:
+                close()
+            return records[-1]
+
+    def next_one():
+        """Another record begins, with no bracket between them."""
+        sign, start = records[-1].sign, records[-1].text
+        close()
+        records.append(_Record(sign, len(values), text=start))
+
+    def put(field, start, end, has_end=False):
+        """A field of the last record: its name, or what it holds."""
+        label, content = _LABEL.fullmatch(field), _CONTENT.fullmatch(field)
+        if not label and not content and field.lower() != "type":
+            return False
+        if records[-1].sign[:1] in ("", "<") and field.lower() in records[-1].fields[:None if label else 1]:
+            next_one()
+        record = records[-1]
+        record.fields.append(field.lower())
+        value, bare = text[start:end], text[start:end].strip(_ANY_QUOTE)
+        if label:
+            record.name, record.has_name = record.name or _credential(value), record.has_name or bool(label.group("own"))
+        elif not content:
+            record.name = record.name or ("password" if _KIND.fullmatch(bare) else "")
+        elif value not in ("0", "1") and re.search(r"\w", value) and not (content.group("word") and re.search(r"\s", _SCHEME_FIRST.sub("", bare, 1))):
+            scheme = _SCHEME_FIRST.match(text, start) if bare == value and not has_end else None  # value: Bearer x
+            values.append((scheme.end() if scheme else start, end if has_end else 0))
+        return True
+
+    while True:
+        token = _RECORD.search(text, place, stop)
+        if not token:
+            break
+        place, kind, record = token.end(), token.lastgroup, records[-1]
+        if kind == "tag":
+            record.is_parent = True
+            records.append(_Record("<" + token.group(kind).lower(), len(values)))
+        elif kind == "closes":
+            tag = token.group(kind).lower()
+            element = close_to("<" + tag)
+            if element:
+                inside = text[element.text:token.start()] if element.text and not element.is_parent else ""
+                start, end = token.start() - len(inside.lstrip()), element.text + len(inside.rstrip())
+                if text.startswith("<![CDATA[", start):
+                    start, end = start + 9, end - 3
+                is_text = start < end
+                if is_text and element.name:
+                    values.append((start, end))  # <string name="token">x</string>
+                close()
+                if is_text:
+                    put(tag, start, end, True)
+        elif kind == "sign":
+            sign = token.group(kind)
+            if sign in "{[(":
+                before = _IN_FIELD.search(text, max(token.start() - 80, begins), token.start())
+                field = before.group(1) if before else ""
+                records.append(_Record(sign, len(values), _credential(field), bool(_CONTENT.fullmatch(field))))
+            elif sign in "}])":
+                closed = close_to({"}": "{", "]": "[", ")": "("}[sign])
+                if closed:
+                    if closed.sign == "[" and len(closed.strings) == 2 and (len(records) > 1 and records[-2].sign == "[" or re.search("-|authorization|cookie", closed.strings[0][1], re.IGNORECASE)):
+                        name = _credential(closed.strings[0][1])  # ["Authorization", "x"]
+                        found.extend([(closed.strings[1][0], 0, name)] if name else [])
+                    close()
+            elif record.sign[:1] == "<" and not record.text:
+                record.text = place
+                if sign == "/>" or last_tags.get(record.sign[1:], -1) + begins < place:
+                    close()
+        elif kind == "item" or kind == "table" and not record.sign or kind == "next" and record.is_command:
+            next_one()
+        elif kind in ("value", "text"):
+            start, end = token.span(kind)
+            option = token.group("option") or {"v": "name", "d": "value"}.get(token.group("switch"), "")
+            field = option or token.group("quoted") or token.group("field")
+            is_quoted = text[start] in _ANY_QUOTE
+            if field:
+                has_end = not is_quoted and record.sign in tuple("{[(")
+                if has_end:  # {name: TOKEN, value: x}
+                    place = end = _BARE_VALUE.match(text, start).end()
+                elif not is_quoted:  # value=x&name=TOKEN, Value=x,Key=TOKEN
+                    has_end = bool(_FIELD_BEHIND.match(text, end))
+                before = text[token.start() - 1:token.start()]
+                if record.is_joined and before.isspace() and not record.sign:  # Key=a,Value=b Value=x,Key=TOKEN
+                    next_one()
+                is_field = put(field, start, end, has_end)
+                records[-1].is_command |= is_field and bool(option)
+                records[-1].is_joined |= is_field and before == ","
+                place = place if is_field else start
+            else:
+                record.strings.append((start, text[start:end]))
+                if record.is_list:  # "values": ["x", "y"]
+                    values.append((start, 0))
+            if is_quoted and place == end and depth and end - start > 8 and not (field and _LABEL.fullmatch(field)):
+                found += _records(text, start + 1, end - 1, depth - 1)  # a text can hold a record as well
+    while records:
+        close()
+    return found
+
+
 def _cuts(text):
     """The patterns that find the commands of a line. In cmd, ";" and "'" are ordinary characters, but some type a line for sh there."""
     return (_COMMAND, _COMMAND_IN_CMD) if text.command == "cmd" and not text.is_plain else (_COMMAND,)
@@ -537,6 +694,9 @@ def _by_place(text):
     """(start, end, the text that gave it away, the mark of the pattern) for everything where a password is expected."""
     for start, end in (*_accounts(text), *_addresses(text), *(span for pattern in _cuts(text) for span in _spoken(text, pattern))):
         yield start, text.word_end(start, end) if text.command else end, "", ""
+    for start, stop, name in _records(text):
+        end = stop or _value_end(text, start, text[text.quote(start)] if text.quote(start) >= 0 else "", False)
+        yield start, (text.part_end if stop else text.word_end)(start, end) if text.command else end, name, "setting"
     for pattern, parts in _searches(text):
         hidden, mark = 0, pattern.pattern.partition("(?#")[2].partition(")")[0]
         for moved, part in parts:
@@ -562,6 +722,8 @@ def _by_place(text):
                     if around and not whole and before[0] in _QUOTED and before.count(before[0]) == 1:
                         around, whole = before[0], True  # "curl -H 'Authorization: x y'"
                     end = _value_end(text, start, around, whole)
+                    field = _NEXT_FIELD.search(text, start, end) if whole and before[-1] == "=" and _IS_FORM.search(text[max(begin - 30, 0):begin]) else None
+                    end = field.start() if field else end
                     if not around and text.is_in_word(end) and text[end:end + 1] in tuple(" \t;|&<>()"):  # the shell has other quotes
                         end = len(text)
                 if text.command:
@@ -628,7 +790,7 @@ def _values(text, depth=2):
             start += scheme.end()
             value = text[start:end]
         bare = value.rstrip("`,.")  # `--password <password>`, in a document
-        if _is_reference(text, start, end) or mark == "header" and _SCHEME_ALONE.match(value):
+        if _is_reference(text, start, end) or mark == "header" and _SCHEME_ALONE.match(value) or _is_upload(text, start, value, before):
             continue
         if mark == "setting":
             if _WORD.match(value) or _WORD.match(bare) or _SOURCE.match(value):
@@ -659,6 +821,13 @@ def _is_reference(text, start, end):
     closing = {"<": ">", "{": "}}", "$": "}}"}.get(sign, "")
     # The value of "Bearer <your token>" ends at the space. A word that the reader found is whole.
     return closing in value or text[end:end + 1].isspace() and closing in text[end:end + 80] and not (text.place(start)[3] and re.search(r"\w", value))
+
+
+def _is_upload(text, start, value, before):
+    """Whether a program sends this file: curl -F token=@guide.pdf. A password can begin with "@" as well, so what looks like one stays hidden."""
+    if value[:1] not in ("@", "<") or not _UPLOAD.search(text[max(start - 200, 0):start]):
+        return False
+    return bool(_NAMES_HEADER.search(before)) or not any(map(is_like_a_password, re.split("[^A-Za-z0-9]+", value)))
 
 
 def _is_file(value, before):
@@ -711,7 +880,7 @@ def _hosts(text, *patterns):
                 place = end
 
 
-_SECRET_NAME = re.compile(rf"(?:{_NAME}|(?:\A|[_.-]){_SHORT_NAME})\Z", re.IGNORECASE)
+_SECRET_NAME = re.compile(rf"(?:\A{_X_NAME}|{_NAME}|(?:\A|[_.-]){_SHORT_NAME})\Z", re.IGNORECASE)
 
 
 def credential_values(command, shell=""):
@@ -721,15 +890,14 @@ def credential_values(command, shell=""):
 
 
 def doubtful_values(command, shell=""):
-    """What is hidden, but can be something else than a password: the file of "curl -F token=@FILE", or a part of a command behind "X_TOKEN="."""
+    """What is hidden, but can be something else than a password: a part of a command behind "X_TOKEN="."""
     values = set()
     for text, _ in _texts(command, shell or True):
         found = list(_values(text))
         certain = {start for start, _, is_certain in found if is_certain}
         for start, end, _ in found:
             value = text[start:end]
-            is_file = value[:1] in tuple("@<") and _UPLOAD.search(text[max(start - 200, 0):start])
-            if is_file or start not in certain and (re.search(r"\s", value) or any(map(_needed, (value, *re.split(r"[=:,;@<>&|]+", value))))):
+            if start not in certain and (re.search(r"\s", value) or any(map(_needed, (value, *re.split(r"[=:,;@<>&|]+", value))))):
                 values.add(value)
     return {value for value in values if not any(map(is_like_a_password, re.split("[^A-Za-z0-9]+", value)))}
 
@@ -804,7 +972,7 @@ def _plain_reading(text, places, command):
             word, where, dead, head = taken_apart(text[first:stop], shell)
             if shell == "cmd" and not word.isidentifier():
                 head, dead = max(head, 0), range(len(word))
-            if head < 0 or not is_word and _is_loose(text[first:stop], shell):
+            if head < 0 or not is_word and _is_loose(text[first:stop + text.startswith(">", stop)], shell):
                 continue
             if not re.search(r"(?:[=:]|\A-[A-Za-z]{1,9})\Z", word[:head]) or word[head:head + 2] == "//":  # --password='x y', -p'x y', and '--password=x y'
                 head = 0
@@ -849,6 +1017,27 @@ def _places(line):
             size += len(word)
 
 
+def _arguments(text, places, scripts):
+    """The words of cmd as the program reads them. In curl -d "{\\"a\\": \\"b c\\"}" a quote ends for cmd at every \\", and for curl at the last sign.
+
+    Outside of JSON an option stays a word of its own, because a finding is about what cmd reads: curl -H "X-Token: a\\" -T FILE ADDRESS ".
+    """
+    found, shells, first, is_data = [], [], -1, False
+    for place, shell in zip(places, scripts):
+        begin, end, last, is_word = place
+        if first >= 0 and not (is_word and last == found[first][2] and (is_data or not _OPTION_BEGINS.match(text, begin))):
+            first = -1
+        found.append(place)
+        shells.append(shell)
+        if is_word and sum(map(bool, _QUOTES_OF_A_PROGRAM.findall(text, begin, end))) % 2:
+            if first >= 0:  # the quote that began there ends here
+                found[first:], shells[first:] = [(found[first][0], end, last, True)], [""]
+                first = -1
+            else:
+                first, is_data = len(found) - 1, bool(_JSON_BEGINS.match(text, begin))
+    return found, shells
+
+
 def _levels(text, positions, places, scripts, command, depth=2):
     """The readings of a text, and of the scripts that stand in its words. ``scripts`` names the shell of each place that is one."""
     yield _Text(text, command, places), positions
@@ -875,6 +1064,16 @@ def _levels(text, positions, places, scripts, command, depth=2):
         yield from _levels("".join(parts), [positions[place] for place in index], cut, [""] * len(cut), shell, depth - 1)
 
 
+def _without_escapes(text, positions):
+    """The same reading with "a" for the "\\u0061" of JSON."""
+    parts, places, last = [], [], 0
+    for sign in _ESCAPED_SIGN.finditer(text):
+        parts += [text[last:sign.start()], chr(int(sign.group(1), 16))]
+        places += positions[last:sign.start() + 1]
+        last = sign.end()
+    return "".join(parts) + text[last:], places + list(positions[last:])
+
+
 def _texts(line, command):
     """The readings of a line that can be cut into parts and words, and the positions of their characters.
 
@@ -883,7 +1082,10 @@ def _texts(line, command):
     """
     places = list(_places(line))
     scripts = [getattr(part, "shell", "") for part in ([line] if isinstance(line, str) else line) for _ in ([part] if isinstance(part, str) else part)]
-    for text, positions in readings(_joined(line)):
+    if command == "cmd":
+        places, scripts = _arguments(_joined(line), places, scripts)
+    found = readings(_joined(line))
+    for text, positions in found + [_without_escapes(*reading) for reading in found if _ESCAPED_SIGN.search(reading[0])]:
         cut = [(*(bisect.bisect_left(positions, place) for place in (begin, end, last)), is_word) for begin, end, last, is_word in places]
         yield from _levels(text, positions, cut, scripts, command)
 
@@ -899,10 +1101,12 @@ def credential_spans(line, known=(), command=True, visible=(), placed=()):  # co
     one part or word into the next. Pass the whole line and cut it afterwards:
     a part of a value is not recognized.
     """
-    hidden = bytearray(len(_joined(line)))
+    whole = _joined(line)
+    hidden = bytearray(len(whole))
     for text, positions in _texts(line, command):
         for match in re.finditer(b"\1+", _hidden(text, known, visible, placed)):
             start, end = positions[match.start()], positions[match.end() - 1] + 1
+            end += 5 * bool(_ESCAPED_SIGN.match(whole, end - 1))
             hidden[start:end] = b"\1" * (end - start)
     return [match.span() for match in re.finditer(b"\1+", hidden)]
 
@@ -927,7 +1131,7 @@ def hidden_words(line, known=(), visible=(), placed=(), shell=""):
     A value can begin in quotes and end outside of them. Then the quote stays, so that a shell reads the rest as before.
     """
     spans, words, number, places = credential_spans(line, known, shell or True, visible, placed), [], 0, list(_places(line))
-    text = _Text(_joined(line), True, places)
+    text = _Text(_joined(line), True, _arguments(_joined(line), places, places)[0] if shell == "cmd" else places)
 
     def cover(start, stop):
         if isinstance(line, str) or not re.search('"' if shell == "cmd" else "[\"']", text[start:stop]):

@@ -10,12 +10,12 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 1019 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 1029 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
-### Corrections of 2026-12-30 to 2027-01-01
+### Corrections of 2026-12-30 to 2027-01-02
 
-Nine outside reviews of this unreleased version found these mistakes. Each one was
+Ten outside reviews of this unreleased version found these mistakes. Each one was
 reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
 batch always stayed approved, and some warnings of `check_output_channels` repeat
 the whole address.
@@ -47,15 +47,18 @@ the whole address.
   PowerShell, also inside of `bash -c`. The name of a credential gives its value away in
   every kind of data. `{"Authorization": "Bearer x"}` was shown, because only the header
   was known. Now one list of names is used for headers, settings, JSON, XML, and the
-  dictionaries of Python and PowerShell. A password that nothing in the text gives away
-  cannot be recognized. No finding changes.
+  dictionaries of Python and PowerShell. A record can have the name in one field and the
+  value in another one. It is read as a whole, so the order of the fields and what stands
+  between them do not matter: `{"value": "x", "type": "text", "name": "Authorization"}`.
+  A password that nothing in the text gives away cannot be recognized. No finding changes.
 - Hiding cannot keep a danger out of a report. Addresses, files, options and `$(...)`
   stay readable, also behind a name such as `TOKEN`. What is hidden ends where the
   shell ends the word: a quote inside a password used to cover the rest of the
   command. A value that is hidden only because it is repeated comes back when nobody
   could see the reason for the finding without it. Only the value that is needed comes
-  back, and a password next to it stays hidden. The file in `curl -F token=@/etc/shadow`
-  was hidden, and comes back in the same way now.
+  back, and a password next to it stays hidden. A file that a program sends stays readable
+  behind any name, also when there are several: `curl -F token=@a.txt -F token=@b.pdf`.
+  Only one that looks like a password stays hidden behind the name of one.
 - A long command keeps its addresses, programs and files when a report shortens it. It
   used to end after 200 characters, so the place where the data goes could be missing.
   The part that a finding is about stays as well, also from the middle of a command with
