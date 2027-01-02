@@ -854,6 +854,10 @@ _ANY_NAME = re.compile("pass|pwd|pw|token|secret|key|sig|credential|mnemonic|see
 _ASKS_FOR_A_NAME = frozenset(pattern for pattern in (*_ANYWHERE, _SET) if _NAME in pattern.pattern or _SHORT_NAME in pattern.pattern)
 
 
+# Where any of these programs stands. One pass finds the places, and only there each program is tried.
+_ANY_PROGRAM = re.compile(r"(?:\A|[\s/\\(\"'`])(?=" + "|".join(program.pattern.partition(r"(\"'`])")[2] for program, _ in _BY_PROGRAM) + ")", re.IGNORECASE)
+
+
 def _searches(text):
     """(pattern, [(where the part begins, part of the text)]) for the places that hold a password."""
     has_name = bool(_ANY_NAME.search(text))
@@ -863,8 +867,9 @@ def _searches(text):
     if "chpasswd" in text:
         yield _FOR_CHPASSWD, [(0, text)]
     cuts = [[(match.start(), match.group(0)) for match in pattern.finditer(text)] for pattern in _cuts(text)]
+    places = [match.start() for match in _ANY_PROGRAM.finditer(text)]
     for program, option in _BY_PROGRAM:
-        for parts in cuts if program.search(text) else ():
+        for parts in cuts if any(program.match(text, place) for place in places) else ():
             named = [(start, command, program.search(command)) for start, command in parts]
             yield option, [(start + name.start(), command[name.start():]) for start, command, name in named if name]
 
