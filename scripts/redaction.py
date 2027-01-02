@@ -28,9 +28,9 @@ import functools
 import re
 
 if __package__:
-    from .normalization import visible_text
+    from .normalization import LINE_BREAK, visible_text
 else:
-    from normalization import visible_text
+    from normalization import LINE_BREAK, visible_text
 
 # What PI-SECRET reports. pi_scan judges each match, this module hides all of them.
 SECRET_PATTERNS = [
@@ -86,7 +86,7 @@ _FIELD = r"(?:" + _LONG_NAME + r"|[\w.-]*(?:pass|pwd)|(?:[\w.-]*[_.-])?" + _SHOR
 _MEANS = r"(?:=>|:=|={1,3}|:)\s*"
 _OPTION = r"(?:" + _NAME + r"|auth[_-]?key|storepass|keypass|passin|passout)"
 _HEADER = r"(?:" + _X_NAME + r"|[\w-]+-" + _NAME + r"|authorization|api-?key|cookie|session-?id)"  # "Password: x" can be a question as well
-_LEVEL = r"(?![ \t]*\n|[ \t]{2,}[\"']?[\w.-]{1,60}[\"']?:\s)"  # behind "token:" in YAML, with "value: x" in the next line
+_LEVEL = r"(?![ \t]*[\n\u2029]|[ \t]{2,}[\"']?[\w.-]{1,60}[\"']?:\s)"  # behind "token:" in YAML, with "value: x" in the next line
 _NO_LIST = r"(?![\[{(]\s*[\"'][^\"'\n]*[\"']\s*[,\])}=:])"  # ["x", "y"], where the record reader finds every text
 _COOKIE_FILE = r"--?[\w-]*cookie(?:=|\s+)[\"']?(?![^\s\"'=]+=)"  # --cookie cookies.txt, and not --cookie "sid=x"
 # Where a header and a name begin, also in printf "GET / HTTP/1.1\\r\\nCookie: a=b"
@@ -128,16 +128,16 @@ _ANYWHERE = [re.compile(pattern.replace("[\\\"']", "[\\\"'" + _APOSTROPHE + "]")
     r"(?#setting)(?:\b(?:set|with)_?" + _LONG_NAME + r"|\.(?:password|passwd|passphrase)|(?<![\w.-])" + _LONG_NAME + r"\.equals\w*)\(\s*(?=\\?[\"'][^\"']*[\"']\s*\))",
     r"(?#name:)\b(?:curlopt_)?(?:proxy)?userpwd\s*,\s*(?=[\"'])",
     # a list of YAML: "- --token" with "- x" in the next line
-    r"(?#setting)(?<!\S)-[ \t]+[\"']?-{1,2}(?:[\w-]*" + _OPTION + r"|(?:[\w-]*-)?(?:pass|pwd|pw|pin|otp))[\"']?(?:[ \t]*\n[ \t]*|[ \t]+)-[ \t]+(?![\"']?--?[a-z][a-z-]*(?:[\s=:\"']|\Z))" + _SCHEME + r"?(?=\S)",
+    r"(?#setting)(?<!\S)-[ \t]+[\"']?-{1,2}(?:[\w-]*" + _OPTION + r"|(?:[\w-]*-)?(?:pass|pwd|pw|pin|otp))[\"']?(?:[ \t]*[\n\u2029][ \t]*|[ \t]+)-[ \t]+(?![\"']?--?[a-z][a-z-]*(?:[\s=:\"']|\Z))" + _SCHEME + r"?(?=\S)",
     r"(?#setting)[?&](?:" + _FIELD + r"|[\w-]*signature|key|sig)=([^&\s\"'#]+)",
     r"\bSharedAccessSignature=([^;\s\"']+)",
     # a field of a form as the browser sends it, with the value behind an empty line
-    r"(?#setting)\bform-data;\s*name=\\?[\"']?" + _FIELD + r"\\?[\"']?(?:(?:\s|\\r\\n|\\n){1,4}content-[\w-]+:[^\n\\]{1,80}?)?(?:\r?\n|\\r\\n|\\n|[ \t]){2,8}" + _SCHEME + r"?(?=\S)",
+    r"(?#setting)\bform-data;\s*name=\\?[\"']?" + _FIELD + r"\\?[\"']?(?:(?:\s|\\r\\n|\\n){1,4}content-[\w-]+:[^\n\\]{1,80}?)?(?:\r?[\n\u2029]|\\r\\n|\\n|[ \t]){2,8}" + _SCHEME + r"?(?=\S)",
     # lines of configuration: proxy_set_header Authorization x, RequestHeader set Authorization "x", ENV DB_PASSWORD x, machine x login y password z
     r"(?#setting)\b(?:\w+_set_header|(?:set|add|append|replace)[-_]header|header\s+(?:always\s+)?(?:set|add|append|merge)|requestheader\s+(?:set|add|append|merge))\s+[\"']?" + _FIELD + r"[\"']?\s+(?=\S)",
     r"(?#setting)\b(?-i:ENV)[ \t]+" + _LONG_NAME + r"[ \t]+(?![=:])",
     r"\bmachine\s+\S+\s+login\s+\S+\s+password\s+",
-    r"(?:\A|(?<=[\"'\n]))(?:requirepass|masterauth)[ \t]+(?=\S+[ \t]*(?:[\"'\n]|\Z))",
+    r"(?:\A|(?<=[\"'\n\u2029]))(?:requirepass|masterauth)[ \t]+(?=\S+[ \t]*(?:[\"'\n\u2029]|\Z))",
     # addresses that are a secret themselves
     r"hooks\.slack\.com/(?:services|workflows|triggers)/([^\s\"'`]+)",
     r"discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/([\w-]+)",
@@ -164,19 +164,26 @@ _ANY_QUOTE = "\\\"'" + _APOSTROPHE
 _RECORD = re.compile(r"""
     </(?P<closes>[\w.:-]*)[^<>]*> | <(?P<tag>[A-Za-z][\w.:-]{0,60})(?=[\s/>])(?=[^<>]*>) | (?P<table>(?<![^\s"'QUOTE])(?<![:=,]\s)\[\[?["']?[A-Za-z][\w. "'-]*\]\]?(?=\s|\Z)) | (?P<sign>[{}\[\]()]|/?>)
     | (?P<item>(?<!\S)-[ \t]+(?=["']?[\w.-]+["']?:\s)) | (?P<next>[;|&]|(?<![\\`^])\n)
-    | (?<![\w.$@/-])(?P<parent>(?P<sign_of_it>["'QUOTE]?)[A-Za-z][\w.-]{0,60}(?P=sign_of_it)):(?:(?P<block>[ \t]*[|>][+-]?\d?)(?=[ \t]*\n[ \t]*\S|[ \t]{2,}\S)|(?=(?:[ \t]*\n[ \t]*|[ \t]{2,})(?:-[ \t]|["'QUOTE]?[\w.-]+["'QUOTE]?:\s)))
+    | (?<![\w.$@/-])(?P<parent>(?P<sign_of_it>["'QUOTE]?)[A-Za-z][\w.-]{0,60}(?P=sign_of_it)):(?:(?P<block>[ \t]*[|>][+-]?\d?)(?=[ \t]*BREAK[ \t]*\S|[ \t]{2,}\S)|(?=(?:[ \t]*BREAK\s*|[ \t]{2,})(?:-[ \t]|["'QUOTE]?[\w.-]+["'QUOTE]?:\s)))
     | (?<![\w.@/-])(?P<path>\$?PART(?:[ \t]*\.[ \t]*PART|(?:\[|%5[Bb])[ \t]*(?:PART|\d{0,6})[ \t]*(?:\]|%5[Dd])){1,8})\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
       (?P<placed>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
     | (?<![^\s"'QUOTE])(?:/(?P<switch>[vd])\s+|--?(?P<option>[A-Za-z][\w.-]{0,40})(?:[=:]|\s+(?!--?[A-Za-z][A-Za-z-]*(?:[\s=:"']|\Z))))
       (?P<held>TEXT|["'QUOTE]?[^\s"'QUOTE][^\s,;&"'QUOTE]{0,300})
     | (?:(?P<quote>\\?["'QUOTE])(?P<quoted>[A-Za-z][\w.-]{0,60})(?P=quote)|(?<![\w.$@/-])(?P<field>[A-Za-z][\w.-]{0,60}))\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
-      (?P<value>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
+      (?P<value>TEXT|"[^"\n]*(?=\n\s*[ \t]\S)|'[^'\n]*(?=\n\s*[ \t]\S)|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
     | (?P<text>TEXT)""".replace("TEXT", r"""(?:\\"(?:[^"\\\n]|\\\\\\"|\\[^"\n])*\\"|(?<!\\)"{3}(?:[^"\\]|\\[\s\S]|"(?!""))*"{3}|'{3}(?:[^']|'(?!''))*'{3}|(?<!\\)"(?:[^"\\\n]|\\.)*"|(?<![^\W_])'[^'\n]*'|QUOTE[^\nQUOTE]*QUOTE)(?!\w)""")
-                     .replace("PART", r"""(?:[A-Za-z_][\w-]{0,60}|"[\w .-]{1,60}"|'[\w .-]{1,60}'|QUOTE[\w .-]{1,60}QUOTE)""").replace("QUOTE", _APOSTROPHE), re.VERBOSE)
-_BLOCK_LINE = re.compile(r"(?:[ \t]*\n)+([ \t]+)(\S[^\n]*)|([ \t]{2,})(\S+(?:[ \t]\S+)*)")
-_ENTRY = re.compile(r"""\s+-[ \t]+(?:""" + _SCHEME + r""")?("[^"\n]*"|'[^'\n]*'|(?!["'\[{]|[\w.-]+:\s)\S+)(?=[ \t]*(?:\n|\Z)|[ \t]{2}|["'])""", re.IGNORECASE)
+                     .replace("PART", r"""(?:[A-Za-z_][\w-]{0,60}|"[\w .-]{1,60}"|'[\w .-]{1,60}'|QUOTE[\w .-]{1,60}QUOTE)""").replace("QUOTE", _APOSTROPHE).replace("BREAK", "[\n\u2029]"), re.VERBOSE)
+_BLOCK_LINE = re.compile(r"(?:[ \t]*[\n\u2029])+([ \t]+)(\S[^\n\u2029]*)|([ \t]{2,})(\S+(?:[ \t]\S+)*)")
+_ENTRY = re.compile(r"""\s+-[ \t]+(?:""" + _SCHEME + r""")?("[^"\n]*"|'[^'\n]*'|(?!["'\[{]|[\w.-]+:\s)\S+)(?=[ \t]*(?:[\n\u2029]|\Z)|[ \t]{2}|["'])""", re.IGNORECASE)
 _IN_BLOCK = re.compile(r"[\w\"']\s+([\"'])([\w.-]{1,60})\1\s*\Z")
 _INDEX_END = ("]", "%5D", "%5d", '"', "'", _APOSTROPHE)  # a["b"], a%5Bb%5D and a."b"
+# "value: two words" ends with its line, at a comment, or in brackets at the next sign. Somebody can have put a space in the place of a line break.
+_BEFORE_SCALAR, _KEY = re.compile(r"[ \t]+" + _SCHEME + "?", re.IGNORECASE), re.compile(r"([ \t]*(?:-[ \t]+)*)[\"']?[\w.-]{1,60}[\"']?")
+_TAGS = re.compile(r"(?:(?:!\S*|&[\w-]+)[ \t]+)*")
+_TWO_WORDS = re.compile(r"""[^\n]*?[^\s](?=[ \t]*(?:\n|\Z)|[ \t]+\#|[ \t]+(?:-[ \t]+)?["']?[\w.-]{1,60}["']?:(?:\s|\Z)|[ \t]{2,}-[ \t])""")
+_TWO_WORDS_IN_BRACKETS = re.compile(r"[^\n,}\]]*[^\s,}\]]")
+_NEXT_LINE = re.compile(r"[ \t]*(?:\n[ \t]*)*\n([ \t]+)(\S[^\n]*)")
+_ENDS_SCALAR = re.compile(r"""\#|["']?[\w.-]{1,60}["']?:(?:\s|\Z)""")
 _BARE_VALUE, _FIELD_BEHIND, _NAMES_MORE = re.compile(r".[^\s,}\])]*"), re.compile(r"[,&][\w.%\[\]-]{1,80}="), re.compile(r"\s{0,9}(?:[:=]|->)")
 _CREDENTIAL = re.compile(r"(?:[\w.:/\\$-]*[/\\:$])?(?!disable|enable|allow|force|require|use(?!r)|no[_-]?(?:pass|token|auth))" + _FIELD + r"\Z", re.IGNORECASE)
 _IN_FIELD = re.compile(r"([A-Za-z][\w.-]{0,60})\\?[\"'" + _APOSTROPHE + r"]?\s*(?:=>|:=|={1,3}|:)\s*\Z")
@@ -417,6 +424,35 @@ class _Text(str):
                         ends.update(dict.fromkeys(range(inner.start() + 1, inner.end()), inner.end() - 1 - (inner.group(0)[0] == "\\")))
         return ends
 
+    @functools.cached_property
+    def lines(self):
+        """The same text, and every line of it ends with a line break."""
+        return self.replace(LINE_BREAK, "\n")
+
+    @functools.cached_property
+    def _ends(self):
+        """Where every line ends, where every quote stands, and where a quote closes something."""
+        quotes = {sign: [match.start() for match in re.finditer(sign, self)] for sign in _CLOSES}
+        return [match.start() for match in re.finditer("\n", self.lines)], quotes, {sign: [match.start() for match in pattern.finditer(self)] for sign, pattern in _CLOSES.items()}
+
+    def _next(self, places, start):
+        number = bisect.bisect_left(places, start)
+        return places[number] if number < len(places) else len(self)
+
+    def line_end(self, start):
+        """Where the line ends that ``start`` stands in."""
+        return self._next(self._ends[0], start)
+
+    def line_begin(self, start):
+        """Where the line begins that ``start`` stands in, or the quoted text that the line is in."""
+        number = bisect.bisect_left(self._ends[0], start)
+        return max(self._ends[0][number - 1] + 1 if number else 0, self.quote(start) + 1)
+
+    def closing_quote(self, sign, start):
+        """Where such a quote closes something behind ``start``, with another one behind it in the same line, or -1."""
+        end = self._next(self._ends[2][sign], start)
+        return end if self._next(self._ends[1][sign], end + 1) < self.line_end(start) else -1
+
     def inner_end(self, place):
         """Where a quote inside of another one ends, if this place is in one: sh -c 'curl "HERE"; ls'."""
         return self._inner_ends.get(place, len(self))
@@ -594,13 +630,13 @@ def _owner(path, is_index=True):
 
 
 def _depth(text, at):
-    """How far a key of YAML stands from the beginning of its line. In a report, a line break is a space."""
-    begin = at
+    """How far a key of YAML stands from the beginning of its line. Somebody can have put a space in the place of a line break."""
+    begin, last = at, ("\n", LINE_BREAK)
     while begin and text[begin - 1] in " \t" and at - begin < 200:
         begin -= 1
-    if 0 < begin < at and text[begin - 1] == "-" and (begin == 1 or text[begin - 2].isspace()):  # "- name: x" with "value: y" below it
+    if 0 < begin < at and text[begin - 1] == "-" and (begin == 1 or text[begin - 2].isspace() or text.quote(at) == begin - 2):  # "- name: x" with "value: y" below it
         return _depth(text, begin - 1) + at - begin + 1
-    return at - begin - (0 < begin < at and text[begin - 1] != "\n" and text.quote(at) != begin - 1)
+    return at - begin - (0 < begin < at and text[begin - 1] not in last and text.quote(at) != begin - 1)
 
 
 def _block_lines(text, place, stop):
@@ -725,9 +761,13 @@ def _records(text, place=0, stop=None, depth=3):
             next_one()
         elif kind == "block":
             field, name, owner = token.group("parent").strip(_ANY_QUOTE), _credential(token.group("parent")), parent(token.start())
-            for start, place in _block_lines(text, place, stop):
-                found.extend([(start, place, name)] if name else [])
-                put(field, start, place, True, owner if _CONTENT.fullmatch(field) else "")
+            is_content, number = bool(_CONTENT.fullmatch(field)), 0
+            for number, (start, place) in enumerate(_block_lines(text, place, stop)):
+                found.extend([(start, place, name or owner)] if name or is_content and owner else [])
+                if number:
+                    values.extend([(start, place)] if is_content else [])
+                else:
+                    put(field, start, place, True)
         elif kind == "parent" and not record.sign:
             name = _credential(token.group(kind))
             parent(token.start())
@@ -809,10 +849,17 @@ def _spoken(text, pattern):
             yield from words
 
 
+# In every name above. Without one of these, no pattern that asks for a name can match.
+_ANY_NAME = re.compile("pass|pwd|pw|token|secret|key|sig|credential|mnemonic|seed|auth|cookie|bearer|jwt|session|pin|otp", re.IGNORECASE)
+_ASKS_FOR_A_NAME = frozenset(pattern for pattern in (*_ANYWHERE, _SET) if _NAME in pattern.pattern or _SHORT_NAME in pattern.pattern)
+
+
 def _searches(text):
     """(pattern, [(where the part begins, part of the text)]) for the places that hold a password."""
+    has_name = bool(_ANY_NAME.search(text))
     for pattern in (*_ANYWHERE, _SET):
-        yield pattern, [(0, text)]
+        if has_name or pattern not in _ASKS_FOR_A_NAME:
+            yield pattern, [(0, text)]
     if "chpasswd" in text:
         yield _FOR_CHPASSWD, [(0, text)]
     cuts = [[(match.start(), match.group(0)) for match in pattern.finditer(text)] for pattern in _cuts(text)]
@@ -832,9 +879,38 @@ def _nested_end(text, first, start):
     sign, outer = text[begin:begin + 1], text.quote(begin) if begin >= 0 else -1
     if text.is_plain or outer < 0 or text[outer] != sign or outer == first - 1 or text[begin + 1:begin + 2] == sign:
         return 0
-    line = text.find("\n", start) % (len(text) + 1)
-    end = _CLOSES[sign].search(text, max(start, begin + 1), line)
-    return end.end() - (begin < start) if end and text.find(sign, end.end(), line) >= 0 else 0
+    end = text.closing_quote(sign, max(start, begin + 1))
+    return end + (begin >= start) if end >= 0 else 0
+
+
+def _whole_scalar(text, start, end):
+    """[(start, end), ...] for the lines of a YAML value that goes on behind its first word, or nothing: "value: two words"."""
+    lines, begin, quote, (_, stop, _, is_word) = text.lines, text.line_begin(start), text.quote(start), text.place(start)
+    colon = lines.rfind(":", max(begin, start - 200), start)
+    if colon < 0 or not _BEFORE_SCALAR.fullmatch(lines, colon + 1, start) or quote < 0 and (is_word or text.command):  # there a space ends the word
+        return []
+    if quote >= 0:
+        closing = text.find(text[quote], start, stop)
+        stop = closing if closing >= 0 else stop
+    first, key = _TAGS.match(lines, start).end(), _KEY.fullmatch(lines, begin, colon) if colon - begin < 200 else None
+    sign = lines[first:first + 1]
+    if first >= stop or sign in "[{" + _APOSTROPHE or _ADDRESS.match(lines, first):
+        return []
+    ends, last = re.compile(rf"(?<!\\){sign}") if sign in "\"'" else None, text.line_end(first)
+    if ends and ends.search(lines, first + 1, min(last, stop)):  # it ends in its line, as everywhere
+        return []
+    if not ends:
+        is_open = lines.rfind("{", max(begin, start - 300), start) > lines.rfind("}", max(begin, start - 300), start)
+        whole = (_TWO_WORDS_IN_BRACKETS if is_open else _TWO_WORDS).match(lines, first, stop)
+        last = whole.end() if whole else end
+    spans = [(first, min(last, stop))]
+    more = _NEXT_LINE.match(lines, last, stop) if key else None
+    while more and len(more.group(1)) > len(key.group(1)) and (ends or not _ENDS_SCALAR.match(lines, more.start(2))):
+        closing = ends.search(lines, more.start(2), more.end()) if ends else None
+        spans.append((more.start(2), closing.end() if closing else more.end()))
+        more = None if closing else _NEXT_LINE.match(lines, more.end(), stop)
+    is_too_long = not ends and end > text.line_end(first)  # the "'" of "value: it's" opens nothing
+    return spans if spans[-1][1] > end or is_too_long else []
 
 
 def _by_place(text):
@@ -848,6 +924,10 @@ def _by_place(text):
             end = closing if closing >= 0 else stop
         else:
             end = _value_end(text, start, text[begin] if begin >= 0 else "", False)
+        whole = _whole_scalar(text, start, end)
+        if whole:  # it comes back when a finding is about it
+            yield from ((first, text.part_end(first, last) if text.command else last, name, "nested") for first, last in whole)
+            continue
         first, _, _, is_word = text.place(start)
         is_own = is_word and text.command and not text[first:start].strip(" \t\"'")  # --value x. It comes back when a finding is about it.
         yield start, (text.part_end if stop and not is_word else text.word_end)(start, end) if text.command else end, name, "nested" if is_own else "setting"
@@ -1348,7 +1428,7 @@ def hidden_words(line, known=(), visible=(), placed=(), shell=""):
             if stop > end:
                 break
             number += 1
-        shown = "".join(shown) + text[begin:end]
+        shown = ("".join(shown) + text[begin:end]).replace(LINE_BREAK, " ")
         words += [shown] if is_word else re.findall(r"\s*\S+|\s+\Z", shown)
     return tuple(words)
 

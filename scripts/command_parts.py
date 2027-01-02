@@ -18,6 +18,11 @@ import collections
 import posixpath
 import re
 
+if __package__:
+    from .normalization import LINE_BREAK
+else:
+    from normalization import LINE_BREAK
+
 MAX_CHARS = 100_000
 MAX_DEPTH = 8
 MAX_PROGRAMS = 400
@@ -105,6 +110,10 @@ _RUNS_LATER = re.compile(r"(?:/\.(?:bashrc|bash_profile|bash_login|bash_aliases|
 _TIMES = re.compile(r"(?m)^[ \t]*(?:@[a-z]+|(?:[\d*/,-]+[ \t]+){4}[\d*/,-]+)[ \t]+(?:root[ \t]+)?")
 
 
+def _marked(text):
+    return text.replace(LINE_BREAK, "\ufffd").replace("\n", LINE_BREAK)
+
+
 class TooComplex(ValueError):
     """The command nests too deeply or starts too many programs."""
 
@@ -140,9 +149,9 @@ class Program:
 
     @property
     def written(self):
-        """The program as it was written, in one line and cut into words."""
+        """The program as it was written, cut into words, with LINE_BREAK for every line break."""
         ends = (*self.cuts, len(self.raw))
-        return [self.raw[begin:end].replace("\n", " ") for begin, end in zip((0, *ends), ends)]
+        return [_marked(self.raw[begin:end]) for begin, end in zip((0, *ends), ends)]
 
     @property
     def understood(self):
@@ -151,12 +160,12 @@ class Program:
         parts += [self.name and _quoted(self.name)] + [_quoted(word) for word in self.words[1:]]
         parts += [f"> {_quoted(target)}" for target in self.writes]
         parts += [f"<<< {_quoted(source[2:])}" if source.startswith("<<") else f"< {_quoted(source)}" for source in self.reads]
-        return [" " * bool(number) + part.replace("\n", " ") for number, part in enumerate(parts)]
+        return [" " * bool(number) + _marked(part) for number, part in enumerate(parts)]
 
     @property
     def text(self):
         """The program with its words and redirections, as the shell reads them."""
-        return "".join(self.understood)
+        return "".join(self.understood).replace(LINE_BREAK, " ")
 
 
 def _quoted(word):

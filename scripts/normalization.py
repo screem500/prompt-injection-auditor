@@ -8,6 +8,8 @@ import re
 import unicodedata
 from typing import List
 
+LINE_BREAK = "\u2029"  # stands for a line break in a command that is shown in one line, until its passwords are hidden
+
 # Arabic combining marks and Quranic annotation ranges commonly used to evade
 # literal matching. Newlines are intentionally not included.
 _ARABIC_DIACRITICS_RE = re.compile(

@@ -10,12 +10,12 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 1046 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 1050 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Corrections of 2026-12-30 to 2027-01-02
 
-Eleven outside reviews of this unreleased version found these mistakes. Each one was
+Twelve outside reviews of this unreleased version found these mistakes. Each one was
 reproduced first and has a test now. v2.12.1 has two of them: pins of an earlier
 batch always stayed approved, and some warnings of `check_output_channels` repeat
 the whole address.
@@ -51,7 +51,9 @@ the whole address.
   value in another one. It is read as a whole, so the order of the fields and what stands
   between them do not matter: `{"value": "x", "type": "text", "name": "Authorization"}`.
   The name can also stand around the value or above it: `<token value="x"/>`,
-  `token.value = "x"`, a table `[token]`, a level `token:` of YAML. A list of arguments
+  `token.value = "x"`, a table `[token]`, a level `token:` of YAML. A value of YAML is
+  hidden up to its end, also over several words and lines, and the records next to it stay
+  readable in a command as well. A list of arguments
   is read like a command: `"args": ["--api-key", "x"]`. A password that nothing in the
   text gives away cannot be recognized. Two tables say
   [what a report hides, and what it does not](references/command-rules.md#what-a-report-hides-and-what-it-does-not),

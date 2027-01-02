@@ -199,14 +199,18 @@ look at a report before you publish it. The examples in both tables are tests.
 |---|---|---|
 | A password without a name, also between quotes that do not match | `powershell "a "Abcdef12345" b"` | Nothing says that it is one |
 | A name and a value without a sign between them, or in two cells of a table | `password Abcdef12345`, `password,Abcdef12345` | The name can belong to something else |
-| One word of letters behind a name and a colon, without quotes | `password: required` | It can be a sentence. In quotes the value is hidden, and with a digit or a sign from six characters on |
+| One word of letters behind a name and a colon, without quotes | `password: required` | It can be a sentence. In quotes the value is hidden. Without them it is hidden from six characters on, when it has a digit or one of ``! # % ^ & * + = @ ~`` in it |
+| The second word behind a name and a colon, without quotes, and an entry of a list with spaces | `- two words` below `token:` | The line can be a sentence. Behind `value` or `default` below the name everything up to the end of the value is hidden |
 | A name in another language than English | `Passwort: Abcdef12345` | The list has only English names |
 | An address, a host, a file, and an option of up to four characters, behind a name such as `TOKEN` | `TOKEN=https://files.example.com/x.sh`, `TOKEN=-rf` | Whoever reads the report needs it, and somebody could hide a danger behind such a name |
 | What looks like a second option | `tool --password -abcdef` | It can be one |
 | What a program works out | `process.env.PASSWORD ?? "Abcdef12345"` | The tool does not run code |
 
-- `pi-scan` reads eight lines before and behind the one that it shows. A name that stands
-  further away gives nothing away.
+- `pi-scan` reads eight lines before and behind the one that it shows, and no more than
+  4,000 characters on each side. A name that stands further away gives nothing away.
+- A field of a credential with another name than `value`, `default`, `content`, `data`,
+  `text` or `string` is hidden when it looks like a password: seven characters or more with
+  small letters, capital letters and digits, or twenty with a digit. So `token.type` stays.
 - Where only a password can stand, everything is hidden, also what looks like a file or an
   option. It comes back when a finding is about it and it does not look like a password.
 - What is hidden ends where the shell ends the word, so a trick in a password cannot cover
@@ -251,7 +255,13 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
 أو كان في خانة والقيمة في خانة أخرى من جدول، أو كانت القيمة كلمة من أحرف فقط بعد نقطتين
 ودون علامات تنصيص مثل `password: required`، أو كان الاسم بلغة غير الإنجليزية، أو كانت ناتجة عن
 حساب في كود. وتبقى الروابط والملفات والخيارات القصيرة مثل `TOKEN=-rf` ظاهرة لأن القارئ
-يحتاجها. أما المكان المخصص لكلمة السر وحدها فيُخفى كل ما فيه، إلا إذا كان هو سبب التنبيه.
+يحتاجها. والقيمة دون علامات تنصيص بعد نقطتين تُخفى إذا كانت ستة أحرف فأكثر وفيها رقم أو إحدى
+العلامات ``! # % ^ & * + = @ ~``، ولا تُخفى الكلمة التي بعدها. أما ما يقع تحت الاسم في حقل
+`value` أو `default` فيُخفى كله حتى نهاية القيمة. والحقول الأخرى تحت الاسم، مثل `token.raw`،
+تُخفى إذا كانت قيمتها تشبه كلمة سر. ويقرأ `pi-scan` ثمانية أسطر قبل السطر المعروض وثمانية
+بعده، وبحد أقصى 4,000 حرف في كل جهة، فلا يدل عليها اسم أبعد من ذلك.
+
+أما المكان المخصص لكلمة السر وحدها فيُخفى كل ما فيه، إلا إذا كان هو سبب التنبيه.
 وينتهي الإخفاء عند نهاية الكلمة نفسها، فلا تستطيع حيلة داخل كلمة السر أن تغطي بقية الأمر.
 
 يُعرض الأمر الطويل مختصرًا، وتظهر `…` مكان الجزء المحذوف. الأولوية لبداية الأمر والروابط
