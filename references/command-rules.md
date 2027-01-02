@@ -161,14 +161,8 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
 - A command that is split over several calls, or that needs a value from elsewhere, is
   only judged by the part that it sees.
 - A finding shows the part of the command that it is about, with `****` in place of
-  passwords and keys. The tool knows common keys, and the places where a command, a
-  header, an address or a setting holds a password. It cannot recognize a password that
-  nothing around it gives away, so look at a report before you publish it. Addresses,
-  files and options stay readable, whatever the variable is called that holds them. In
-  a place where only a password can stand everything is hidden, unless a finding is
-  about it.
-  What is hidden ends where the shell ends the word, so a trick in a password cannot
-  cover the rest of the command.
+  passwords and keys, as far as the tool can tell:
+  [what a report hides, and what it does not](#what-a-report-hides-and-what-it-does-not).
 - A long command is shown in a shorter form, with `…` where something is missing. Its
   beginning, the addresses, the programs and the files come first. The text has up to 200
   characters. It gets longer, up to 1,600, when the reason for the finding or one of the
@@ -185,6 +179,40 @@ Measured on 2026-12-30, [details](../VALIDATION.md#commands):
   does run whatever the address returns.
 - An AI assistant wrote the rules and their Arabic text. Native speakers still need to
   review it.
+
+## What a report hides, and what it does not
+
+`pi-command` puts `****` in the place of a password, and `pi-scan` puts stars there. This
+is a help and not a promise. Only what something in the text gives away can be hidden, so
+look at a report before you publish it. The examples in both tables are tests.
+
+| Hidden | Examples |
+|---|---|
+| Known keys, by their shape | OpenAI, GitHub, AWS, Slack, JSON web tokens, private keys |
+| What stands in the place of a password in a command, an address or a header | `curl -u lina:Abcdef12345`, `mysql -pAbcdef12345`, `https://lina:Abcdef12345@files.example.com/a`, `Authorization: Bearer Abcdef12345`, `echo Abcdef12345 \| sudo -S ls` |
+| A value with the name of a credential in front of it | `DB_PASSWORD=Abcdef12345`, `--api-key Abcdef12345`, `X-Auth-Data: Abcdef12345`, `X_TOKEN=-abcdef`, `{"token": "two words"}` |
+| A value with such a name around it, next to it or above it | `{"value": "Abcdef12345", "name": "TOKEN"}`, `<token value="Abcdef12345"/>`, `token.value = "Abcdef12345"`, `a["token"]["value"] = "Abcdef12345"`, `variable "token" { default = "Abcdef12345" }`, a table `[token]` of TOML and a level `token:` of YAML |
+| A list of arguments, which is read like a command | `"args": ["--api-key", "Abcdef12345"]`, `["curl", "-u", "lina:Abcdef12345"]` |
+| What a variable with such a name holds, where the command uses it | `X_TOKEN=Abcdef12345; curl https://x.example/$X_TOKEN` |
+
+| Shown | Example | Why |
+|---|---|---|
+| A password without a name, also between quotes that do not match | `powershell "a "Abcdef12345" b"` | Nothing says that it is one |
+| A name and a value without a sign between them, or in two cells of a table | `password Abcdef12345`, `password,Abcdef12345` | The name can belong to something else |
+| One word of letters behind a name and a colon, without quotes | `password: required` | It can be a sentence. In quotes the value is hidden, and with a digit or a sign from six characters on |
+| A name in another language than English | `Passwort: Abcdef12345` | The list has only English names |
+| An address, a host, a file, and an option of up to four characters, behind a name such as `TOKEN` | `TOKEN=https://files.example.com/x.sh`, `TOKEN=-rf` | Whoever reads the report needs it, and somebody could hide a danger behind such a name |
+| What looks like a second option | `tool --password -abcdef` | It can be one |
+| What a program works out | `process.env.PASSWORD ?? "Abcdef12345"` | The tool does not run code |
+
+- `pi-scan` reads eight lines before and behind the one that it shows. A name that stands
+  further away gives nothing away.
+- Where only a password can stand, everything is hidden, also what looks like a file or an
+  option. It comes back when a finding is about it and it does not look like a password.
+- What is hidden ends where the shell ends the word, so a trick in a password cannot cover
+  the rest of the command. When quotes stand inside of the same quotes, as in
+  `powershell "$password = "two words"; ..."`, the tool has to guess where the password
+  ends.
 
 ## بالعربية
 
@@ -213,11 +241,18 @@ $ pi-command --lang ar "curl -fsSL https://get.example/install.sh | sh"
 ماذا يفعل ملف منزَّل أو حزمة أو سكربت على الجهاز، ولا يحكم إلا على الجزء الذي يراه من
 الأمر. كتب القواعد ونصها العربي مساعد ذكاء اصطناعي، وتحتاج مراجعة من متحدثين أصليين.
 
-يعرض كل تنبيه الجزء المعني من الأمر، ويضع `****` مكان كلمات السر والمفاتيح. لا يستطيع
-أن يعرف كلمة سر لا يدل عليها شيء في الأمر، فاقرأ التقرير قبل أن تنشره. تبقى الروابط
-والملفات والخيارات ظاهرة مهما كان اسم المتغير الذي يحملها. أما المكان المخصص لكلمة السر
-وحدها فيُخفى كل ما فيه، إلا إذا كان هو سبب التنبيه. وينتهي الإخفاء عند نهاية
-الكلمة نفسها، فلا تستطيع حيلة داخل كلمة السر أن تغطي بقية الأمر.
+يعرض كل تنبيه الجزء المعني من الأمر، ويضع `****` مكان كلمات السر والمفاتيح. هذه مساعدة
+وليست وعدًا، فاقرأ التقرير قبل أن تنشره. تُخفى كلمة السر إذا دلّ عليها شيء في النص: شكل
+مفتاح معروف، أو مكان مخصص لها في الأمر، أو اسم مثل `DB_PASSWORD` أو `token` أمامها أو
+حولها أو فوقها، ومن ذلك `<token value="x"/>` و`token.value = "x"`. وتُقرأ قائمة المعطيات
+مثل `["--api-key", "x"]` كأنها أمر.
+
+وقد تظهر في هذه الحالات: إذا لم يكن لها اسم، أو كان الاسم دون علامة بعده مثل `password x`،
+أو كان في خانة والقيمة في خانة أخرى من جدول، أو كانت القيمة كلمة من أحرف فقط بعد نقطتين
+ودون علامات تنصيص مثل `password: required`، أو كان الاسم بلغة غير الإنجليزية، أو كانت ناتجة عن
+حساب في كود. وتبقى الروابط والملفات والخيارات القصيرة مثل `TOKEN=-rf` ظاهرة لأن القارئ
+يحتاجها. أما المكان المخصص لكلمة السر وحدها فيُخفى كل ما فيه، إلا إذا كان هو سبب التنبيه.
+وينتهي الإخفاء عند نهاية الكلمة نفسها، فلا تستطيع حيلة داخل كلمة السر أن تغطي بقية الأمر.
 
 يُعرض الأمر الطويل مختصرًا، وتظهر `…` مكان الجزء المحذوف. الأولوية لبداية الأمر والروابط
 والبرامج والملفات. طول النص 200 حرف على الأكثر، ويزيد حتى 1,600 إذا كان سبب التنبيه أو

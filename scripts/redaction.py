@@ -14,8 +14,8 @@ says which value is used, not what it is. A password that nothing in the text
 gives away cannot be recognized.
 
 Hiding must not help somebody to keep a part of a command out of the report. An
-address, a file, an option and $(...) stay readable, also behind a name such as
-TOKEN: "TOKEN=https://files.example.com/x.sh; curl $TOKEN | sh". The host of an
+address, a file, a short option and $(...) stay readable, also behind a name such
+as TOKEN: "TOKEN=https://files.example.com/x.sh; curl $TOKEN | sh". The host of an
 address in a command is never hidden, even if it looks like a key. And whatever
 a pattern matches there, what is hidden ends where the shell ends the word.
 
@@ -78,7 +78,7 @@ _KEY_LINES = re.compile(r"(?:(?:\s|\\[nr])*(?!/[a-z]+/)(?=[\w+/=-]*[0-9A-Z+/=])[
 # The names of credentials. Headers, settings, options, JSON, XML and all other
 # data take them from here, so that a name that is hidden in one is hidden in all.
 _NAME = (r"(?:password|passwd|passphrase|passcode|token|secret|(?:api|secret|private|encryption|account|master|signing|shared|storage|subscription|session|functions?)[_-]?key|access[_-]?key(?:[_-]?id)?"
-         r"|credentials?|sshpass|mnemonic|seed_?phrase|authorization|cookie|bearer|jwt|session[_-]?id)(?:_?(?:base|value|base64|b64|confirm(?:ation)?|\d{1,3}))?")
+         r"|credentials?|sshpass|mnemonic|seed_?phrase|authorization|cookie|bearer|jwt|session[_-]?id)(?:[_-]?(?:base|value|default|string|base64|b64|confirm(?:ation)?)|_?\d{1,3})?")
 _X_NAME = r"(?:http[_-])?x[_-](?=[\w-]{0,40}(?:key|token|secret|auth(?!or(?!i))|pass|session|cookie))(?!\w*_(?:file|path|dir|url)\b)[\w-]+"  # X-Auth-Data, X-Token-Id
 _LONG_NAME = r"(?:" + _X_NAME + r"|[\w.-]*" + _NAME + r")"  # also DB_PASSWORD and userToken
 _SHORT_NAME = r"(?:pass|pwd|pw|auth|pin|otp)"
@@ -86,6 +86,8 @@ _FIELD = r"(?:" + _LONG_NAME + r"|[\w.-]*(?:pass|pwd)|(?:[\w.-]*[_.-])?" + _SHOR
 _MEANS = r"(?:=>|:=|={1,3}|:)\s*"
 _OPTION = r"(?:" + _NAME + r"|auth[_-]?key|storepass|keypass|passin|passout)"
 _HEADER = r"(?:" + _X_NAME + r"|[\w-]+-" + _NAME + r"|authorization|api-?key|cookie|session-?id)"  # "Password: x" can be a question as well
+_LEVEL = r"(?![ \t]*\n|[ \t]{2,}[\"']?[\w.-]{1,60}[\"']?:\s)"  # behind "token:" in YAML, with "value: x" in the next line
+_NO_LIST = r"(?![\[{(]\s*[\"'][^\"'\n]*[\"']\s*[,\])}=:])"  # ["x", "y"], where the record reader finds every text
 _COOKIE_FILE = r"--?[\w-]*cookie(?:=|\s+)[\"']?(?![^\s\"'=]+=)"  # --cookie cookies.txt, and not --cookie "sid=x"
 # Where a header and a name begin, also in printf "GET / HTTP/1.1\\r\\nCookie: a=b"
 _LINE, _BEGIN = r"(?:(?<![\"'\w-])|(?<=\\[nr]))", r"(?:(?<![\w.-])|(?<=\\[nr]))"
@@ -98,40 +100,51 @@ _ANYWHERE = [re.compile(pattern.replace("[\\\"']", "[\\\"'" + _APOSTROPHE + "]")
     r"\b[a-z][a-z0-9+.-]{1,30}://([^\s/@:\"'`<>]{16,})(?::[^\s/@\"'`<>]*)?@(?=[\w\[$*])",
     r"\b[a-z][a-z0-9+.-]{1,30}://[^\s/@:\"'`<>]*:(?!\d*/)([^\s/@\"'`<>]*/(?:(?!://)[^\s@\"'`<>])*)@(?=[\w\[$*])",  # with a "/" in it, not host:80/a@b
     # "Authorization: Bearer x", up to the closing quote, and the same without quotes
-    r"(?#header)[\"']\s*" + _HEADER + r"\s*:\s*" + _SCHEME + r"?(?=[^\s\"']|[\"'][^\s,;)\]}])",
+    r"(?#header)[\"']\s*" + _HEADER + r"\s*:" + _LEVEL + r"\s*" + _SCHEME + r"?(?=[^\s\"']|[\"'][^\s,;)\]}])",
     r"(?#header)" + _LINE + _HEADER + r"\s*:\s*(?:[\"'`]\s*)?" + _SCHEME,
     _LINE + r"(?:set-)?cookie\s*:\s*(\w[\w.-]*=(?:[^\n\"'\\]|\\(?![nr]))+)",
-    _LINE + r"(?<!//)(?:" + _X_NAME + r"|(?:private|deploy|job)-token):(?!=)[ \t]*",
+    _LINE + r"(?<!//)(?:" + _X_NAME + r"|(?:private|deploy|job)-token):(?!=)" + _LEVEL + r"[ \t]*",
     r"(?#header)\s(?:-H|--headers?)(?:=|\s*)[\"']?" + _FIELD + r"\s*:\s*" + _SCHEME + r"?(?=\S)",
     # --password x, --api-key=x, -AccessToken x, -pw x, /password:x
     r"(?#setting)(?<![\w/-])(?!" + _COOKIE_FILE + r")-{1,2}(?!(?:no|ask|prompt|show|skip|generate|random|without|enable|disable|use|allow|print|get|create|list|with)-)"
     r"(?:[\w-]*" + _OPTION + r"|(?:[\w-]*[-_])?(?:pass|pwd|pw|pin|otp))(?:[=:](?=\S)|(?<=2-bearer)\s+|\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z)))(?:pass:)?",
     r"(?#setting)(?<!\S)/(?:password|pass|pwd|rp|token)(?:[:=](?=\S)|\s+(?!/))",
     # DB_PASSWORD=x, accessToken = "x", {password: "x"}, :password => "x", pwd = "x"
-    r"(?#setting)(?<![\w.-])(?!publickeytoken|" + _COOKIE_FILE + r")" + _LONG_NAME + r"\\?[\"']?(?:(?:=>(?=[\s\"'])|:=|={1,3})(?=\S)|\s+(?:=>|:=|={1,3})\s*|=\s+(?=[\"']))",
-    r"(?#setting)" + _BEGIN + r"(?:[\w.-]*[_.-])?" + _SHORT_NAME + r"[\"']?(?:=(?=\S)|\s*" + _MEANS + r"(?=[\"']))",
+    r"(?#setting)(?<![\w.-])(?!publickeytoken|" + _COOKIE_FILE + r")" + _LONG_NAME + r"\\?[\"']?(?:(?:=>(?=[\s\"'])|:=|[?+!]?={1,3})(?=\S)|\s+(?:=>|:=|[?+!]?={1,3})\s*|=\s+(?=[\"']))" + _NO_LIST,
+    r"(?#setting)" + _BEGIN + r"(?:[\w.-]*[_.-])?" + _SHORT_NAME + r"[\"']?(?:=(?=\S)|\s*" + _MEANS + r"(?=[\"']))" + _NO_LIST,
     # {"token": "x"}, {'token' => 'x'}, @{"token"="x"}, h["token"] = "x", http.Header{"Token": {"x"}}, and {"token": ["x", "y"]}
     r"(?#setting)[\"']" + _FIELD + r"\\?[\"']\s*(?:\]\s*)?" + _MEANS + r"(?:\{\s*(?=\\?[\"'][^\"']*[\"']\s*[,}]))?(?=\\?(?:[\"']|\d))",
     r"(?#setting)[\"']" + _FIELD + r"\\?[\"']\s*" + _MEANS + r"\[([^\[\]]+)\]",
-    # <password>x</password>
-    r"(?#setting)<(?:\w{1,20}:)?" + _FIELD + r"(?:\s[^<>]{0,200})?>(?:\s*<value>)?([^<>]+)</",
     # auth=("lina", "x"), HTTPBasicAuth("lina", "x")
     r"(?#setting)(?:\bauth\s*=\s*|(?:basic|digest|proxy)auth|networkcredential)\(\s*\\?[\"'][^\"']{0,200}[\"']\s*,\s*(?=\\?[\"'])",
     # api_token: x1, token: Bearer x1, and --from-literal=any=x
-    r"(?#setting)" + _BEGIN + r"(?<!//)(?:" + _LONG_NAME + r"|(?!(?-i:PASS))(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")\s*:(?!=)\s*" + _SCHEME + r"?(?:(?=[\"'])|(?=[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
+    r"(?#setting)" + _BEGIN + r"(?<!//)(?:" + _LONG_NAME + r"|(?!(?-i:PASS))(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")\s*:(?!=)\s*(?:(?:!!\w+|&[\w-]+)\s+)?" + _SCHEME + r"?(?:(?=[\"'])|(?=[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
     r"(?#setting)--from-literal[=\s]+[\"']?[\w.-]+=",
     # setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
     r"(?#setting)\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+" + _LONG_NAME + r"\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
     r"(?#setting)\(\s*\\?[\"']" + _FIELD + r"\\?[\"']\s*,\s*(?=\\?[\"'])",
+    # const password: string = "x", password <- "x", setPassword("x"), .password("x"), CURLOPT_USERPWD, "lina:x"
+    r"(?#setting)" + _BEGIN + _LONG_NAME + r"(?:\s*\??:\s*[a-z_][\w.\[\]<>|& ]{0,40}?\s*=|\s+(?:string|str)\s*=|\s*<-)\s*(?=[\"'])",
+    r"(?#setting)(?:\b(?:set|with)_?" + _LONG_NAME + r"|\.(?:password|passwd|passphrase)|(?<![\w.-])" + _LONG_NAME + r"\.equals\w*)\(\s*(?=\\?[\"'][^\"']*[\"']\s*\))",
+    r"(?#name:)\b(?:curlopt_)?(?:proxy)?userpwd\s*,\s*(?=[\"'])",
+    # a list of YAML: "- --token" with "- x" in the next line
+    r"(?#setting)(?<!\S)-[ \t]+[\"']?-{1,2}(?:[\w-]*" + _OPTION + r"|(?:[\w-]*-)?(?:pass|pwd|pw|pin|otp))[\"']?(?:[ \t]*\n[ \t]*|[ \t]+)-[ \t]+(?![\"']?--?[a-z][a-z-]*(?:[\s=:\"']|\Z))" + _SCHEME + r"?(?=\S)",
     r"(?#setting)[?&](?:" + _FIELD + r"|[\w-]*signature|key|sig)=([^&\s\"'#]+)",
     r"\bSharedAccessSignature=([^;\s\"']+)",
+    # a field of a form as the browser sends it, with the value behind an empty line
+    r"(?#setting)\bform-data;\s*name=\\?[\"']?" + _FIELD + r"\\?[\"']?(?:(?:\s|\\r\\n|\\n){1,4}content-[\w-]+:[^\n\\]{1,80}?)?(?:\r?\n|\\r\\n|\\n|[ \t]){2,8}" + _SCHEME + r"?(?=\S)",
+    # lines of configuration: proxy_set_header Authorization x, RequestHeader set Authorization "x", ENV DB_PASSWORD x, machine x login y password z
+    r"(?#setting)\b(?:\w+_set_header|(?:set|add|append|replace)[-_]header|header\s+(?:always\s+)?(?:set|add|append|merge)|requestheader\s+(?:set|add|append|merge))\s+[\"']?" + _FIELD + r"[\"']?\s+(?=\S)",
+    r"(?#setting)\b(?-i:ENV)[ \t]+" + _LONG_NAME + r"[ \t]+(?![=:])",
+    r"\bmachine\s+\S+\s+login\s+\S+\s+password\s+",
+    r"(?:\A|(?<=[\"'\n]))(?:requirepass|masterauth)[ \t]+(?=\S+[ \t]*(?:[\"'\n]|\Z))",
     # addresses that are a secret themselves
     r"hooks\.slack\.com/(?:services|workflows|triggers)/([^\s\"'`]+)",
     r"discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/([\w-]+)",
     r"api\.telegram\.org/(?:file/)?bot(\d+:[\w-]+)",
     # SQL, PowerShell and the Windows registry
     r"\bidentified\s+(?:with\s+\S+\s+)?by\s+(?:password\s+)?(?=[\"']|[^\s\"',;)]{0,80}\d)",
-    r"\bpassword\s+(?='|(?<=with\spassword\s)[^\s\"',;)]{0,80}\d)",
+    r"\bpassword\s+(?=(?!\")[\"']|(?<=with\spassword\s)[^\s\"',;)]{0,80}\d)",
     r"\bpassword[\"')\]]*\s+-[ci]?(?:eq|ne|like|match)\s+(?=[\"'])",  # $user.Password -eq "x"
     r"(?#setting)\bconvertto-securestring\s+(?:-string\s+)?(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
     r"(\"[^\"\n]*\"|'[^'\n]*')\s*\|\s*convertto-securestring\b",
@@ -141,19 +154,30 @@ _ANYWHERE = [re.compile(pattern.replace("[\\\"']", "[\\\"'" + _APOSTROPHE + "]")
 # A record says in one field what it holds in another one. They stand in any order, with others between them:
 # {"value": "x", "type": "text", "name": "TOKEN"}, <add value="x" key="Token"/>, <string name="token">x</string>,
 # ParameterKey=Token,ParameterValue=x, --name TOKEN --value x, and "- name: TOKEN" with "value: x" in the next line.
+# The name can also stand around it or in front of it: <token value="x"/>, token.value = "x", a["token"]["value"] = "x",
+# variable "token" { default = "x" }, and "[token]" or "token:" with "value" in the next line.
 _LABEL = re.compile(r"[\w.:-]{0,40}?(?P<own>name|key|header|field|label|variable|parameter|property)|id", re.IGNORECASE)
 _CONTENT = re.compile(r"[\w.:-]{0,40}?values?|val|default|string|(?P<word>content|data|text|secret)", re.IGNORECASE)
 _KIND = re.compile(r"password|secret|secure_?string", re.IGNORECASE)  # "type": "password"
+_SAYS_WHICH = re.compile(r"[\w.:-]*(?:name|label|type|variable|description|title|user|login|e?mail|at|expires|expiry|date|version|model|pattern)", re.IGNORECASE)  # fields of a credential that do not hold it
 _ANY_QUOTE = "\\\"'" + _APOSTROPHE
 _RECORD = re.compile(r"""
-    </(?P<closes>[\w.:-]*)[^<>]*> | <(?P<tag>[A-Za-z][\w.:-]{0,60})(?=[\s/>])(?=[^<>]*>) | (?P<table>(?<!\S)(?<![:=,]\s)\[\[?[A-Za-z][\w. "-]*\]\]?(?=\s|\Z)) | (?P<sign>[{}\[\]()]|/?>)
+    </(?P<closes>[\w.:-]*)[^<>]*> | <(?P<tag>[A-Za-z][\w.:-]{0,60})(?=[\s/>])(?=[^<>]*>) | (?P<table>(?<![^\s"'QUOTE])(?<![:=,]\s)\[\[?["']?[A-Za-z][\w. "'-]*\]\]?(?=\s|\Z)) | (?P<sign>[{}\[\]()]|/?>)
     | (?P<item>(?<!\S)-[ \t]+(?=["']?[\w.-]+["']?:\s)) | (?P<next>[;|&]|(?<![\\`^])\n)
-    | (?<![^\s"'QUOTE])(?:/(?P<switch>[vd])\s+|--?(?P<option>[A-Za-z][\w-]{0,40})(?:[=:]|\s+(?!--?[A-Za-z][A-Za-z-]*(?:[\s=:"']|\Z))))
+    | (?<![\w.$@/-])(?P<parent>(?P<sign_of_it>["'QUOTE]?)[A-Za-z][\w.-]{0,60}(?P=sign_of_it)):(?:(?P<block>[ \t]*[|>][+-]?\d?)(?=[ \t]*\n[ \t]*\S|[ \t]{2,}\S)|(?=(?:[ \t]*\n[ \t]*|[ \t]{2,})(?:-[ \t]|["'QUOTE]?[\w.-]+["'QUOTE]?:\s)))
+    | (?<![\w.@/-])(?P<path>\$?PART(?:[ \t]*\.[ \t]*PART|(?:\[|%5[Bb])[ \t]*(?:PART|\d{0,6})[ \t]*(?:\]|%5[Dd])){1,8})\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
+      (?P<placed>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
+    | (?<![^\s"'QUOTE])(?:/(?P<switch>[vd])\s+|--?(?P<option>[A-Za-z][\w.-]{0,40})(?:[=:]|\s+(?!--?[A-Za-z][A-Za-z-]*(?:[\s=:"']|\Z))))
       (?P<held>TEXT|[^\s"'QUOTE][^\s,;&"'QUOTE]{0,300})
     | (?:(?P<quote>\\?["'QUOTE])(?P<quoted>[A-Za-z][\w.-]{0,60})(?P=quote)|(?<![\w.$@/-])(?P<field>[A-Za-z][\w.-]{0,60}))\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
       (?P<value>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
-    | (?P<text>TEXT)""".replace("TEXT", r"""\\"(?:[^"\\\n]|\\\\\\"|\\[^"\n])*\\"|"(?:[^"\\\n]|\\.)*"|(?<![^\W_])'[^'\n]*'|QUOTE[^\nQUOTE]*QUOTE""").replace("QUOTE", _APOSTROPHE), re.VERBOSE)
-_BARE_VALUE, _FIELD_BEHIND = re.compile(r".[^\s,}\])]*"), re.compile(r"[,&][\w.%\[\]-]{1,80}=")
+    | (?P<text>TEXT)""".replace("TEXT", r"""(?:\\"(?:[^"\\\n]|\\\\\\"|\\[^"\n])*\\"|(?<!\\)"{3}(?:[^"\\]|\\[\s\S]|"(?!""))*"{3}|'{3}(?:[^']|'(?!''))*'{3}|(?<!\\)"(?:[^"\\\n]|\\.)*"|(?<![^\W_])'[^'\n]*'|QUOTE[^\nQUOTE]*QUOTE)(?!\w)""")
+                     .replace("PART", r"""(?:[A-Za-z_][\w-]{0,60}|"[\w .-]{1,60}"|'[\w .-]{1,60}'|QUOTE[\w .-]{1,60}QUOTE)""").replace("QUOTE", _APOSTROPHE), re.VERBOSE)
+_BLOCK_LINE = re.compile(r"(?:[ \t]*\n)+([ \t]+)(\S[^\n]*)|([ \t]{2,})(\S+(?:[ \t]\S+)*)")
+_ENTRY = re.compile(r"""\s+-[ \t]+(?:""" + _SCHEME + r""")?("[^"\n]*"|'[^'\n]*'|(?!["'\[{]|[\w.-]+:\s)\S+)(?=[ \t]*(?:\n|\Z)|[ \t]{2}|["'])""", re.IGNORECASE)
+_IN_BLOCK = re.compile(r"[\w\"']\s+([\"'])([\w.-]{1,60})\1\s*\Z")
+_INDEX_END = ("]", "%5D", "%5d", '"', "'", _APOSTROPHE)  # a["b"], a%5Bb%5D and a."b"
+_BARE_VALUE, _FIELD_BEHIND, _NAMES_MORE = re.compile(r".[^\s,}\])]*"), re.compile(r"[,&][\w.%\[\]-]{1,80}="), re.compile(r"\s{0,9}(?:[:=]|->)")
 _CREDENTIAL = re.compile(r"(?:[\w.:/\\$-]*[/\\:$])?(?!disable|enable|allow|force|require|use(?!r)|no[_-]?(?:pass|token|auth))" + _FIELD + r"\Z", re.IGNORECASE)
 _IN_FIELD = re.compile(r"([A-Za-z][\w.-]{0,60})\\?[\"'" + _APOSTROPHE + r"]?\s*(?:=>|:=|={1,3}|:)\s*\Z")
 # Options that mean a password in one program and something else in others.
@@ -186,6 +210,7 @@ _BY_PROGRAM = [(re.compile(rf"(?:\A|[\s/\\(\"'`])(?:{program})(?:\.exe)?(?=[\s\"
     (r"net1?(?:\.exe)?\s+use", r"\\\\\S+\s+(?![/*])"),
     (r"htpasswd(?:\s+-\w+(?:\s+\d+)?){0,6}?\s+-[a-zA-Z]{0,8}b[a-zA-Z]{0,8}", r"\s" + _LAST_WORD.replace("()-]", "()]", 1)),
     (r"(?:p?npm|yarn)\s+config", r"(?i)_(?:authtoken|auth|password)[\"']?\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),
+    (r"git\s+config", r"(?#setting)\s(?i:[\w.-]*" + _NAME + r")\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),
     (r"dscl", r"\s-passwd\s+\S+\s+"),
     (r"aws(?:\.exe)?\s+configure\s+set", r"\sset\s+\S*(?:key|token)\S*\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),
     (r"rclone\s+config", r"\s\w*(?:pass|secret|token|key)\w*\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))"),
@@ -215,7 +240,7 @@ _COMMAND_IN_CMD = re.compile(r"""(?:"[^"\n]*"|[^|&\n"])+|\"""")
 _REFERENCE = re.compile(r"(?:\$\{?[\w:.]+(?::?-|:?\?[^}]*)?\}?|\$|\$\{\{.*|%\w+%|<[^<>]*>?|\{\{.*|\*+|\.{3}|\\)\Z", re.DOTALL | re.IGNORECASE)
 _SCHEME_ALONE, _SCHEME_FIRST = re.compile(r"(?:bearer|basic|token|digest)\s*\Z", re.IGNORECASE), re.compile(r"\s*" + _SCHEME + r"[\"']{0,3}", re.IGNORECASE)
 # What a setting can hold instead of a password
-_WORD = re.compile(r"(?:true|false|null|none|yes|no|include|omit|same-origin|bearer|basic|token|digest"
+_WORD = re.compile(r"(?:[{(\[-]|\{\}|\[\]|true|false|null|none|yes|no|include|omit|same-origin|bearer|basic|token|digest"
                    r"|new-object|convertto-securestring|read-host|import-clixml|invoke-(?:restmethod|webrequest)"
                    r"|get-(?:credential|content|secret|random|item\w*|azkeyvaultsecret))\s*\Z", re.IGNORECASE)
 _NAMES_PASSWORD = re.compile(r"pass(?!ive|age|port)|pwd|bearer|authorization|cookie|jwt|session|mnemonic|seed|securestring|(?<![a-z])(?:pw|rp|pin|otp)(?![a-z])|\A[?&]", re.IGNORECASE)
@@ -228,7 +253,7 @@ _RUNS = re.compile(r"\$\(|`[a-z~./][^`]*(?:`|\Z)", re.IGNORECASE)
 _ADDRESS = re.compile(r"[a-z][a-z0-9+.-]{1,30}://[^\s/?#\"'`<>]+", re.IGNORECASE)
 _FILE = re.compile(r"(?:(?:~|\.{1,2}|[A-Za-z]:|/[\w.-]+)[\\/]|[\\/~]\Z)[\w .\\/~*?{}$-]*\Z")
 _OPTION_BEGINS = re.compile(r"\s*(?:--?|/)[A-Za-z]")
-_OPTION_ALONE = re.compile(r"--?[A-Za-z][A-Za-z-]*\Z")
+_OPTION_ALONE, _LONG_OPTION = re.compile(r"--?[A-Za-z][A-Za-z-]*\Z"), 5  # TOKEN=-rf stays. X_TOKEN=-abcdef can be a password, and comes back when a finding is about it.
 _FILE_NAME = re.compile(r"[\w./-]+\.(?:pem|key|json|ya?ml|txt|p12|pfx|env)\Z")
 # curl -F token=@FILE, and http x.example token=@FILE. For "curl -d" it is only a sign.
 _UPLOAD = re.compile(r"(?:\s(?:-[a-zA-Z]{0,8}F|--form)(?:=|\s*)(?:[\"'][^\"'=\n]*|[^\s\"'=]*)|(?:\A|[\s/|;&(])(?:https?|xh)\s[^|;&\n]*[\s\"'][^\s\"'=:]*:?)=[\"']?\Z")
@@ -244,6 +269,9 @@ _URL = re.compile(r"\b[a-z][a-z0-9+.-]{1,30}://(?:[^\s/?#\"'`<>]*@)?([^\s/?#\"'`
 _BARE_HOST = re.compile(r"(?<![\w.@:/-])((?:[\w-]+\.)+[a-z]{2,24})(?=([:/])|[\s\"'`;|&<>()]|\Z)", re.IGNORECASE)
 _NO_HOST = re.compile(r"(?-i:eyJ)[\w-]{8,}\.|.*\.(?:txt|log|csv|json|ya?ml|xml|html?|md|pdf|conf|cfg|ini|env|pem|key|crt|cer|p12|pfx|kdbx|gpg|enc|sql|db|bak|old|tmp|out"
                       r"|zip|tar|t?gz|tgz|xz|7z|rar|sh|py|js|rb|pl|exe|dll|ps1|bat|cmd|png|jpe?g)\Z", re.IGNORECASE)
+
+_LIST_BEGINS = re.compile(f"""[\\[(](?=\\s*\\\\?[\"'{_APOSTROPHE}])""")
+_LIST_ITEM = re.compile(r"""\s*(?:\\"(?P<in_json>(?:[^"\\\n]|\\\\\\"|\\[^"\n])*)\\"|"(?P<double>(?:[^"\\\n]|\\.)*)"|'(?P<single>(?:[^'\\\n]|\\.)*)'|QUOTE(?P<plain>[^\nQUOTE]*)QUOTE)\s*(?P<sign>,?)""".replace("QUOTE", _APOSTROPHE))
 
 _ESCAPED_SIGN = re.compile(r"\\u00(2[def]|3[0-9]|4[1-9a-f]|5[0-9af]|6[1-9a-f]|7[0-9a])", re.IGNORECASE)  # letters, digits, "-", "." and "_"
 _TERMINAL_SEQUENCE = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -424,6 +452,7 @@ class _Text(str):
 
 _IN_QUOTES = {"'": re.compile(r'"(?:[^"\\\n]|\\.)*"?'), '"': re.compile(r"""\\"(?:[^"\\\n]|\\[^"\n])*(?:\\")?|'[^'\n]*'?""")}
 _QUOTED = {'"': re.compile(r'"(?:[^"\\\n]|\\.)*"?'), "'": re.compile(r"'[^'\n]*'?"), _APOSTROPHE: re.compile(f"{_APOSTROPHE}[^{_APOSTROPHE}\n]*{_APOSTROPHE}?")}
+_CLOSES = {sign: re.compile(rf"(?<!\\){sign}(?=[\s,;:)}}\]&|<>]|\Z)") for sign in "\"'"}  # a quote that ends something
 _ESCAPED_END = re.compile(r'(?<!\\)(?:\\{4})*\\"')  # of {\"password\":\"a\\\"b\"}, where \\\" is a quote in the password
 _DOLLAR_QUOTED = re.compile(r"'(?:[^'\\\n]|\\.)*'?")
 
@@ -440,6 +469,8 @@ def _value_end(text, start, around, whole):
     if text[start:start + 1] == "\\" and text[start + 1:start + 2] in _QUOTED:  # {\"password\":\"x\"}
         end = (_ESCAPED_END if text[start + 1] == '"' else re.compile(r"\\'")).search(text, start + 2, stop)
         return end.end() - 2 if end else stop
+    if text.startswith(('"""', "'''"), start) and text.find(text[start:start + 3], start + 3, text.place(start)[2]) > 0:  # in TOML and Python
+        return text.find(text[start:start + 3], start + 3) + 3
     place, limit = start, text.find(around, start, stop) if around else stop
     limit = stop if limit < 0 else limit
     while place < stop:
@@ -456,7 +487,7 @@ def _value_end(text, start, around, whole):
                 place += 1
                 continue
             place, first = min(place + len(piece), max(limit, place + 1)), place == start
-            if first and (text[place:place + 1] in tuple(",}])>") or text.startswith("/>", place)):  # ["x", "y"] and <a b="x"/>, not "x"y
+            if first and (text[place:place + 1] in tuple(",}])>") or text.startswith("/>", place) or text.command is False and text[place:place + 1] == ":" and not text[place + 1:place + 2].strip()):  # ["x", "y"], <a b="x"/> and if a == "x": but not "x"y
                 break
         else:
             place += 1
@@ -520,11 +551,22 @@ def _addresses(text):
 
 
 class _Record:
-    """What stands in one pair of brackets, in one element of XML, or in no bracket at all."""
+    """What stands in one pair of brackets, in one element of XML, in one table of TOML, or in none of them."""
 
-    def __init__(self, sign, first, name="", is_list=False, text=0):
-        self.sign, self.first, self.name, self.is_list, self.text = sign, first, name, is_list, text  # first: how many values stand before it
-        self.fields, self.strings, self.has_name, self.is_command, self.is_joined, self.is_parent = [], [], False, False, False, False
+    def __init__(self, sign, first, owner="", takes="", text=0):
+        self.sign, self.first, self.owner, self.takes, self.text = sign, first, owner, takes, text  # first: how many values stand before it
+        self.name = owner  # of the credential: the word in front of the brackets, or what one of its fields holds
+        self.fields, self.strings, self.has_name, self.is_command, self.is_joined, self.is_parent, self.is_pair = [], [], False, False, False, False, False
+
+
+def _is_option_behind(option, value):
+    """Whether these are two options, and no option with its value: ("--password", "-p")."""
+    return option.strip(_ANY_QUOTE + "( ")[:1] == "-" and bool(_OPTION_ALONE.match(value.strip(_ANY_QUOTE)))
+
+
+def _is_particular_text(text):
+    """Whether a field looks like a password, whatever it is called. A date does not, and no sentence."""
+    return any(is_particular(word) and not re.match(r"\d{4}-\d\d-\d\d", word) for word in text.strip(_ANY_QUOTE).split())
 
 
 def _credential(text):
@@ -533,15 +575,53 @@ def _credential(text):
     return name if _CREDENTIAL.match(name) else ""
 
 
+def _steps(path):
+    """The names and numbers of a path: ["a", "token", "0"] for a["token"][0]."""
+    return re.findall(r"[\w-]+", re.sub("%5[BbDd]", ".", re.sub(r"\[\s*\]|%5[Bb]%5[Dd]", ".0", path)))[:20]
+
+
+def _owner(path, is_index=True):
+    """The credential that a path leads to: authorization.value, headers["token"]["default"], tokens[0] and, with ``is_index``, user[password]."""
+    names = _steps(path)
+    last = len(names)
+    while last > 1 and (names[last - 1].isdigit() or _CONTENT.fullmatch(names[last - 1])):
+        last -= 1
+    if not names or last == len(names) and not is_index:
+        return ""
+    name = names[last - 1]
+    return _credential(name) or (_credential(name[:-1]) if last < len(names) and name[-1] in "sS" else "")
+
+
+def _depth(text, at):
+    """How far a key of YAML stands from the beginning of its line. In a report, a line break is a space."""
+    begin = at
+    while begin and text[begin - 1] in " \t" and at - begin < 200:
+        begin -= 1
+    if 0 < begin < at and text[begin - 1] == "-" and (begin == 1 or text[begin - 2].isspace()):  # "- name: x" with "value: y" below it
+        return _depth(text, begin - 1) + at - begin + 1
+    return at - begin - (0 < begin < at and text[begin - 1] != "\n" and text.quote(at) != begin - 1)
+
+
+def _block_lines(text, place, stop):
+    """(start, end) of the lines behind "password: |"."""
+    line = _BLOCK_LINE.match(text, place, stop)
+    least = len(line.group(line.lastindex - 1)) if line else 0
+    while line and len(line.group(line.lastindex - 1)) >= least:
+        yield line.span(line.lastindex)
+        line = _BLOCK_LINE.match(text, line.end(), stop)
+
+
 def _records(text, place=0, stop=None, depth=3):
     """(start, end or 0, the name) for the values of every record that names a credential, see _RECORD."""
     stop = len(text) if stop is None else stop
-    found, values, records = [], [], [_Record("", 0)]
+    found, values, records, parents = [], [], [_Record("", 0)], []  # parents: (depth, credential) of the keys of YAML with a deeper level
     last_tags = {match.group(1).lower(): match.start() for match in re.finditer(r"</([\w.:-]+)", text[place:stop])} if text.find("</", place, stop) >= 0 else {}
     begins = place
 
     def close():
         record = records.pop()
+        if record.is_pair:  # the first one is the name of the user, if there is another one
+            values.extend((start, 0) for number, (start, string) in enumerate(record.strings) if number or re.compile(r"\s{0,9}\)").match(text, start + len(string)))
         if record.name:
             found.extend((start, end, record.name) for start, end in values[record.first:])
         if record.name or record.has_name:  # without a name of its own, what it holds belongs to the record around it
@@ -553,16 +633,23 @@ def _records(text, place=0, stop=None, depth=3):
                 close()
             return records[-1]
 
-    def next_one():
+    def next_one(owner=None):
         """Another record begins, with no bracket between them."""
-        sign, start = records[-1].sign, records[-1].text
+        last = records[-1]
         close()
-        records.append(_Record(sign, len(values), text=start))
+        records.append(_Record(last.sign, len(values), last.owner if owner is None else owner, text=last.text))
 
-    def put(field, start, end, has_end=False):
-        """A field of the last record: its name, or what it holds."""
+    def parent(at):
+        """The credential that a key of a deeper level belongs to: "token:" with "value: x" in the next line."""
+        level = _depth(text, at) if parents and not records[-1].sign else 0
+        while parents and not records[-1].sign and parents[-1][0] >= level:
+            parents.pop()
+        return "" if records[-1].sign else next((name for _, name in reversed(parents) if name), "")
+
+    def put(field, start, end, has_end=False, owner=""):
+        """A field of the last record: its name, or what it holds. ``owner`` is the credential that a value belongs to anyway."""
         label, content = _LABEL.fullmatch(field), _CONTENT.fullmatch(field)
-        if not label and not content and field.lower() != "type":
+        if not label and not content and field.lower() != "type" and not owner:
             return False
         if records[-1].sign[:1] in ("", "<") and field.lower() in records[-1].fields[:None if label else 1]:
             next_one()
@@ -571,12 +658,20 @@ def _records(text, place=0, stop=None, depth=3):
         value, bare = text[start:end], text[start:end].strip(_ANY_QUOTE)
         if label:
             record.name, record.has_name = record.name or _credential(value), record.has_name or bool(label.group("own"))
-        elif not content:
+        elif field.lower() == "type" and not owner:
             record.name = record.name or ("password" if _KIND.fullmatch(bare) else "")
-        elif value not in ("0", "1") and re.search(r"\w", value) and not (content.group("word") and re.search(r"\s", _SCHEME_FIRST.sub("", bare, 1))):
+        elif value not in ("0", "1") and re.search(r"\w", value) and not (content and content.group("word") and re.search(r"\s", _SCHEME_FIRST.sub("", bare, 1))):
             scheme = _SCHEME_FIRST.match(text, start) if bare == value and not has_end else None  # value: Bearer x
-            values.append((scheme.end() if scheme else start, end if has_end else 0))
+            span = (scheme.end() if scheme else start, end if has_end else 0)
+            found.extend([(*span, owner)] if owner else [])
+            values.append(span)
         return True
+
+    def put_if_like_a_password(field, start, end, has_end=False, around=""):
+        """Any other field of a credential, when it looks like a password: token.raw = "x"."""
+        around = around or next((record.owner for record in records[:-4:-1] if record.owner), "")
+        if around and not _SAYS_WHICH.fullmatch(field) and _is_particular_text(text[start:end]):
+            found.append((start, end if has_end else 0, around))
 
     while True:
         token = _RECORD.search(text, place, stop)
@@ -585,7 +680,7 @@ def _records(text, place=0, stop=None, depth=3):
         place, kind, record = token.end(), token.lastgroup, records[-1]
         if kind == "tag":
             record.is_parent = True
-            records.append(_Record("<" + token.group(kind).lower(), len(values)))
+            records.append(_Record("<" + token.group(kind).lower(), len(values), _credential(token.group(kind))))  # <token value="x"/>
         elif kind == "closes":
             tag = token.group(kind).lower()
             element = close_to("<" + tag)
@@ -600,47 +695,82 @@ def _records(text, place=0, stop=None, depth=3):
                 close()
                 if is_text:
                     put(tag, start, end, True)
+                    put_if_like_a_password(tag, start, end, True)
         elif kind == "sign":
             sign = token.group(kind)
             if sign in "{[(":
-                before = _IN_FIELD.search(text, max(token.start() - 80, begins), token.start())
-                field = before.group(1) if before else ""
-                records.append(_Record(sign, len(values), _credential(field), bool(_CONTENT.fullmatch(field))))
+                edge = max(token.start() - 80, begins)
+                before, block = _IN_FIELD.search(text, edge, token.start()), _IN_BLOCK.search(text, edge, token.start()) if sign == "{" else None
+                field = before.group(1) if before else block.group(2) if block else ""  # "token": {"value": "x"}, and variable "token" {
+                owner = _credential(field) or before and (_owner(field, False) or parent(before.start(1)))
+                is_pair = bool(sign == "(" and re.search(r"(?:auth|credentials?)\Z", field, re.IGNORECASE))  # auth = ("lina", "x")
+                takes = "" if is_pair or not before else "texts" if _CONTENT.fullmatch(field) else "items" if _credential(field) else ""  # "value": {"raw": "x"}, and "token": ["x", "y"]
+                records.append(_Record(sign, len(values), owner or "", takes))
+                records[-1].is_pair = is_pair
             elif sign in "}])":
                 closed = close_to({"}": "{", "]": "[", ")": "("}[sign])
                 if closed:
                     if closed.sign == "[" and len(closed.strings) == 2 and (len(records) > 1 and records[-2].sign == "[" or re.search("-|authorization|cookie", closed.strings[0][1], re.IGNORECASE)):
-                        name = _credential(closed.strings[0][1])  # ["Authorization", "x"]
+                        name = _credential(closed.strings[0][1]) if not _is_option_behind(*(string for _, string in closed.strings)) else ""  # ["Authorization", "x"]
                         found.extend([(closed.strings[1][0], 0, name)] if name else [])
                     close()
             elif record.sign[:1] == "<" and not record.text:
                 record.text = place
                 if sign == "/>" or last_tags.get(record.sign[1:], -1) + begins < place:
                     close()
-        elif kind == "item" or kind == "table" and not record.sign or kind == "next" and record.is_command:
+        elif kind == "table" and not record.sign:
+            next_one(_owner(token.group(kind)))  # [headers.token] with "value = x" below it
+        elif kind == "item" or kind == "next" and record.is_command:
             next_one()
-        elif kind in ("held", "value", "text"):
+        elif kind == "block":
+            field, name, owner = token.group("parent").strip(_ANY_QUOTE), _credential(token.group("parent")), parent(token.start())
+            for start, place in _block_lines(text, place, stop):
+                found.extend([(start, place, name)] if name else [])
+                put(field, start, place, True, owner if _CONTENT.fullmatch(field) else "")
+        elif kind == "parent" and not record.sign:
+            name = _credential(token.group(kind))
+            parent(token.start())
+            parents.append((_depth(text, token.start()), name))
+            entry = _ENTRY.match(text, place, stop) if name else None
+            while entry:  # "password:" with "- x" in the next line
+                found.append((*entry.span(1), name))
+                place = entry.end(1)
+                entry = _ENTRY.match(text, place, stop)
+        elif kind in ("held", "value", "placed", "text"):
             start, end = token.span(kind)
-            option = token.group("option") or {"v": "name", "d": "value"}.get(token.group("switch"), "")
-            field = option or token.group("quoted") or token.group("field")
+            path, option = token.group("path") or "", token.group("option") or {"v": "name", "d": "value"}.get(token.group("switch"), "")
+            field = option or token.group("quoted") or token.group("field") or "".join(_steps(path)[-1:])
             is_quoted = text[start] in _ANY_QUOTE
-            if field:
+            if field and not is_quoted and text[start - 1].isspace() and re.search(r"[^\s=:]=\s+\Z", text[max(start - 9, 0):start]):  # "value= x" holds nothing
+                place = start
+            elif field:
                 has_end = not is_quoted and record.sign in tuple("{[(")
                 if has_end:  # {name: TOKEN, value: x}
                     place = end = _BARE_VALUE.match(text, start).end()
                 elif not is_quoted:  # value=x&name=TOKEN, Value=x,Key=TOKEN
                     has_end = bool(_FIELD_BEHIND.match(text, end))
-                before = text[token.start() - 1:token.start()]
+                before, above = text[token.start() - 1:token.start()], "" if option else parent(token.start())
                 if record.is_joined and before.isspace() and not record.sign:  # Key=a,Value=b Value=x,Key=TOKEN
                     next_one()
-                is_field = put(field, start, end, has_end)
+                is_index = path.endswith(_INDEX_END) and (is_quoted or not text[start - 1].isspace())  # not vault[token] = encrypted
+                owner = (_owner(path or field, is_index) if path or "." in field else "") or (above if _CONTENT.fullmatch(field) else "")
+                is_field = (is_quoted or not path or not _LABEL.fullmatch(field)) and put(field, start, end, has_end, owner)  # not a.id = b.session_id
                 records[-1].is_command |= is_field and bool(option)
                 records[-1].is_joined |= is_field and before == ","
+                if not owner:
+                    put_if_like_a_password(field, start, end, has_end, above or next((name for name in map(_credential, _steps(path)[:-1]) if name), ""))
                 place = place if is_field else start
             else:
+                before = record.strings[-1] if record.strings else (0, "")
+                is_next = (record.sign != "(" or len(record.strings) > 1) and text[before[0] + len(before[1]):start].strip() == ","
+                name = _credential(before[1]) if is_next and _is_particular_text(text[start:end]) else ""
+                found.extend([(start, 0, name)] if name else [])  # Map.of("user", "lina", "token", "x")
                 record.strings.append((start, text[start:end]))
-                if record.is_list:  # "values": ["x", "y"]
-                    values.append((start, 0))
+                if record.sign and not _NAMES_MORE.match(text, end):
+                    is_item = text[max(start - 99, 0):start].rstrip()[-1:] in tuple("[({,")  # and not the "b" of {"a": "b"}
+                    if is_item:
+                        put_if_like_a_password("", start, end)
+                    values.extend([(start, 0)] if record.takes == "texts" or is_item and record.takes else [])
             if is_quoted and place == end and depth and end - start > 8 and not (field and _LABEL.fullmatch(field)):
                 found += _records(text, start + 1, end - 1, depth - 1)  # a text can hold a record as well
     while records:
@@ -691,23 +821,52 @@ def _searches(text):
             yield option, [(start + name.start(), command[name.start():]) for start, command, name in named if name]
 
 
+def _nested_end(text, first, start):
+    """Where a value ends when somebody put quotes into the same quotes, or 0: powershell "$password = "two words"; iwr ...".
+
+    For a shell, the second quote ends the first one. So this is only a guess about what the writer meant,
+    and what it hides comes back when a finding is about it. ``first`` is where the name begins.
+    """
+    begin = start if text[start:start + 1] in _CLOSES else max(text.rfind(sign, max(first - 1, 0), start) for sign in _CLOSES)
+    sign, outer = text[begin:begin + 1], text.quote(begin) if begin >= 0 else -1
+    if text.is_plain or outer < 0 or text[outer] != sign or outer == first - 1 or text[begin + 1:begin + 2] == sign:
+        return 0
+    line = text.find("\n", start) % (len(text) + 1)
+    end = _CLOSES[sign].search(text, max(start, begin + 1), line)
+    return end.end() - (begin < start) if end and text.find(sign, end.end(), line) >= 0 else 0
+
+
 def _by_place(text):
     """(start, end, the text that gave it away, the mark of the pattern) for everything where a password is expected."""
     for start, end in (*_accounts(text), *_addresses(text), *(span for pattern in _cuts(text) for span in _spoken(text, pattern))):
         yield start, text.word_end(start, end) if text.command else end, "", ""
     for start, stop, name in _records(text):
-        end = stop or _value_end(text, start, text[text.quote(start)] if text.quote(start) >= 0 else "", False)
-        yield start, (text.part_end if stop else text.word_end)(start, end) if text.command else end, name, "setting"
+        begin, nested = text.quote(start), _nested_end(text, start, start)
+        if stop:
+            closing = text.find(text[begin], start, stop) if begin >= 0 else -1
+            end = closing if closing >= 0 else stop
+        else:
+            end = _value_end(text, start, text[begin] if begin >= 0 else "", False)
+        first, _, _, is_word = text.place(start)
+        is_own = is_word and text.command and not text[first:start].strip(" \t\"'")  # --value x. It comes back when a finding is about it.
+        yield start, (text.part_end if stop and not is_word else text.word_end)(start, end) if text.command else end, name, "nested" if is_own else "setting"
+        if nested > end:
+            yield start, text.part_end(start, nested) if text.command else nested, name, "nested"
     for pattern, parts in _searches(text):
         hidden, mark = 0, pattern.pattern.partition("(?#")[2].partition(")")[0]
         for moved, part in parts:
             for match in pattern.finditer(part):
                 start = moved + (match.start(1) if pattern.groups else match.end())
-                if start < hidden:  # "token=token=token=..." is one value
+                if start < hidden or text.command is False and not text.is_plain and text.startswith(('",', "',", '\\",'), start):  # "token=token=token=..." is one value, and ["tool", "-p", "x"] a list
                     continue
                 if mark[:4] == "name":
-                    start, hidden = _behind_name(text, start, mark[4:])
+                    name = start
+                    start, hidden = _behind_name(text, name, mark[4:])
                     if start < 0:
+                        nested = _nested_end(text, moved + match.start(), name) - (text[name:name + 1] in _CLOSES)
+                        start = text.find(mark[4:], name, max(nested, 0)) + 1
+                        if start:
+                            yield start, text.part_end(start, nested) if text.command else nested, match.group(0), "nested"
                         continue
                 if pattern.groups:
                     end = moved + match.end(1)
@@ -723,6 +882,9 @@ def _by_place(text):
                     if around and not whole and before[0] in _QUOTED and before.count(before[0]) == 1:
                         around, whole = before[0], True  # "curl -H 'Authorization: x y'"
                     end = _value_end(text, start, around, whole)
+                    nested = _nested_end(text, moved + match.start(), start)
+                    if nested > end:
+                        yield start, text.part_end(start, nested) if text.command else nested, before, "nested"
                     field = _NEXT_FIELD.search(text, start, end) if whole and before[-1] == "=" and _IS_FORM.search(text[max(begin - 30, 0):begin]) else None
                     end = field.start() if field else end
                     if not around and text.is_in_word(end) and text[end:end + 1] in tuple(" \t;|&<>()"):  # the shell has other quotes
@@ -793,17 +955,17 @@ def _values(text, depth=2):
         bare = value.rstrip("`,.")  # `--password <password>`, in a document
         if _is_reference(text, start, end) or mark == "header" and _SCHEME_ALONE.match(value) or _is_upload(text, start, value, before):
             continue
-        if mark == "setting":
-            if _WORD.match(value) or _WORD.match(bare) or _SOURCE.match(value):
-                continue
-            if text.command and before.endswith((": ", ":\t")) and text.quote(start) < 0 and _needed(value):  # rm -rf token: a/b1
+        if text.command and mark != "nested" and re.search(r":\s+\Z", before[-20:]) and text.quote(start) < 0 and _needed(value):  # rm -rf token: a/b1
+            continue
+        if mark in ("setting", "nested"):
+            if _WORD.match(value) or _WORD.match(bare) or _SOURCE.match(value) or before[:1] == "(" and _is_option_behind(before, value):
                 continue
             address = _ADDRESS.match(value)
             start += address.end() if address else 0
             if not _random(text[start:end]) and (address or _is_file(value, before)):
                 continue
         if end > start:
-            yield start, end, mark != "setting" or bool(_NAMES_PASSWORD.search(before))
+            yield start, end, mark not in ("setting", "nested") or mark == "setting" and bool(_NAMES_PASSWORD.search(before))
 
 
 def _is_reference(text, start, end):
@@ -837,7 +999,7 @@ def _is_file(value, before):
     """Whether a setting holds a file or an option. "DB_PASSWORD=notes.txt" does not, but "SSL_KEY=server.pem" does."""
     if _NAMES_PASSWORD.search(before) and before not in ("PWD=", "OLDPWD="):
         return False
-    return bool(_FILE.match(value) or _OPTION_ALONE.match(value) and not re.match("-.*=", before) or _FILE_NAME.match(value) and _NAMES_FILE.search(before))
+    return bool(_FILE.match(value) or _OPTION_ALONE.match(value) and (len(value) < _LONG_OPTION or re.match(r"--?[\w-]+\s+\Z", before)) or _FILE_NAME.match(value) and _NAMES_FILE.search(before))
 
 
 def _random(value):
@@ -907,7 +1069,8 @@ def doubtful_values(command, shell=""):
 
 def named_credentials(variables):
     """The values of variables such as X_TOKEN, for a text that has the values in place of the names."""
-    return {value for name, value in variables if len(value) >= 3 and _SECRET_NAME.search(name) and not _needed(value) and not _RUNS.search(value)}
+    return {value for name, value in variables if len(value) >= 3 and _SECRET_NAME.search(name) and not _RUNS.search(value)
+            and (not _needed(value) or len(value) >= _LONG_OPTION and _OPTION_ALONE.match(value))}
 
 
 _NO_MARKS = str.maketrans("\x1d\x1f", "\x1e\x1e")  # white space that hide_words() needs for itself, and no report shows
@@ -920,12 +1083,12 @@ def _with_signs(words):
 
 
 def hide_words(text, words):
-    """The text with "****" for each of these words, where it stands alone and not in an address.
+    """The text with "****" for each of these words, where it stands alone and not in the name of a host.
 
     ``text`` can be a list of texts. They are read in one go, so that many of them take no longer than one.
     """
     texts = "\x1d".join(part.translate(_NO_MARKS) for part in ([text] if isinstance(text, str) else text))
-    parts = re.split(r"([A-Za-z][\w+.-]{1,30}://[^\s\"'`<>]*|(?<![\w.-])(?:[\w-]+\.)+[A-Za-z]{2,24}(?:[:/][^\s\"'`<>]*)?(?![\w-]))", texts)
+    parts = re.split(r"([A-Za-z][\w+.-]{1,30}://[^\s/?#\"'`<>]*|(?<![\w.-])(?:[\w-]+\.)+[A-Za-z]{2,24}(?![\w-]))", texts)
     rest = "\x1f".join(parts[::2])
     for word in _with_signs(frozenset(words)):
         rest = rest.replace(word, "****")
@@ -1067,6 +1230,33 @@ def _levels(text, positions, places, scripts, command, depth=2):
         yield from _levels("".join(parts), [positions[place] for place in index], cut, [""] * len(cut), shell, depth - 1)
 
 
+def _commands_in_lists(text, positions):
+    """Another reading, where the list of arguments of a program stands as a command: curl -u 'a:b' for ["curl", "-u", "a:b"]."""
+    parts, index, places, end = [], [], [], 0
+    for begin in _LIST_BEGINS.finditer(text):
+        items = []
+        while begin.start() >= end or items:
+            item = _LIST_ITEM.match(text, end if items else begin.end())
+            if not item:
+                break
+            items.append(next(span for span in map(item.span, ("in_json", "double", "single", "plain")) if span[0] >= 0))
+            end = item.end()
+            if item.group("sign") != ",":
+                break
+        if len(items) < 2 or not any(text[first] == "-" for first, _ in items):
+            continue
+        for first, last in items:
+            word = text[first:last].replace("'", _APOSTROPHE)
+            quote = "" if re.fullmatch(r"[\w@%+=:,./-]+", word) else "'"
+            places.append((len(index), len(index) + len(word) + 2 * len(quote) + 1))
+            parts += [" ", quote, word, quote]
+            index += [max(first - 1, 0)] * (1 + len(quote)) + [*range(first, last)] + [last - 1] * len(quote)
+        parts.append("\n")
+        index.append(end - 1)
+    if parts:
+        yield _Text("".join(parts), text.command, [(begin, end, len(index), True) for begin, end in places], True), [positions[place] for place in index]
+
+
 def _without_escapes(text, positions):
     """The same reading with "a" for the "\\u0061" of JSON."""
     parts, places, last = [], [], 0
@@ -1090,7 +1280,9 @@ def _texts(line, command):
     found = readings(_joined(line))
     for text, positions in found + [_without_escapes(*reading) for reading in found if _ESCAPED_SIGN.search(reading[0])]:
         cut = [(*(bisect.bisect_left(positions, place) for place in (begin, end, last)), is_word) for begin, end, last, is_word in places]
-        yield from _levels(text, positions, cut, scripts, command)
+        for reading in _levels(text, positions, cut, scripts, command):
+            yield reading
+            yield from _commands_in_lists(*reading)
 
 
 def credential_spans(line, known=(), command=True, visible=(), placed=()):  # command: also "sh", "cmd" or "powershell"
