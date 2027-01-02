@@ -10,7 +10,7 @@ Action. Work by 0xFrPr adds Russian, seven more ways to hide wording, and attack
 split over several messages. The new `pi-command` says what a shell command would do
 before you approve it. The August study has a
 [correction](RESULTS.md#14-correction-after-publication-2026-12-29).
-671 → 1029 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
+671 → 1030 tests. 18 prompt scanner rules and 16 skill linter rules, as before. Six
 new IDs for Russian wording, `PI-RU-*`, stand next to the six Arabic ones.
 
 ### Corrections of 2026-12-30 to 2027-01-02

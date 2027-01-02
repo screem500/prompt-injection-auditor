@@ -79,6 +79,14 @@ _KNOWN = tuple(tuple(name.split("/")) for name in (
 _ODD_PATH = re.compile(r"/\.\.|/\./|(?<=[^:/\s])//|(?<![:/])//(?:etc|home|root|usr|var|s?bin|dev|proc|boot|lib|opt)\b|[*?\[]|(?:\A|[\s=@])\.(?:ssh|aws|gnupg|azure|kube)/")
 
 
+def _fits(name, pattern):
+    """Whether a name fits a pattern of the shell. "[z-a]" fits nothing, and Python 3.8 raises an error there."""
+    try:
+        return fnmatch.fnmatchcase(name, pattern)
+    except re.error:
+        return False
+
+
 @functools.lru_cache(maxsize=4096)
 def _path(word):
     """One word as a plain path: "/etc//./x/../sh?dow" is /etc/shadow."""
@@ -93,7 +101,7 @@ def _path(word):
         parts = tuple(word.split("/"))
         for known in _KNOWN:
             if len(known) == len(parts) and all(
-                    part == name or len(re.sub(r"\W", "", part)) > 1 and part.startswith(".") >= name.startswith(".") and fnmatch.fnmatchcase(name, part)
+                    part == name or len(re.sub(r"\W", "", part)) > 1 and part.startswith(".") >= name.startswith(".") and _fits(name, part)
                     for part, name in zip(parts, known)):
                 return "/".join(known)
     return word

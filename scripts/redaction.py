@@ -148,8 +148,9 @@ _ANY_QUOTE = "\\\"'" + _APOSTROPHE
 _RECORD = re.compile(r"""
     </(?P<closes>[\w.:-]*)[^<>]*> | <(?P<tag>[A-Za-z][\w.:-]{0,60})(?=[\s/>])(?=[^<>]*>) | (?P<table>(?<!\S)(?<![:=,]\s)\[\[?[A-Za-z][\w. "-]*\]\]?(?=\s|\Z)) | (?P<sign>[{}\[\]()]|/?>)
     | (?P<item>(?<!\S)-[ \t]+(?=["']?[\w.-]+["']?:\s)) | (?P<next>[;|&]|(?<![\\`^])\n)
-    | (?:(?<![^\s"'QUOTE])(?:--?(?P<option>[A-Za-z][\w-]{0,40})|/(?P<switch>[vd]))(?:\s+|[=:])(?!--?[A-Za-z])
-        | (?:(?P<quote>\\?["'QUOTE])(?P<quoted>[A-Za-z][\w.-]{0,60})(?P=quote)|(?<![\w.$@/-])(?P<field>[A-Za-z][\w.-]{0,60}))\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*))
+    | (?<![^\s"'QUOTE])(?:/(?P<switch>[vd])\s+|--?(?P<option>[A-Za-z][\w-]{0,40})(?:[=:]|\s+(?!--?[A-Za-z][A-Za-z-]*(?:[\s=:"']|\Z))))
+      (?P<held>TEXT|[^\s"'QUOTE][^\s,;&"'QUOTE]{0,300})
+    | (?:(?P<quote>\\?["'QUOTE])(?P<quoted>[A-Za-z][\w.-]{0,60})(?P=quote)|(?<![\w.$@/-])(?P<field>[A-Za-z][\w.-]{0,60}))\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
       (?P<value>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
     | (?P<text>TEXT)""".replace("TEXT", r"""\\"(?:[^"\\\n]|\\\\\\"|\\[^"\n])*\\"|"(?:[^"\\\n]|\\.)*"|(?<![^\W_])'[^'\n]*'|QUOTE[^\nQUOTE]*QUOTE""").replace("QUOTE", _APOSTROPHE), re.VERBOSE)
 _BARE_VALUE, _FIELD_BEHIND = re.compile(r".[^\s,}\])]*"), re.compile(r"[,&][\w.%\[\]-]{1,80}=")
@@ -618,7 +619,7 @@ def _records(text, place=0, stop=None, depth=3):
                     close()
         elif kind == "item" or kind == "table" and not record.sign or kind == "next" and record.is_command:
             next_one()
-        elif kind in ("value", "text"):
+        elif kind in ("held", "value", "text"):
             start, end = token.span(kind)
             option = token.group("option") or {"v": "name", "d": "value"}.get(token.group("switch"), "")
             field = option or token.group("quoted") or token.group("field")
@@ -827,7 +828,9 @@ def _is_upload(text, start, value, before):
     """Whether a program sends this file: curl -F token=@guide.pdf. A password can begin with "@" as well, so what looks like one stays hidden."""
     if value[:1] not in ("@", "<") or not _UPLOAD.search(text[max(start - 200, 0):start]):
         return False
-    return bool(_NAMES_HEADER.search(before)) or not any(map(is_like_a_password, re.split("[^A-Za-z0-9]+", value)))
+    if _NAMES_HEADER.search(before) or value == "@-":
+        return True
+    return bool(re.search(r"[^\W\d_]", value)) and not any(map(is_like_a_password, re.split("[^A-Za-z0-9]+", value)))
 
 
 def _is_file(value, before):

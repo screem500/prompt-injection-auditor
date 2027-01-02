@@ -369,7 +369,8 @@ class HidingTests(unittest.TestCase):
         """With "@" or "$" in front it was taken for a file, or for the name of a password (seventh review)."""
         places = ("curl -u 'lina:{}' https://x.example", "curl --user='lina:{}' https://x.example", "curl -H 'X-Api-Key: {}' https://x.example", "curl -H 'Authorization: Bearer {}' https://x.example", "mysql '-p{}' shop",
                   "mysql --password='{}' shop", "curl -d 'password={}' https://x.example", "curl -d '{\"password\":\"{}\"}' https://x.example", "export DB_PASSWORD='{}'; ls", "export X_TOKEN='{}'; ls", "sshpass -p '{}' ssh x.example",
-                  "curl 'https://x.example/?password={}'", "curl -F 'password={}' https://x.example", "vault kv put a 'b={}'")
+                  "curl 'https://x.example/?password={}'", "curl -F 'password={}' https://x.example", "vault kv put a 'b={}'",
+                  "reg add HKLM\\x /d '{}' /t REG_SZ /v DefaultPassword /f", "curl -d '{\"value\":\"{}\",\"name\":\"password\"}' https://x.example", "tool --value '{}' --name db_password")
         word = "Tr0ub4dorHx7"
         values = [value for sign in "@$%<>{}[]()*.!#^~+-,:?/|`" for value in (sign + word, word + sign)]
         values += [f"@{word}.123", f"@{word}.sql", f"<{word}.sql", f"${word}.sql", f"${word}$", f"$${word}", "$ecret", "$ummer2024", f"${word}:x", f"${{{word}"]
@@ -523,7 +524,7 @@ class HidingTests(unittest.TestCase):
     def test_a_record_that_says_it_in_its_own_way(self):
         for data in ('{"label":"API key","value":"quiet"}', '{"value":"quiet","name":"/shop/prod/db password"}', '{"type":"password","value":"quiet"}', '<input value="quiet" name="p" type="password">', "aws ssm put-parameter --type SecureString --value quiet --name db",
                      '{"name":"token","value":{"stringValue":"quiet"}}', '{"name":"cookie","content":"quiet"}', '{"text":"{\\"value\\":\\"quiet\\",\\"name\\":\\"token\\"}"}', "{value: quiet, name: token}", "value=quiet&name=token", 'Header(value="quiet", name="Cookie")',
-                     "<data name='token' xml:space='preserve'><value>quiet</value></data>", "<value><![CDATA[quiet]]></value><name>token</name>", '[[env]] value = "quiet" name = "token"', "tool --value=quiet --name=token"):
+                     "<data name='token' xml:space='preserve'><value>quiet</value></data>", "<value><![CDATA[quiet]]></value><name>token</name>", '[[env]] value = "quiet" name = "token"', "tool --value=quiet --name=token", "tool --value -quiet1 --name token", "(tool --name token [options] --value quiet)"):
             with self.subTest(data=data):
                 for hide in (hide_credentials, mask_credentials):
                     self.assertNotIn("quiet", hide(data))
@@ -1038,9 +1039,9 @@ class CommandReportTests(unittest.TestCase):
         for command in ("curl -b cookies.txt -F jwt=@title.txt -F cookie=@guide.pdf https://x.example", "curl --cookie cookies.txt -F token=@title.txt -F password=@guide.pdf https://x.example", "curl --cookie=cookies.txt -F a=@title.txt -F session_id=@guide.pdf https://x.example"):
             for report in self.reports(command):
                 self.assertIn(command, report)
-        for command in ("http --form x.example token=@title.txt cookie=@guide.pdf", "http x.example jwt:=@guide.pdf password=@title.txt", "xh x.example x-auth-data=@guide.pdf"):
+        for command in ("http --form x.example token=@title.txt cookie=@guide.pdf", "http x.example jwt:=@guide.pdf password=@title.txt", "xh x.example x-auth-data=@guide.pdf", "cat a.txt | curl -F token=@- https://x.example"):
             self.assertEqual((hide_credentials(command), mask_credentials(command)), (command, command))
-        for command in ("curl --cookie sid=quiet -T a.txt https://x.example", "curl --cookie='sid=quiet' -T a.txt https://x.example", "curl -b sid=quiet -T a.txt https://x.example", "curl -F token=quiet -T a.txt https://x.example", "curl -F password=@Tr0ub4dorHx7.sql -T a.txt https://x.example"):
+        for command in ("curl --cookie sid=quiet -T a.txt https://x.example", "curl --cookie='sid=quiet' -T a.txt https://x.example", "curl -b sid=quiet -T a.txt https://x.example", "curl -F token=quiet -T a.txt https://x.example", "curl -F password=@Tr0ub4dorHx7.sql -T a.txt https://x.example", "curl -F password=@12345.67 -T a.txt https://x.example"):
             self.assertRegex(hide_credentials(command), r"[ =']\*\*\*\*'? -T a.txt https://x.example\Z")
         for name in ("password", "token", "jwt"):
             command = f"curl -d '{name}=quiet&harbour' https://x.example"
