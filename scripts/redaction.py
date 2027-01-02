@@ -118,7 +118,7 @@ _ANYWHERE = [re.compile(pattern.replace("[\\\"']", "[\\\"'" + _APOSTROPHE + "]")
     # auth=("lina", "x"), HTTPBasicAuth("lina", "x")
     r"(?#setting)(?:\bauth\s*=\s*|(?:basic|digest|proxy)auth|networkcredential)\(\s*\\?[\"'][^\"']{0,200}[\"']\s*,\s*(?=\\?[\"'])",
     # api_token: x1, token: Bearer x1, and --from-literal=any=x
-    r"(?#setting)" + _BEGIN + r"(?<!//)(?:" + _LONG_NAME + r"|(?!(?-i:PASS))(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")\s*:(?!=)\s*(?:(?:!!\w+|&[\w-]+)\s+)?" + _SCHEME + r"?(?:(?=[\"'])|(?=[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
+    r"(?#setting)" + _BEGIN + r"(?<!//)(?:" + _LONG_NAME + r"|(?!(?-i:PASS))(?:[\w.-]*[_.-])?" + _SHORT_NAME + r")\s*:(?!=)\s*(?:(?:!!\w+|&[\w-]+)\s+)?" + _SCHEME + r"?(?:(?=[\"'])|(?=[,;]{0,3}[^\s\"',;]{0,80}[\d!#%^&*+=@~])(?=[,;]{0,3}[^\s\"',;]{6})|(?=[^\s\"',;]{80})|(?=\d{1,5}(?![\w-])))",
     r"(?#setting)--from-literal[=\s]+[\"']?[\w.-]+=",
     # setx TOKEN x, set -x TOKEN x in fish, setenv("TOKEN", "x")
     r"(?#setting)\b(?:setx|set\s+-\w+(?:\s+-\w+){0,3})\s+" + _LONG_NAME + r"\s+(?!--?[a-zA-Z][a-zA-Z-]*(?:[\s=:\"']|\Z))",
@@ -168,7 +168,7 @@ _RECORD = re.compile(r"""
     | (?<![\w.@/-])(?P<path>\$?PART(?:[ \t]*\.[ \t]*PART|(?:\[|%5[Bb])[ \t]*(?:PART|\d{0,6})[ \t]*(?:\]|%5[Dd])){1,8})\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
       (?P<placed>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
     | (?<![^\s"'QUOTE])(?:/(?P<switch>[vd])\s+|--?(?P<option>[A-Za-z][\w.-]{0,40})(?:[=:]|\s+(?!--?[A-Za-z][A-Za-z-]*(?:[\s=:"']|\Z))))
-      (?P<held>TEXT|[^\s"'QUOTE][^\s,;&"'QUOTE]{0,300})
+      (?P<held>TEXT|["'QUOTE]?[^\s"'QUOTE][^\s,;&"'QUOTE]{0,300})
     | (?:(?P<quote>\\?["'QUOTE])(?P<quoted>[A-Za-z][\w.-]{0,60})(?P=quote)|(?<![\w.$@/-])(?P<field>[A-Za-z][\w.-]{0,60}))\s*(?:=>|:=|={1,3}|:)(?:\s*(?=\\?["'QUOTE])|[ \t]*)
       (?P<value>TEXT|[^\s,;"'{}<>()\[\]\\QUOTE][^\s,;&"'<>QUOTE]{0,300})
     | (?P<text>TEXT)""".replace("TEXT", r"""(?:\\"(?:[^"\\\n]|\\\\\\"|\\[^"\n])*\\"|(?<!\\)"{3}(?:[^"\\]|\\[\s\S]|"(?!""))*"{3}|'{3}(?:[^']|'(?!''))*'{3}|(?<!\\)"(?:[^"\\\n]|\\.)*"|(?<![^\W_])'[^'\n]*'|QUOTE[^\nQUOTE]*QUOTE)(?!\w)""")

@@ -645,13 +645,16 @@ class HidingTests(unittest.TestCase):
                 self.assertEqual(mask_credentials(data), data.replace("quiet", "*****"))
 
     def test_a_value_that_begins_with_a_sign(self):
-        for form in ('{"token": "{}"}', "{'password': '{}'}", 'password = "{}"', 'x.set("API_TOKEN", "{}")', '<token value="{}"/>', 'token.value = "{}"', "curl -u 'lina:{}' https://x.example", "mysql -p'{}' shop", '["--token", "{}", "-v"]'):
-            for sign in ",;:.!?#%&*+=@^~|/)]}>":
+        for form in ('{"token": "{}"}', "{'password': '{}'}", 'password = "{}"', 'x.set("API_TOKEN", "{}")', '<token value="{}"/>', 'token.value = "{}"', "curl -u 'lina:{}' https://x.example", "mysql -p'{}' shop", '["--token", "{}", "-v"]', "Authorization: {}", "api_token: {} "):
+            for sign in ",:.!?#%&*+=@^~|/)]}>" + ";" * (": {}" not in form):  # without quotes, ";" ends a value
                 with self.subTest(form=form, sign=sign):
-                    masked = mask_credentials(form.replace("{}", sign + "quietharbour"))
+                    masked = mask_credentials(form.replace("{}", sign + "quiet4harbour"))
                     self.assertNotIn("quiet", masked)
                     self.assertTrue(masked.startswith(form.partition("{}")[0]), masked)
                     self.assertTrue(masked.endswith(form.partition("{}")[2]), masked)
+        for quote in "\"'":  # nobody closes it
+            for text in ("reg add HKLM\\x /v DefaultPassword /t REG_SZ /d {} /f", "tool --value {} --name token"):
+                self.assertNotIn("quiet", mask_credentials(text.replace("{}", quote + "quiet4harbour")))
 
     def test_a_value_that_looks_like_an_option(self):
         """X_TOKEN=-abcdef stayed readable, because TOKEN=-rf has to (eleventh review)."""
